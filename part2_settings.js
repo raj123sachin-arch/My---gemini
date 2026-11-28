@@ -1,0 +1,1000 @@
+/* ============================================================================
+   PART 2: Complete Working Settings (Zero Dummy UI)
+   Manage Account (Dual API Keys), Usage Limits, Notifications, Personal
+   Intelligence (Memory, Custom Instructions, Memory Summary), Task Settings,
+   Theme, Voice, Notebook Settings, Import Memory, Activity/Backup & About
+   ============================================================================ */
+
+const IMPORT_MEMORY_PROMPT = `You are helping me import context from one AI assistant to another. Your job is to go through our past conversations and sum up what you know about me in clear, concise bullet points grouped by category (Essentials, Interests, Preferences, Projects). Output plain bullet points I can paste directly.`;
+
+const SettingsUI = {
+  subView: 'main',
+
+  init() {
+    const jsonIn = document.getElementById('input-json-import');
+    if (jsonIn) {
+      jsonIn.addEventListener('change', (e) => this.handleJsonImportFile(e.target.files?.[0], e.target));
+    }
+  },
+
+  render(sub = 'main') {
+    this.subView = sub;
+    const pane = document.getElementById('view-settings');
+    if (!pane) return;
+
+    const map = {
+      main: () => this._renderMain(),
+      account: () => this._renderAccount(),
+      usage: () => this._renderUsage(),
+      notifications: () => this._renderNotifications(),
+      personal: () => this._renderPersonal(),
+      instructions: () => this._renderInstructions(),
+      memory_summary: () => this._renderMemorySummary(),
+      tasks: () => this._renderTaskSettings(),
+      voice: () => this._renderVoice(),
+      notebook_settings: () => this._renderNotebookSettings(),
+      import_memory: () => this._renderImportMemory(),
+      activity: () => this._renderActivity(),
+      about: () => this._renderAbout()
+    };
+
+    pane.innerHTML = (map[sub] || map.main)();
+    App.refreshIcons();
+
+    if (sub === 'activity') this._populateStorageMeter();
+    if (sub === 'voice') this._populateVoicesList();
+  },
+
+  _topBar(title, backTo = 'main') {
+    const backAction = backTo === 'chat'
+      ? `App.navigate('chat')`
+      : `SettingsUI.render('${backTo}')`;
+    return `
+      <header class="top-bar">
+        <div class="top-bar-left">
+          <button class="icon-btn" onclick="${backAction}"><i data-lucide="arrow-left"></i></button>
+          <span class="top-bar-title">${MD.escapeHtml(title)}</span>
+        </div>
+      </header>
+    `;
+  },
+
+  /* ---------- MAIN SETTINGS SCREEN ---------- */
+  _renderMain() {
+    const themeLabel = { dark: 'AMOLED Dark', light: 'Light', system: 'System' }[Store.state.settings.theme] || 'AMOLED Dark';
+    const keyCount = [Store.state.api.primaryKey, Store.state.api.secondaryKey].filter((k) => k && k.trim()).length;
+
+    return `
+      ${this._topBar('Settings', 'chat')}
+      <div class="page-scroll">
+        <div class="settings-group">
+          <button class="settings-row clickable" onclick="SettingsUI.render('account')">
+            <div class="settings-row-left">
+              <i data-lucide="user-round"></i>
+              <div>
+                <div class="settings-label">Manage account</div>
+                <div class="settings-desc">${keyCount ? `${keyCount} API key${keyCount > 1 ? 's' : ''} configured` : 'Add Primary & Backup Gemini API keys'}</div>
+              </div>
+            </div>
+            <i data-lucide="chevron-right" style="width:18px;height:18px;color:var(--text-secondary)"></i>
+          </button>
+          <button class="settings-row clickable" onclick="SettingsUI.render('usage')">
+            <div class="settings-row-left">
+              <i data-lucide="gauge"></i>
+              <div>
+                <div class="settings-label">Usage limits</div>
+                <div class="settings-desc">${Store.state.usage.todayCount} calls today &bull; ${Store.state.usage.weekCount} this week</div>
+              </div>
+            </div>
+            <i data-lucide="chevron-right" style="width:18px;height:18px;color:var(--text-secondary)"></i>
+          </button>
+        </div>
+
+        <div class="section-heading">Preferences</div>
+        <div class="settings-group">
+          <button class="settings-row clickable" onclick="SettingsUI.render('notifications')">
+            <div class="settings-row-left"><i data-lucide="bell"></i><span class="settings-label">Notifications</span></div>
+            <i data-lucide="chevron-right" style="width:18px;height:18px;color:var(--text-secondary)"></i>
+          </button>
+          <button class="settings-row clickable" onclick="SettingsUI.render('personal')">
+            <div class="settings-row-left">
+              <i data-lucide="sparkles"></i>
+              <div>
+                <div class="settings-label">Personal Intelligence</div>
+                <div class="settings-desc">Memory ${Store.state.settings.memoryEnabled ? 'ON' : 'OFF'} &bull; ${Store.state.settings.memoryItems.length} saved facts</div>
+              </div>
+            </div>
+            <i data-lucide="chevron-right" style="width:18px;height:18px;color:var(--text-secondary)"></i>
+          </button>
+          <button class="settings-row clickable" onclick="SettingsUI.render('tasks')">
+            <div class="settings-row-left"><i data-lucide="calendar-clock"></i><span class="settings-label">Task settings</span></div>
+            <i data-lucide="chevron-right" style="width:18px;height:18px;color:var(--text-secondary)"></i>
+          </button>
+          <button class="settings-row clickable" onclick="App.navigate('gems')">
+            <div class="settings-row-left"><i data-lucide="gem"></i><span class="settings-label">Gem manager</span></div>
+            <i data-lucide="chevron-right" style="width:18px;height:18px;color:var(--text-secondary)"></i>
+          </button>
+          <button class="settings-row clickable" onclick="SettingsUI.cycleTheme()">
+            <div class="settings-row-left"><i data-lucide="moon"></i><span class="settings-label">Theme</span></div>
+            <span class="settings-val">${themeLabel} <i data-lucide="chevrons-up-down" style="width:15px;height:15px"></i></span>
+          </button>
+          <button class="settings-row clickable" onclick="SettingsUI.render('voice')">
+            <div class="settings-row-left"><i data-lucide="audio-lines"></i><span class="settings-label">Voice</span></div>
+            <i data-lucide="chevron-right" style="width:18px;height:18px;color:var(--text-secondary)"></i>
+          </button>
+          <button class="settings-row clickable" onclick="SettingsUI.render('notebook_settings')">
+            <div class="settings-row-left"><i data-lucide="book-open"></i><span class="settings-label">Gemini Notebook</span></div>
+            <i data-lucide="chevron-right" style="width:18px;height:18px;color:var(--text-secondary)"></i>
+          </button>
+        </div>
+
+        <div class="section-heading">Data and privacy</div>
+        <div class="settings-group">
+          <button class="settings-row clickable" onclick="SettingsUI.render('import_memory')">
+            <div class="settings-row-left"><i data-lucide="upload"></i><span class="settings-label">Import memory</span></div>
+            <i data-lucide="chevron-right" style="width:18px;height:18px;color:var(--text-secondary)"></i>
+          </button>
+          <button class="settings-row clickable" onclick="SettingsUI.render('activity')">
+            <div class="settings-row-left"><i data-lucide="history"></i><span class="settings-label">Gemini Apps activity</span></div>
+            <i data-lucide="chevron-right" style="width:18px;height:18px;color:var(--text-secondary)"></i>
+          </button>
+        </div>
+
+        <div class="section-heading">About</div>
+        <div class="settings-group">
+          <button class="settings-row clickable" onclick="SettingsUI.render('about')">
+            <div class="settings-row-left"><i data-lucide="info"></i><span class="settings-label">About &amp; API Guide</span></div>
+            <i data-lucide="chevron-right" style="width:18px;height:18px;color:var(--text-secondary)"></i>
+          </button>
+        </div>
+      </div>
+    `;
+  },
+
+  cycleTheme() {
+    const order = ['dark', 'light', 'system'];
+    const cur = Store.state.settings.theme || 'dark';
+    Store.state.settings.theme = order[(order.indexOf(cur) + 1) % order.length];
+    Store.save();
+    App.applyTheme();
+    this.render('main');
+  },
+
+  /* ---------- QUICK ACCOUNT / KEY SWITCHER SHEET (From Sidebar Footer) ---------- */
+  openAccountSheet() {
+    App.closeSidebar();
+    const { name, initial, avatarColor } = Store.state.profile;
+    const { primaryKey, secondaryKey, activeSlot } = Store.state.api;
+
+    App.openSheet(`
+      <div style="display:flex;align-items:center;gap:12px;margin-bottom:14px">
+        <div class="avatar-circle" style="width:46px;height:46px;font-size:20px;background:${avatarColor}">${MD.escapeHtml(initial)}</div>
+        <div style="min-width:0;flex:1">
+          <div style="font-size:17px;font-weight:600">${MD.escapeHtml(name)}</div>
+          <div style="font-size:12.5px;color:var(--text-secondary)">Active key: ${activeSlot === 'secondary' ? 'Secondary (Backup)' : 'Primary'}</div>
+        </div>
+      </div>
+      <div class="settings-group" style="margin-bottom:12px">
+        <button class="settings-row clickable" onclick="SettingsUI.switchActiveKey('primary')">
+          <div class="settings-row-left">
+            <i data-lucide="key-round"></i>
+            <div>
+              <div class="settings-label">Primary API Key</div>
+              <div class="settings-desc">${primaryKey ? 'Configured (••••' + primaryKey.slice(-4) + ')' : 'Not set'}</div>
+            </div>
+          </div>
+          ${activeSlot === 'primary' ? '<i data-lucide="check" style="color:var(--accent)"></i>' : ''}
+        </button>
+        <button class="settings-row clickable" onclick="SettingsUI.switchActiveKey('secondary')">
+          <div class="settings-row-left">
+            <i data-lucide="shield-check"></i>
+            <div>
+              <div class="settings-label">Secondary / Backup Key</div>
+              <div class="settings-desc">${secondaryKey ? 'Configured (••••' + secondaryKey.slice(-4) + ')' : 'Optional backup key'}</div>
+            </div>
+          </div>
+          ${activeSlot === 'secondary' ? '<i data-lucide="check" style="color:var(--accent)"></i>' : ''}
+        </button>
+      </div>
+      <button class="btn btn-primary btn-block" onclick="App.closeAllSheets();App.navigate('settings','account')">Manage Account &amp; API Keys</button>
+    `);
+  },
+
+  switchActiveKey(slot) {
+    if (slot === 'secondary' && !Store.state.api.secondaryKey.trim()) {
+      App.closeAllSheets();
+      App.navigate('settings', 'account');
+      return App.toast('Add a Secondary API Key first.');
+    }
+    Store.state.api.activeSlot = slot;
+    Store.save();
+    App.renderProfileBadge();
+    App.closeAllSheets();
+    App.toast(`Switched to ${slot === 'secondary' ? 'Secondary' : 'Primary'} API key`);
+  },
+
+  /* ---------- 1. MANAGE ACCOUNT & DUAL API KEYS ---------- */
+  _renderAccount() {
+    const { name, initial, avatarColor } = Store.state.profile;
+    const { primaryKey, secondaryKey, activeSlot, autoFallback } = Store.state.api;
+    const colors = ['#1a73e8', '#0f9d58', '#9334e6', '#d93025', '#e37400', '#00897b'];
+
+    return `
+      ${this._topBar('Manage account')}
+      <div class="page-scroll">
+        <div class="card">
+          <div style="font-size:15px;font-weight:600;margin-bottom:12px">Profile</div>
+          <div class="field">
+            <label>Your name</label>
+            <input id="acc-name" class="input" value="${MD.escapeHtml(name)}" placeholder="e.g. Sachin" />
+          </div>
+          <div class="field">
+            <label>Avatar letter</label>
+            <input id="acc-initial" class="input" maxlength="2" value="${MD.escapeHtml(initial)}" style="width:90px" />
+          </div>
+          <div class="field">
+            <label>Avatar colour</label>
+            <div style="display:flex;gap:10px;margin-top:4px">
+              ${colors.map((c) => `
+                <button onclick="SettingsUI.pickAvatarColor('${c}')" style="width:30px;height:30px;border-radius:50%;background:${c};border:${avatarColor === c ? '3px solid #fff' : '2px solid transparent'}"></button>
+              `).join('')}
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div style="font-size:15px;font-weight:600;margin-bottom:4px">Dual Gemini API Keys</div>
+          <div style="font-size:12.5px;color:var(--text-secondary);margin-bottom:14px">Keys stay strictly inside your device's browser storage and call Google Gemini API directly.</div>
+
+          <div class="field">
+            <label>Primary API Key</label>
+            <div style="display:flex;gap:8px">
+              <input id="acc-key1" type="password" class="input" value="${MD.escapeHtml(primaryKey)}" placeholder="AIzaSy..." />
+              <button class="btn btn-secondary btn-sm" onclick="SettingsUI.testApiKey('acc-key1')">Test</button>
+            </div>
+          </div>
+
+          <div class="field">
+            <label>Secondary / Backup API Key (Optional)</label>
+            <div style="display:flex;gap:8px">
+              <input id="acc-key2" type="password" class="input" value="${MD.escapeHtml(secondaryKey)}" placeholder="AIzaSy... (Backup key)" />
+              <button class="btn btn-secondary btn-sm" onclick="SettingsUI.testApiKey('acc-key2')">Test</button>
+            </div>
+          </div>
+
+          <div class="field">
+            <label>Active key slot</label>
+            <select id="acc-slot" class="select">
+              <option value="primary" ${activeSlot === 'primary' ? 'selected' : ''}>Primary API Key</option>
+              <option value="secondary" ${activeSlot === 'secondary' ? 'selected' : ''}>Secondary / Backup Key</option>
+            </select>
+          </div>
+
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin:12px 0 16px">
+            <div>
+              <div style="font-size:14px;font-weight:500">Auto-fallback on rate limit</div>
+              <div style="font-size:12px;color:var(--text-secondary)">Automatically switch to Backup key on HTTP 429 error</div>
+            </div>
+            <button id="acc-fallback" class="switch ${autoFallback ? 'on' : ''}" onclick="this.classList.toggle('on')"></button>
+          </div>
+
+          <button class="btn btn-primary btn-block" onclick="SettingsUI.saveAccount()">Save Account &amp; Keys</button>
+        </div>
+      </div>
+    `;
+  },
+
+  pickAvatarColor(color) {
+    Store.state.profile.avatarColor = color;
+    Store.save();
+    App.renderProfileBadge();
+    this.render('account');
+  },
+
+  saveAccount() {
+    Store.state.profile.name = document.getElementById('acc-name')?.value.trim() || 'Personal Workspace';
+    Store.state.profile.initial = (document.getElementById('acc-initial')?.value.trim() || Store.state.profile.name[0] || 'S').toUpperCase();
+    Store.state.api.primaryKey = document.getElementById('acc-key1')?.value.trim() || '';
+    Store.state.api.secondaryKey = document.getElementById('acc-key2')?.value.trim() || '';
+    Store.state.api.activeSlot = document.getElementById('acc-slot')?.value || 'primary';
+    Store.state.api.autoFallback = document.getElementById('acc-fallback')?.classList.contains('on') || false;
+    Store.save();
+    App.renderProfileBadge();
+    App.toast('Account & API keys saved locally');
+  },
+
+  async testApiKey(inputId) {
+    const key = document.getElementById(inputId)?.value.trim();
+    if (!key) return App.toast('Paste an API key first.');
+    App.toast('Testing connection...');
+    try {
+      await GeminiAPI.testKey(key);
+      App.toast('Connection OK! API key is valid.');
+    } catch (err) {
+      App.toast(`Key test failed: ${err.message}`, 4000);
+    }
+  },
+
+  /* ---------- 2. USAGE LIMITS ---------- */
+  _renderUsage() {
+    Store.rolloverUsageDates();
+    const u = Store.state.usage;
+    const dayPct = Math.min(100, Math.round((u.todayCount / Math.max(1, u.dailyLimit)) * 100));
+    const weekPct = Math.min(100, Math.round((u.weekCount / Math.max(1, u.weeklyLimit)) * 100));
+
+    return `
+      ${this._topBar('Usage limits')}
+      <div class="page-scroll">
+        <p style="font-size:13.5px;color:var(--text-secondary);margin:4px 4px 14px">
+          Tracks your real local API calls made from this device across chats, notebooks, canvas, and images.
+        </p>
+
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;font-size:15px;font-weight:500">
+            <span>Today's usage</span>
+            <span>${dayPct}% (${u.todayCount} / ${u.dailyLimit})</span>
+          </div>
+          <div class="progress-track"><div class="progress-fill" style="width:${dayPct}%"></div></div>
+          <div style="font-size:12.5px;color:var(--text-secondary)">Resets automatically tomorrow (${u.todayDate})</div>
+        </div>
+
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;font-size:15px;font-weight:500">
+            <span>Weekly usage</span>
+            <span>${weekPct}% (${u.weekCount} / ${u.weeklyLimit})</span>
+          </div>
+          <div class="progress-track"><div class="progress-fill" style="width:${weekPct}%"></div></div>
+          <div style="font-size:12.5px;color:var(--text-secondary)">Lifetime calls from this device: ${u.totalCount}</div>
+        </div>
+
+        <div class="card">
+          <div style="font-size:15px;font-weight:600;margin-bottom:12px">Personal quota targets</div>
+          <div class="field">
+            <label>Daily call target</label>
+            <input id="usage-daily" type="number" min="10" class="input" value="${u.dailyLimit}" />
+          </div>
+          <div class="field">
+            <label>Weekly call target</label>
+            <input id="usage-weekly" type="number" min="50" class="input" value="${u.weeklyLimit}" />
+          </div>
+          <div style="display:flex;gap:8px">
+            <button class="btn btn-primary" style="flex:1" onclick="SettingsUI.saveUsageLimits()">Save Targets</button>
+            <button class="btn btn-secondary" onclick="SettingsUI.resetUsageCounters()">Reset Counts</button>
+          </div>
+        </div>
+      </div>
+    `;
+  },
+
+  saveUsageLimits() {
+    Store.state.usage.dailyLimit = Math.max(10, Number(document.getElementById('usage-daily')?.value) || 100);
+    Store.state.usage.weeklyLimit = Math.max(50, Number(document.getElementById('usage-weekly')?.value) || 500);
+    Store.save();
+    this.render('usage');
+    App.toast('Usage targets updated');
+  },
+
+  resetUsageCounters() {
+    Store.state.usage.todayCount = 0;
+    Store.state.usage.weekCount = 0;
+    Store.save();
+    this.render('usage');
+    App.toast('Counters reset');
+  },
+
+  /* ---------- 3. NOTIFICATIONS ---------- */
+  _renderNotifications() {
+    const n = Store.state.settings.notifications;
+    const perm = ('Notification' in window) ? Notification.permission : 'unsupported';
+
+    return `
+      ${this._topBar('Notifications')}
+      <div class="page-scroll">
+        <div class="card" style="display:flex;align-items:center;justify-content:space-between;gap:12px">
+          <div>
+            <div style="font-size:14px;font-weight:500">Browser notification status: ${perm}</div>
+            <div style="font-size:12px;color:var(--text-secondary)">Alerts work while this PWA tab is active or open in background.</div>
+          </div>
+          ${perm !== 'granted' && perm !== 'unsupported'
+            ? `<button class="btn btn-primary btn-sm" onclick="SettingsUI.requestNotifPermission()">Enable</button>`
+            : `<span style="color:var(--success);font-size:13px">${perm === 'granted' ? 'Enabled' : 'Toast only'}</span>`
+          }
+        </div>
+
+        <div class="settings-group">
+          <div class="settings-row">
+            <div class="settings-row-left">
+              <div>
+                <div class="settings-label">Scheduled actions</div>
+                <div class="settings-desc">Alert when a scheduled prompt completes</div>
+              </div>
+            </div>
+            <button class="switch ${n.scheduled ? 'on' : ''}" onclick="SettingsUI.toggleNotif('scheduled')"></button>
+          </div>
+          <div class="settings-row">
+            <div class="settings-row-left">
+              <div>
+                <div class="settings-label">Responses</div>
+                <div class="settings-desc">Alert when long or Deep Research answers finish</div>
+              </div>
+            </div>
+            <button class="switch ${n.responses ? 'on' : ''}" onclick="SettingsUI.toggleNotif('responses')"></button>
+          </div>
+        </div>
+      </div>
+    `;
+  },
+
+  async requestNotifPermission() {
+    if (!('Notification' in window)) return App.toast('Notifications not supported');
+    const res = await Notification.requestPermission();
+    App.toast(`Notification permission: ${res}`);
+    this.render('notifications');
+  },
+
+  toggleNotif(key) {
+    Store.state.settings.notifications[key] = !Store.state.settings.notifications[key];
+    Store.save();
+    this.render('notifications');
+  },
+
+  /* ---------- 4. PERSONAL INTELLIGENCE, INSTRUCTIONS & MEMORY SUMMARY ---------- */
+  _renderPersonal() {
+    const s = Store.state.settings;
+    return `
+      ${this._topBar('Personal Intelligence')}
+      <div class="page-scroll">
+        <p style="font-size:14px;color:var(--text-secondary);margin:4px 4px 16px">
+          Get more helpful responses based on your instructions and personal memory summary. Injected into every API call when ON.
+        </p>
+
+        <div class="card">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px">
+            <div>
+              <div style="font-size:16px;font-weight:600">Memory</div>
+              <div style="font-size:13px;color:var(--text-secondary);margin-top:4px">
+                Include your personal summary and preferences in chats automatically.
+              </div>
+            </div>
+            <button class="switch ${s.memoryEnabled ? 'on' : ''}" onclick="SettingsUI.toggleMemory()"></button>
+          </div>
+        </div>
+
+        <button class="card" style="width:100%;text-align:left;display:flex;align-items:center;justify-content:space-between;gap:12px" onclick="SettingsUI.render('instructions')">
+          <div>
+            <div style="font-size:16px;font-weight:600">Instructions for Gemini</div>
+            <div style="font-size:13px;color:var(--text-secondary);margin-top:4px">
+              ${s.instructions ? MD.escapeHtml(s.instructions.slice(0, 75)) + (s.instructions.length > 75 ? '...' : '') : 'Customise language, tone, formatting rules & teaching style'}
+            </div>
+          </div>
+          <i data-lucide="chevron-right" style="color:var(--text-secondary);flex-shrink:0"></i>
+        </button>
+
+        <div class="section-heading">About you</div>
+        <button class="card" style="width:100%;text-align:left;display:flex;align-items:center;justify-content:space-between;gap:12px" onclick="SettingsUI.render('memory_summary')">
+          <div>
+            <div style="font-size:16px;font-weight:600">Memory summary</div>
+            <div style="font-size:13px;color:var(--text-secondary);margin-top:4px">
+              View, add, or remove personal facts (${s.memoryItems.length} saved)
+            </div>
+          </div>
+          <i data-lucide="chevron-right" style="color:var(--text-secondary);flex-shrink:0"></i>
+        </button>
+      </div>
+    `;
+  },
+
+  toggleMemory() {
+    Store.state.settings.memoryEnabled = !Store.state.settings.memoryEnabled;
+    Store.save();
+    this.render('personal');
+    App.toast(Store.state.settings.memoryEnabled ? 'Memory enabled' : 'Memory paused');
+  },
+
+  _renderInstructions() {
+    const val = Store.state.settings.instructions || '';
+    return `
+      ${this._topBar('Instructions for Gemini', 'personal')}
+      <div class="page-scroll">
+        <p style="font-size:13.5px;color:var(--text-secondary);margin:4px 4px 12px">
+          These rules are sent as your system instruction with every chat.
+        </p>
+        <div class="field">
+          <textarea id="custom-inst-input" class="textarea" style="min-height:220px" placeholder="Example: Always respond in natural Devanagari Marathi with English technical terms in brackets. Be direct, practical, and honest — no fluff.">${MD.escapeHtml(val)}</textarea>
+        </div>
+        <div style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap">
+          <button class="chip-btn" onclick="SettingsUI.appendInstructionPreset('marathi')">+ Marathi Mentor Preset</button>
+          <button class="chip-btn" onclick="SettingsUI.appendInstructionPreset('honest')">+ First-Principles Critic</button>
+        </div>
+        <button class="btn btn-primary btn-block" onclick="SettingsUI.saveInstructions()">Save Instructions</button>
+      </div>
+    `;
+  },
+
+  appendInstructionPreset(kind) {
+    const el = document.getElementById('custom-inst-input');
+    if (!el) return;
+    const presets = {
+      marathi: 'Always respond in natural Devanagari Marathi (use English only for technical terms in brackets). Talk like a warm, direct friend — skip robotic openings and sign-offs.',
+      honest: 'Think critically from first principles. Zero hallucinations — if unsure say so clearly. Point out flaws and practical trade-offs politely instead of blindly agreeing.'
+    };
+    el.value = (el.value.trim() ? el.value.trim() + '\n\n' : '') + presets[kind];
+  },
+
+  saveInstructions() {
+    Store.state.settings.instructions = document.getElementById('custom-inst-input')?.value.trim() || '';
+    Store.save();
+    App.toast('Custom instructions saved');
+    this.render('personal');
+  },
+
+  _renderMemorySummary() {
+    const items = Store.state.settings.memoryItems || [];
+    const grouped = {};
+    for (const m of items) {
+      const cat = m.category || 'The Essentials';
+      if (!grouped[cat]) grouped[cat] = [];
+      grouped[cat].push(m);
+    }
+
+    const body = Object.keys(grouped).length === 0
+      ? `<div class="card" style="text-align:center;color:var(--text-secondary);padding:28px 16px">
+           No personal memory facts added yet.<br>Type a detail below or use <strong>Import memory</strong> in Settings.
+         </div>`
+      : Object.entries(grouped).map(([cat, list]) => `
+          <div style="margin-bottom:18px">
+            <div style="font-size:16px;font-weight:600;margin-bottom:8px;color:var(--accent)">${MD.escapeHtml(cat)}</div>
+            <div class="settings-group">
+              ${list.map((m) => `
+                <div class="settings-row">
+                  <div style="font-size:14px;flex:1;line-height:1.5">&bull; ${MD.escapeHtml(m.text)}</div>
+                  <button class="icon-btn sm" title="Remove" onclick="SettingsUI.deleteMemoryItem('${m.id}')">
+                    <i data-lucide="trash-2" style="color:var(--danger)"></i>
+                  </button>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        `).join('');
+
+    return `
+      ${this._topBar('Memory summary', 'personal')}
+      <div class="page-scroll" style="padding-bottom:96px">${body}</div>
+      <div class="prompt-dock">
+        <div style="display:flex;gap:6px;margin-bottom:6px">
+          <select id="mem-cat-select" class="select" style="padding:7px 10px;font-size:13px;width:auto">
+            <option value="The Essentials">The Essentials</option>
+            <option value="Interests & Projects">Interests &amp; Projects</option>
+            <option value="Preferences">Preferences</option>
+            <option value="Learning & Goals">Learning &amp; Goals</option>
+          </select>
+          <button class="btn btn-secondary btn-sm" onclick="SettingsUI.render('import_memory')">Bulk Import</button>
+        </div>
+        <div class="prompt-capsule">
+          <input id="mem-quick-input" class="prompt-textarea" style="min-height:38px;padding:8px 10px" placeholder="Add a detail about yourself..." onkeydown="if(event.key==='Enter')SettingsUI.addQuickMemory()" />
+          <button class="prompt-send-btn" onclick="SettingsUI.addQuickMemory()"><i data-lucide="arrow-up"></i></button>
+        </div>
+      </div>
+    `;
+  },
+
+  addQuickMemory() {
+    const inp = document.getElementById('mem-quick-input');
+    const cat = document.getElementById('mem-cat-select')?.value || 'The Essentials';
+    const text = inp?.value.trim();
+    if (!text) return;
+    Store.state.settings.memoryItems.push({
+      id: Store.uid('mem'),
+      category: cat,
+      text,
+      createdAt: Date.now()
+    });
+    Store.save();
+    this.render('memory_summary');
+    App.toast('Added to memory summary');
+  },
+
+  deleteMemoryItem(id) {
+    Store.state.settings.memoryItems = Store.state.settings.memoryItems.filter((m) => m.id !== id);
+    Store.save();
+    this.render('memory_summary');
+  },
+
+  /* ---------- 5. TASK SETTINGS ---------- */
+  _renderTaskSettings() {
+    const t = Store.state.settings.tasks;
+    return `
+      ${this._topBar('Task settings')}
+      <div class="page-scroll">
+        <div class="settings-group">
+          <div class="settings-row">
+            <div class="settings-row-left">
+              <div>
+                <div class="settings-label">Auto-run scheduled tasks</div>
+                <div class="settings-desc">Checks every 60 seconds while the app is open</div>
+              </div>
+            </div>
+            <button class="switch ${t.autoRun ? 'on' : ''}" onclick="SettingsUI.toggleTaskAutoRun()"></button>
+          </div>
+          <div class="settings-row">
+            <div class="settings-row-left">
+              <div>
+                <div class="settings-label">Default model for tasks</div>
+                <div class="settings-desc">Flash uses less quota for recurring prompts</div>
+              </div>
+            </div>
+            <select class="select" style="width:auto" onchange="SettingsUI.setTaskModel(this.value)">
+              <option value="everyday" ${t.defaultModel === 'everyday' ? 'selected' : ''}>Everyday (Flash)</option>
+              <option value="deeper" ${t.defaultModel === 'deeper' ? 'selected' : ''}>Deeper (Pro)</option>
+            </select>
+          </div>
+        </div>
+      </div>
+    `;
+  },
+
+  toggleTaskAutoRun() {
+    Store.state.settings.tasks.autoRun = !Store.state.settings.tasks.autoRun;
+    Store.save();
+    this.render('tasks');
+  },
+
+  setTaskModel(val) {
+    Store.state.settings.tasks.defaultModel = val;
+    Store.save();
+    App.toast('Task model updated');
+  },
+
+  /* ---------- 6. VOICE SETTINGS ---------- */
+  _renderVoice() {
+    const v = Store.state.settings.voice;
+    return `
+      ${this._topBar('Voice')}
+      <div class="page-scroll">
+        <div class="card">
+          <div class="field">
+            <label>Read Aloud voice (TTS)</label>
+            <select id="voice-select" class="select" onchange="SettingsUI.saveVoice()"></select>
+          </div>
+          <div class="field">
+            <label>Speaking speed: <span id="voice-rate-val">${v.rate}x</span></label>
+            <input id="voice-rate" type="range" min="0.6" max="1.6" step="0.1" value="${v.rate}" oninput="document.getElementById('voice-rate-val').textContent=this.value+'x';SettingsUI.saveVoice()" />
+          </div>
+          <div class="field">
+            <label>Pitch: <span id="voice-pitch-val">${v.pitch}</span></label>
+            <input id="voice-pitch" type="range" min="0.7" max="1.4" step="0.1" value="${v.pitch}" oninput="document.getElementById('voice-pitch-val').textContent=this.value;SettingsUI.saveVoice()" />
+          </div>
+          <div class="field">
+            <label>Microphone language (Speech-to-Text)</label>
+            <select id="voice-stt" class="select" onchange="SettingsUI.saveVoice()">
+              <option value="mr-IN" ${v.sttLang === 'mr-IN' ? 'selected' : ''}>Marathi (mr-IN)</option>
+              <option value="hi-IN" ${v.sttLang === 'hi-IN' ? 'selected' : ''}>Hindi (hi-IN)</option>
+              <option value="en-IN" ${v.sttLang === 'en-IN' ? 'selected' : ''}>English India (en-IN)</option>
+              <option value="en-US" ${v.sttLang === 'en-US' ? 'selected' : ''}>English US (en-US)</option>
+            </select>
+          </div>
+          <button class="btn btn-primary btn-block" onclick="SettingsUI.testVoice()">Test Voice</button>
+        </div>
+      </div>
+    `;
+  },
+
+  _populateVoicesList() {
+    const sel = document.getElementById('voice-select');
+    if (!sel || !('speechSynthesis' in window)) return;
+    const fill = () => {
+      const voices = window.speechSynthesis.getVoices();
+      const sorted = [...voices].sort((a, b) => {
+        const prio = (l) => (l.startsWith('mr') ? 0 : l.startsWith('hi') ? 1 : l.includes('IN') ? 2 : 3);
+        return prio(a.lang) - prio(b.lang);
+      });
+      sel.innerHTML = `<option value="">System Default</option>` + sorted.map((v) =>
+        `<option value="${MD.escapeHtml(v.name)}" ${Store.state.settings.voice.voiceName === v.name ? 'selected' : ''}>${MD.escapeHtml(v.name)} (${v.lang})</option>`
+      ).join('');
+    };
+    fill();
+    window.speechSynthesis.onvoiceschanged = fill;
+  },
+
+  saveVoice() {
+    Store.state.settings.voice.voiceName = document.getElementById('voice-select')?.value || '';
+    Store.state.settings.voice.rate = Number(document.getElementById('voice-rate')?.value) || 1.0;
+    Store.state.settings.voice.pitch = Number(document.getElementById('voice-pitch')?.value) || 1.0;
+    Store.state.settings.voice.sttLang = document.getElementById('voice-stt')?.value || 'mr-IN';
+    Store.save();
+  },
+
+  testVoice() {
+    this.saveVoice();
+    Voice.speak('नमस्कार! तुमचं वैयक्तिक जेमिनी ॲप व्यवस्थित चालू आहे. Hello, your voice settings are ready.', 'test_voice');
+  },
+
+  /* ---------- 7. GEMINI NOTEBOOK SETTINGS ---------- */
+  _renderNotebookSettings() {
+    const nbLang = Store.state.settings.notebook.defaultLang || 'Marathi';
+    return `
+      ${this._topBar('Gemini Notebook')}
+      <div class="page-scroll">
+        <div class="card">
+          <div class="field">
+            <label>Default Studio output language</label>
+            <select id="nb-lang-select" class="select" onchange="SettingsUI.saveNotebookLang(this.value)">
+              <option value="Marathi" ${nbLang === 'Marathi' ? 'selected' : ''}>Marathi (मराठी)</option>
+              <option value="English" ${nbLang === 'English' ? 'selected' : ''}>English</option>
+              <option value="Hindi" ${nbLang === 'Hindi' ? 'selected' : ''}>Hindi (हिन्दी)</option>
+            </select>
+          </div>
+          <div style="font-size:12.5px;color:var(--text-secondary);margin-bottom:14px">
+            Applies to Study Guides, FAQs, Briefing Docs, and Audio Overviews generated inside Notebooks.
+          </div>
+          <button class="btn btn-secondary btn-block" onclick="SettingsUI.exportNotebooksJson()">Export All Notebooks (JSON)</button>
+        </div>
+      </div>
+    `;
+  },
+
+  saveNotebookLang(val) {
+    Store.state.settings.notebook.defaultLang = val;
+    Store.save();
+    App.toast(`Notebook Studio language set to ${val}`);
+  },
+
+  exportNotebooksJson() {
+    this._downloadJson({ notebooks: Store.state.notebooks, exportedAt: new Date().toISOString() }, 'gemini-notebooks-backup.json');
+  },
+
+  /* ---------- 8. IMPORT MEMORY (EXACT 2-STEP SCREENSHOT UX) ---------- */
+  _renderImportMemory() {
+    return `
+      ${this._topBar('Import memory to Gemini')}
+      <div class="page-scroll">
+        <div class="card">
+          <div style="font-size:15px;font-weight:600;margin-bottom:8px">1. Copy this prompt into your other AI chat</div>
+          <div style="background:var(--bg-elevated);border:1px solid var(--border-subtle);border-radius:12px;padding:12px;font-size:13.5px;color:var(--text-secondary);line-height:1.5">
+            ${MD.escapeHtml(IMPORT_MEMORY_PROMPT)}
+          </div>
+          <div style="display:flex;justify-content:flex-end;margin-top:10px">
+            <button class="btn btn-secondary btn-sm" onclick="SettingsUI.copyImportPrompt()">
+              <i data-lucide="copy" style="width:14px;height:14px"></i> Copy prompt
+            </button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div style="font-size:15px;font-weight:600;margin-bottom:8px">2. Paste the response here</div>
+          <textarea id="import-memory-paste" class="textarea" style="min-height:140px" placeholder="Paste bullet points or your personal info here (one fact per line)..."></textarea>
+          <div style="display:flex;justify-content:flex-end;margin-top:10px">
+            <button class="btn btn-primary btn-sm" onclick="SettingsUI.processBulkMemoryImport()">+ Add memory</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div style="font-size:15px;font-weight:600;margin-bottom:6px">Import chats (JSON)</div>
+          <div style="font-size:13px;color:var(--text-secondary);margin-bottom:12px">
+            Import a previously exported JSON backup or chat archive directly into your workspace.
+          </div>
+          <button class="btn btn-secondary" onclick="SettingsUI.triggerJsonImport('chats')">+ Add JSON file</button>
+        </div>
+      </div>
+    `;
+  },
+
+  copyImportPrompt() {
+    navigator.clipboard.writeText(IMPORT_MEMORY_PROMPT).then(() => App.toast('Prompt copied!'));
+  },
+
+  processBulkMemoryImport() {
+    const raw = document.getElementById('import-memory-paste')?.value || '';
+    const lines = raw.split('\n').map((l) => l.trim()).filter(Boolean);
+    if (lines.length === 0) return App.toast('Paste some text first.');
+
+    let currentCat = 'Imported Memory';
+    let added = 0;
+    for (const line of lines) {
+      if (/^#{1,3}\s+/.test(line) || (line.endsWith(':') && line.length < 40)) {
+        currentCat = line.replace(/^#{1,3}\s+/, '').replace(/:$/, '').trim();
+        continue;
+      }
+      const clean = line.replace(/^[-*•\d.)]+\s*/, '').trim();
+      if (clean.length < 3) continue;
+      Store.state.settings.memoryItems.push({
+        id: Store.uid('mem'),
+        category: currentCat,
+        text: clean,
+        createdAt: Date.now()
+      });
+      added++;
+    }
+    Store.save();
+    document.getElementById('import-memory-paste').value = '';
+    App.toast(`Added ${added} facts to Memory summary!`);
+  },
+
+  /* ---------- 9. GEMINI APPS ACTIVITY & BACKUP ---------- */
+  _renderActivity() {
+    const autoSave = Store.state.settings.autoSaveChats;
+    return `
+      ${this._topBar('Gemini Apps activity')}
+      <div class="page-scroll">
+        <div class="settings-group" style="margin-bottom:14px">
+          <div class="settings-row">
+            <div class="settings-row-left">
+              <div>
+                <div class="settings-label">Auto-save chat history</div>
+                <div class="settings-desc">Keep conversations stored locally on this device</div>
+              </div>
+            </div>
+            <button class="switch ${autoSave ? 'on' : ''}" onclick="SettingsUI.toggleAutoSave()"></button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div style="font-size:15px;font-weight:600;margin-bottom:8px">Local Device Storage</div>
+          <div id="storage-meter-text" style="font-size:13.5px;color:var(--text-secondary)">Calculating storage...</div>
+        </div>
+
+        <div class="card">
+          <div style="font-size:15px;font-weight:600;margin-bottom:6px">Full Backup &amp; Restore</div>
+          <div style="font-size:13px;color:var(--text-secondary);margin-bottom:12px">
+            Export all chats, memory, instructions, gems, notebooks, and scheduled tasks into one JSON file. (API keys excluded by default for safety.)
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn btn-primary btn-sm" onclick="SettingsUI.exportFullBackup()">Export Backup JSON</button>
+            <button class="btn btn-secondary btn-sm" onclick="SettingsUI.triggerJsonImport('full')">Restore Backup JSON</button>
+          </div>
+        </div>
+
+        <div class="card" style="border-color:var(--danger-bg)">
+          <div style="font-size:15px;font-weight:600;color:var(--danger);margin-bottom:6px">Danger Zone</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+            <button class="btn btn-danger btn-sm" onclick="SettingsUI.clearAllChats()">Clear All Chats</button>
+            <button class="btn btn-danger btn-sm" onclick="SettingsUI.clearMediaCache()">Clear Media Cache</button>
+          </div>
+        </div>
+      </div>
+    `;
+  },
+
+  async _populateStorageMeter() {
+    const el = document.getElementById('storage-meter-text');
+    if (!el) return;
+    const lsBytes = (localStorage.getItem(STORAGE_KEY) || '').length * 2;
+    const idbBytes = await MediaDB.estimateBytes();
+    const fmt = (b) => b < 1024 * 1024 ? `${(b / 1024).toFixed(1)} KB` : `${(b / (1024 * 1024)).toFixed(2)} MB`;
+    el.innerHTML = `
+      <div>&bull; Settings, Chats &amp; Memory (localStorage): <strong>${fmt(lsBytes)}</strong></div>
+      <div>&bull; Images &amp; Notebook PDFs (IndexedDB): <strong>${fmt(idbBytes)}</strong></div>
+      <div style="margin-top:6px;font-size:12px">Saved: ${Store.state.chats.length} chats, ${Store.state.notebooks.length} notebooks, ${Store.state.artifacts.length} canvas files.</div>
+    `;
+  },
+
+  toggleAutoSave() {
+    Store.state.settings.autoSaveChats = !Store.state.settings.autoSaveChats;
+    Store.save();
+    this.render('activity');
+  },
+
+  exportFullBackup() {
+    const copy = JSON.parse(JSON.stringify(Store.state));
+    // Exclude raw API keys from backup file for security
+    copy.api.primaryKey = '';
+    copy.api.secondaryKey = '';
+    this._downloadJson(copy, `gemini-personal-backup-${new Date().toISOString().slice(0, 10)}.json`);
+    App.toast('Backup JSON downloaded (keys excluded for safety)');
+  },
+
+  triggerJsonImport(mode) {
+    this._jsonImportMode = mode;
+    document.getElementById('input-json-import')?.click();
+  },
+
+  handleJsonImportFile(file, inputEl) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(reader.result);
+        if (this._jsonImportMode === 'full' && parsed.settings && Array.isArray(parsed.chats)) {
+          const keepPrimary = Store.state.api.primaryKey;
+          const keepSecondary = Store.state.api.secondaryKey;
+          Store.state = { ...createDefaultState(), ...parsed };
+          if (!Store.state.api.primaryKey) Store.state.api.primaryKey = keepPrimary;
+          if (!Store.state.api.secondaryKey) Store.state.api.secondaryKey = keepSecondary;
+          Store.save();
+          App.applyTheme();
+          App.renderProfileBadge();
+          ChatUI.renderSidebarChats();
+          KnowledgeUI.renderSidebarNotebooks();
+          App.toast('Full workspace restored!');
+          this.render('activity');
+        } else if (Array.isArray(parsed.chats) || Array.isArray(parsed)) {
+          const arr = Array.isArray(parsed) ? parsed : parsed.chats;
+          let count = 0;
+          for (const c of arr) {
+            if (c && Array.isArray(c.messages)) {
+              Store.state.chats.push({
+                id: Store.uid('chat'),
+                title: c.title || 'Imported chat',
+                pinned: !!c.pinned,
+                unread: false,
+                updatedAt: c.updatedAt || Date.now(),
+                messages: c.messages
+              });
+              count++;
+            }
+          }
+          Store.save();
+          ChatUI.renderSidebarChats();
+          App.toast(`Imported ${count} chats!`);
+        } else {
+          App.toast('Unsupported JSON format.');
+        }
+      } catch (err) {
+        App.toast('Invalid JSON file.');
+      }
+    };
+    reader.readAsText(file);
+    if (inputEl) inputEl.value = '';
+  },
+
+  clearAllChats() {
+    if (!confirm('Delete all chats permanently?')) return;
+    Store.state.chats = [];
+    Store.state.activeChatId = null;
+    Store.save();
+    ChatUI.renderSidebarChats();
+    this.render('activity');
+    App.toast('All chats cleared');
+  },
+
+  async clearMediaCache() {
+    if (!confirm('Clear all saved images from Library Media gallery?')) return;
+    await MediaDB.clear('media');
+    this.render('activity');
+    App.toast('Media cache cleared');
+  },
+
+  /* ---------- 10. ABOUT & API GUIDE ---------- */
+  _renderAbout() {
+    return `
+      ${this._topBar('About & API Guide')}
+      <div class="page-scroll">
+        <div class="card">
+          <div style="font-size:17px;font-weight:600;margin-bottom:6px">Gemini Personal Workspace (PWA v1.0)</div>
+          <div style="font-size:13.5px;color:var(--text-secondary);line-height:1.6">
+            Modular AMOLED Black web app built for personal mobile use. Zero tracking, zero third-party backend servers — your API keys, chats, and personal memory stay strictly on your own device.
+          </div>
+        </div>
+
+        <div class="card">
+          <div style="font-size:15px;font-weight:600;margin-bottom:8px">How to get a free Gemini API Key</div>
+          <ol style="margin:0;padding-left:18px;font-size:13.5px;color:var(--text-secondary);line-height:1.7">
+            <li>Open <strong>aistudio.google.com</strong> in Chrome and sign in with Google.</li>
+            <li>Tap <strong>Get API key</strong> &rarr; <strong>Create API key</strong>.</li>
+            <li>Copy the key and paste it in <strong>Settings &rarr; Manage account</strong>.</li>
+            <li>Optional: Add a second key from another Google account in the Backup slot for automatic rate-limit switching.</li>
+          </ol>
+        </div>
+
+        <div class="card">
+          <div style="font-size:15px;font-weight:600;margin-bottom:8px">Install as Full-Screen Android App (PWA)</div>
+          <ol style="margin:0;padding-left:18px;font-size:13.5px;color:var(--text-secondary);line-height:1.7">
+            <li>Host this folder on <strong>Netlify Drop</strong> (app.netlify.com/drop) or <strong>GitHub Pages</strong>.</li>
+            <li>Open your HTTPS URL in Android Chrome.</li>
+            <li>Tap the Chrome menu (<code>&#8942;</code>) &rarr; <strong>Add to Home screen / Install app</strong>.</li>
+            <li>Launch from your Home screen for pure full-screen AMOLED mode with working Live Camera and Android File/Drive picker.</li>
+          </ol>
+        </div>
+      </div>
+    `;
+  },
+
+  _downloadJson(obj, filename) {
+    const blob = new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+  }
+};
