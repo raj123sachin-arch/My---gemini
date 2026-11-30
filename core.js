@@ -641,22 +641,38 @@ const Voice = {
 const App = {
   currentView: 'chat',
   init() {
-    Store.load();
-    this.applyTheme();
-    this.registerServiceWorker();
-    this.renderProfileBadge();
+    try {
+      const shell = document.getElementById('app');
+      if (shell && shell.clientHeight < 100) {
+        shell.style.height = '100vh';
+      }
+      Store.load();
+      this.applyTheme();
+      this.registerServiceWorker();
+      this.renderProfileBadge();
 
-    if (window.ChatUI) ChatUI.init();
-    if (window.SettingsUI) SettingsUI.init();
-    if (window.KnowledgeUI) KnowledgeUI.init();
-    if (window.StudioUI) StudioUI.init();
+    if (typeof ChatUI !== 'undefined') ChatUI.init();
+    if (typeof SettingsUI !== 'undefined') SettingsUI.init();
+    if (typeof KnowledgeUI !== 'undefined') KnowledgeUI.init();
+    if (typeof StudioUI !== 'undefined') StudioUI.init();
 
     this.navigate('chat');
     this.refreshIcons();
 
-    window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
-      if (Store.state.settings.theme === 'system') this.applyTheme();
-    });
+      if (window.matchMedia) {
+        const mq = window.matchMedia('(prefers-color-scheme: dark)');
+        const onChange = () => { if (Store.state.settings.theme === 'system') this.applyTheme(); };
+        if (mq.addEventListener) mq.addEventListener('change', onChange);
+        else if (mq.addListener) mq.addListener(onChange);
+      }
+      window.addEventListener('load', () => this.refreshIcons());
+    } catch (err) {
+      const pane = document.getElementById('view-chat');
+      if (pane) {
+        pane.innerHTML = `<div style="padding:24px;color:#f28b82;font-family:sans-serif"><h3>App Startup Error</h3><pre style="white-space:pre-wrap">${String(err && err.stack || err)}</pre></div>`;
+      }
+      console.error('App init error:', err);
+    }
   },
 
   registerServiceWorker() {
@@ -731,22 +747,22 @@ const App = {
       btn.classList.toggle('active', btn.dataset.view === view);
     });
 
-    if (view === 'chat' && window.ChatUI) ChatUI.render();
-    if (view === 'settings' && window.SettingsUI) SettingsUI.render(subParam || 'main');
-    if (view === 'notebooks' && window.KnowledgeUI) KnowledgeUI.renderNotebook(subParam);
-    if (view === 'gems' && window.KnowledgeUI) KnowledgeUI.renderGems();
-    if (view === 'students' && window.KnowledgeUI) KnowledgeUI.renderStudents();
-    if (view === 'images' && window.StudioUI) StudioUI.renderImages();
-    if (view === 'library' && window.StudioUI) StudioUI.renderLibrary(subParam);
-    if (view === 'scheduled' && window.StudioUI) StudioUI.renderScheduled();
-    if (view === 'canvas' && window.StudioUI) StudioUI.renderCanvas(subParam);
-    if (view === 'research' && window.StudioUI) StudioUI.renderResearch();
+    if (view === 'chat' && typeof ChatUI !== 'undefined') ChatUI.render();
+    if (view === 'settings' && typeof SettingsUI !== 'undefined') SettingsUI.render(subParam || 'main');
+    if (view === 'notebooks' && typeof KnowledgeUI !== 'undefined') KnowledgeUI.renderNotebook(subParam);
+    if (view === 'gems' && typeof KnowledgeUI !== 'undefined') KnowledgeUI.renderGems();
+    if (view === 'students' && typeof KnowledgeUI !== 'undefined') KnowledgeUI.renderStudents();
+    if (view === 'images' && typeof StudioUI !== 'undefined') StudioUI.renderImages();
+    if (view === 'library' && typeof StudioUI !== 'undefined') StudioUI.renderLibrary(subParam);
+    if (view === 'scheduled' && typeof StudioUI !== 'undefined') StudioUI.renderScheduled();
+    if (view === 'canvas' && typeof StudioUI !== 'undefined') StudioUI.renderCanvas(subParam);
+    if (view === 'research' && typeof StudioUI !== 'undefined') StudioUI.renderResearch();
 
     this.refreshIcons();
   },
 
   newChat(opts = {}) {
-    if (window.ChatUI) ChatUI.startNewChat(opts);
+    if (typeof ChatUI !== 'undefined') ChatUI.startNewChat(opts);
     this.navigate('chat');
   },
 
@@ -777,7 +793,7 @@ const App = {
 
   closeModal() {
     const root = document.getElementById('modal-root');
-    if (window.ChatUI && ChatUI.stopCameraStream) ChatUI.stopCameraStream();
+    if (typeof ChatUI !== 'undefined' && ChatUI.stopCameraStream) ChatUI.stopCameraStream();
     root.classList.add('hidden');
     root.innerHTML = '';
   },
@@ -807,4 +823,8 @@ const App = {
   }
 };
 
-window.addEventListener('DOMContentLoaded', () => App.init());
+if (document.readyState === 'loading') {
+  window.addEventListener('DOMContentLoaded', () => App.init());
+} else {
+  App.init();
+}
