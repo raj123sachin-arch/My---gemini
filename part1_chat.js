@@ -68,7 +68,8 @@ const ChatUI = {
     this._pendingGemId = chat.gemId || null;
     Store.save();
     this.renderSidebarChats();
-    App.navigate('chat');
+    if (typeof App !== 'undefined' && App._pushHistory) App._pushHistory(`chat:${chatId}`);
+    App.navigate('chat', null, { fromBack: true });
   },
 
   toggleSidebarSearch() {
@@ -309,6 +310,7 @@ const ChatUI = {
       <header class="top-bar">
         <div class="top-bar-left">
           <button class="icon-btn" title="Menu" onclick="App.openSidebar()"><i data-lucide="menu"></i></button>
+          ${chat && chat.messages && chat.messages.length > 0 ? `<button class="icon-btn" title="Back" onclick="App.goBack()"><i data-lucide="arrow-left"></i></button>` : ''}
           <button class="model-pill" onclick="ChatUI.openModelSelector()">
             <span>${MD.escapeHtml(preset.shortLabel)}</span>
             <span class="model-sub">${thinkCap}</span>
@@ -436,6 +438,7 @@ const ChatUI = {
     if (!msg || msg.role !== 'user') return;
 
     App.closeAllSheets();
+    if (typeof App !== 'undefined' && App._pushHistory) App._pushHistory('menu');
     const rect = el.getBoundingClientRect();
     const menu = document.createElement('div');
     menu.className = 'dropdown-menu user-msg-popover';
@@ -462,6 +465,7 @@ const ChatUI = {
     if (this.isGenerating) {
       return App.toast('आधी चालू उत्तर थांबवा किंवा पूर्ण होऊ दे.');
     }
+    if (typeof App !== 'undefined' && App._pushHistory) App._pushHistory('edit');
     this.editingMsgIdx = idx;
     this.render();
     setTimeout(() => {
@@ -576,6 +580,7 @@ const ChatUI = {
   openChatMenu(e) {
     e.stopPropagation();
     App.closeAllSheets();
+    if (typeof App !== 'undefined' && App._pushHistory) App._pushHistory('menu');
     const chat = this.getActiveChat();
     const menu = document.createElement('div');
     menu.className = 'dropdown-menu';
@@ -1629,6 +1634,7 @@ const LiveVoice = {
     Voice.stop();
     Voice.unlock();
 
+    if (typeof App !== 'undefined' && App._pushHistory) App._pushHistory('livevoice');
     this.isOpen = true;
     this.state = 'idle';
     this.autoLoop = Store.state.settings.voice.liveAutoLoop !== false;

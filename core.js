@@ -1678,6 +1678,11 @@ Voice.initVoices();
 /* ---------- App Router, Theme, Notifications & Overlays ---------- */
 const App = {
   currentView: 'chat',
+  _viewStack: [],
+  _settingsSub: 'main',
+  _ignoreNextPop: false,
+  _backInitDone: false,
+
   init() {
     try {
       const shell = document.getElementById('app');
@@ -1695,8 +1700,9 @@ const App = {
     if (typeof KnowledgeUI !== 'undefined') KnowledgeUI.init();
     if (typeof StudioUI !== 'undefined') StudioUI.init();
 
+    this.initBackNavigation();
     this.renderSearchPill();
-    this.navigate('chat');
+    this.navigate('chat', null, { fromBack: true });
     this.refreshIcons();
 
       if (window.matchMedia) {
@@ -1712,6 +1718,159 @@ const App = {
         pane.innerHTML = `<div style="padding:24px;color:#f28b82;font-family:sans-serif"><h3>App Startup Error</h3><pre style="white-space:pre-wrap">${String(err && err.stack || err)}</pre></div>`;
       }
       console.error('App init error:', err);
+    }
+  },
+
+  initBackNavigation() {
+    if (this._backInitDone) return;
+    this._backInitDone = true;
+
+    try {
+      history.replaceState({ cherry: true, depth: 0, reason: 'root' }, '');
+      history.pushState({ cherry: true, depth: 1, reason: 'guard' }, '');
+    } catch (_) {}
+
+    // Re-arm a genuine gesture-backed history guard whenever user taps at depth 0
+    window.addEventListener('pointerdown', () => {
+      try {
+        const st = history.state;
+        if (!st || !st.cherry || (st.depth || 0) === 0) {
+          this._pushHistory('guard');
+        }
+      } catch (_) {}
+    }, { passive: true, capture: true });
+
+    // Track Settings sub-pages (e.g. Voice, Manage account) cleanly for Back navigation
+    if (typeof SettingsUI !== 'undefined' && typeof SettingsUI.render === 'function' && !SettingsUI._backWrapped) {
+      const origSettingsRender = SettingsUI.render.bind(SettingsUI);
+      SettingsUI.render = (sub = 'main') => {
+        const nextSub = sub || 'main';
+        const prevSub = App._settingsSub || 'main';
+        App._settingsSub = nextSub;
+        if (nextSub !== 'main' && prevSub !== nextSub) {
+          App._pushHistory(`settings:${nextSub}`);
+        }
+        return origSettingsRender(nextSub);
+      };
+      SettingsUI._backWrapped = true;
+    }
+
+    window.addEventListener('popstate', () => {
+      if (this._ignoreNextPop) {
+        this._ignoreNextPop = false;
+        return;
+      }
+      this.handleBack(true);
+    });
+  },
+
+  _pushHistory(reason = 'nav') {
+    try {
+      const st = history.state;
+      const curDepth = (st && st.cherry) ? (st.depth || 0) : 0;
+      if (reason === 'guard' && curDepth > 0) return;
+      history.pushState({ cherry: true, depth: curDepth + 1, reason }, '');
+    } catch (_) {}
+  },
+
+  goBack() {
+    this.handleBack(false);
+  },
+
+  handleBack(fromHardware = false) {
+    // 1. Live Voice full-screen overlay
+    if (typeof LiveVoice !== 'undefined' && LiveVoice.isOpen) {
+      LiveVoice.close();
+      return true;
+    }
+    // 2. Modal dialog
+    const modalRoot = document.getElementById('modal-root');
+    if (modalRoot && !modalRoot.classList.contains('hidden')) {
+      this.closeModal();
+      return true;
+    }
+    // 3. Bottom sheet or dropdown menu
+    const bottomSheet = document.getElementById('bottom-sheet');
+    if ((bottomSheet && !bottomSheet.classList.contains('hidden')) || document.querySelector('.dropdown-menu')) {
+      this.closeAllSheets();
+      return true;
+    }
+    // 4. Mobile sidebar drawer
+    const sb = document.getElementById('sidebar');
+    if (sb && sb.classList.contains('open')) {
+      this.closeSidebar();
+      return true;
+    }
+    // 5. Inline prompt editing mode
+    if (typeof ChatUI !== 'undefined' && ChatUI.editingMsgIdx !== null) {
+      ChatUI.cancelEditMessage();
+      return true;
+    }
+    // 6. Settings sub-page -> Settings main
+    if (this.currentView === 'settings') {
+      if (this._settingsSub && this._settingsSub !== 'main' && typeof SettingsUI !== 'undefined') {
+        SettingsUI.render('main');
+        return true;
+      }
+      const settingsPane = document.getElementById('view-settings');
+      const subBack = settingsPane && settingsPane.querySelector('button[onclick*="render('main')"], button[onclick*="render(\"main\")"]');
+      if (subBack) {
+        subBack.click();
+        return true;
+      }
+    }
+    // 7. Any non-chat view -> previous view (or Home chat)
+    if (this.currentView !== 'chat') {
+      const prev = this._viewStack.length > 0 ? this._viewStack.pop() : 'chat';
+      this.navigate(prev || 'chat', null, { fromBack: true });
+      return true;
+    }
+    // 8. Active chat conversation -> Home New Chat screen
+    if (Store.state.activeChatId && typeof ChatUI !== 'undefined') {
+      ChatUI.startNewChat();
+      return true;
+    }
+    // 9. Active tool mode / Gem / Style banner on Home screen
+    if (typeof ChatUI !== 'undefined' && (ChatUI.activeToolMode || ChatUI._pendingGemId || ChatUI._pendingStylePrompt)) {
+      ChatUI.clearMode();
+      return true;
+    }
+    // 10. Already on Home screen: double-Back to exit cleanly
+    if (fromHardware) {
+      try {
+        const st = history.state;
+        const curDepth = (st && st.cherry) ? (st.depth || 0) : 0;
+        if (curDepth > 0) {
+          this._ignoreNextPop = true;
+          history.go(-curDepth);
+        }
+      } catch (_) {}
+      this.toast('ॲप बंद करण्यासाठी पुन्हा Back दाबा', 2400);
+    }
+    return false;
+  },
+
+  _ensureViewBackButton(targetEl) {
+    if (!targetEl) return;
+    const topBar = targetEl.querySelector('.top-bar');
+    if (!topBar) return;
+    if (topBar.querySelector('[data-lucide="arrow-left"], .auto-back-btn')) return;
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'icon-btn auto-back-btn';
+    btn.title = 'Back';
+    btn.innerHTML = '<i data-lucide="arrow-left"></i>';
+    btn.onclick = () => this.goBack();
+
+    const leftBox = topBar.querySelector('.top-bar-left') || topBar;
+    const menuBtn = leftBox.querySelector('button[onclick*="openSidebar"]');
+    if (menuBtn && menuBtn.nextSibling) {
+      leftBox.insertBefore(btn, menuBtn.nextSibling);
+    } else if (menuBtn) {
+      leftBox.appendChild(btn);
+    } else {
+      leftBox.insertBefore(btn, leftBox.firstChild);
     }
   },
 
@@ -1771,6 +1930,9 @@ const App = {
       sb.classList.toggle('collapsed-desktop');
       return;
     }
+    if (!sb.classList.contains('open')) {
+      this._pushHistory('sidebar');
+    }
     sb.classList.add('open');
     bd.classList.remove('hidden');
   },
@@ -1780,8 +1942,18 @@ const App = {
     document.getElementById('sidebar-backdrop').classList.add('hidden');
   },
 
-  navigate(view, subParam = null) {
+  navigate(view, subParam = null, opts = {}) {
+    const prevView = this.currentView;
+    if (!opts?.fromBack && this._backInitDone && view !== prevView) {
+      if (this._viewStack[this._viewStack.length - 1] !== prevView) {
+        this._viewStack.push(prevView);
+        if (this._viewStack.length > 15) this._viewStack.shift();
+      }
+      this._pushHistory(`view:${view}`);
+    }
+
     this.currentView = view;
+    if (view === 'settings') this._settingsSub = subParam || 'main';
     this.closeSidebar();
     this.closeAllSheets();
 
@@ -1804,6 +1976,7 @@ const App = {
     if (view === 'canvas' && typeof StudioUI !== 'undefined') StudioUI.renderCanvas(subParam);
     if (view === 'research' && typeof StudioUI !== 'undefined') StudioUI.renderResearch();
 
+    if (view !== 'chat') this._ensureViewBackButton(target);
     this.updateSearchPillVisibility();
     this.refreshIcons();
   },
@@ -2437,13 +2610,15 @@ const App = {
   },
 
   newChat(opts = {}) {
+    this._viewStack = [];
     if (typeof ChatUI !== 'undefined') ChatUI.startNewChat(opts);
-    this.navigate('chat');
+    this.navigate('chat', null, { fromBack: true });
   },
 
   openSheet(html) {
     const sheet = document.getElementById('bottom-sheet');
     const bd = document.getElementById('sheet-backdrop');
+    if (sheet.classList.contains('hidden')) this._pushHistory('sheet');
     sheet.innerHTML = `<div class="sheet-handle"></div>${html}`;
     sheet.classList.remove('hidden');
     bd.classList.remove('hidden');
@@ -2452,6 +2627,7 @@ const App = {
 
   openModal(title, bodyHtml) {
     const root = document.getElementById('modal-root');
+    if (root.classList.contains('hidden')) this._pushHistory('modal');
     root.innerHTML = `
       <div class="modal-card" onclick="event.stopPropagation()">
         <div class="modal-header">
