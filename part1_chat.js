@@ -203,8 +203,10 @@ const ChatUI = {
       ? `<div class="pending-attachments">
           ${this.pendingAttachments.map((a) => `
             <div class="pending-chip">
-              ${a.kind === 'image' ? `<img src="${a.dataUrl}" alt="">` : `<i data-lucide="file-text" style="width:16px;height:16px;flex-shrink:0"></i>`}
-              <span>${MD.escapeHtml(a.name)}</span>
+              ${a.kind === 'image'
+                ? `<img src="${a.dataUrl}" alt="">`
+                : `<i data-lucide="${a.kind === 'large' ? 'cloud-upload' : 'file-text'}" style="width:16px;height:16px;flex-shrink:0;${a.kind === 'large' ? 'color:#34a853' : ''}"></i>`}
+              <span>${MD.escapeHtml(a.name)}${a.sizeLabel ? ` (${a.sizeLabel})` : ''}</span>
               <button class="pending-remove" onclick="ChatUI.removeAttachment('${a.id}')">&times;</button>
             </div>
           `).join('')}
@@ -555,6 +557,15 @@ const ChatUI = {
       </div>
 
       <div class="sheet-list">
+        <button class="sheet-row" onclick="ChatUI.triggerLargeMediaPicker()">
+          <div class="sheet-row-left">
+            <i data-lucide="cloud-upload" style="color:#34a853"></i>
+            <div>
+              <div class="sheet-row-title">Large File / Video / Audio (2 GB)</div>
+              <div class="sheet-row-sub">मोठ्या PDF, व्हिडिओ, ऑडिओ फाईल्स Gemini Files API ने अपलोड करा</div>
+            </div>
+          </div>
+        </button>
         <button class="sheet-row" onclick="ChatUI.activateTool('images')">
           <div class="sheet-row-left">
             <i data-lucide="palette" style="color:#fbbc04"></i>
@@ -626,6 +637,22 @@ const ChatUI = {
   triggerFiles() {
     App.closeAllSheets();
     document.getElementById('input-files')?.click();
+  },
+
+  triggerLargeMediaPicker() {
+    App.closeAllSheets();
+    let inp = document.getElementById('input-large-media-dynamic');
+    if (!inp) {
+      inp = document.createElement('input');
+      inp.id = 'input-large-media-dynamic';
+      inp.type = 'file';
+      inp.multiple = true;
+      inp.accept = '.pdf,audio/*,video/*,image/*,.txt,.csv,.md,.json';
+      inp.style.display = 'none';
+      inp.addEventListener('change', (e) => this.handleDocFiles(e.target.files, e.target));
+      document.body.appendChild(inp);
+    }
+    inp.click();
   },
 
   async openLiveCamera() {
@@ -726,10 +753,54 @@ const ChatUI = {
     if (inputEl) inputEl.value = '';
   },
 
+  _formatBytes(bytes) {
+    if (!bytes || bytes < 1024) return `${bytes || 0} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  },
+
   handleDocFiles(files, inputEl) {
     if (!files || !files.length) return;
+    const LARGE_THRESHOLD = 8 * 1024 * 1024; // 8 MB -> use Gemini Files API instead of base64 RAM
     Array.from(files).forEach((file) => {
-      const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+      const lower = (file.name || '').toLowerCase();
+      const isPdf = file.type === 'application/pdf' || lower.endsWith('.pdf');
+      const isVideo = (file.type || '').startsWith('video/') || /\.(mp4|mov|webm|mkv)$/.test(lower);
+      const isAudio = (file.type || '').startsWith('audio/') || /\.(mp3|wav|m4a|ogg|flac)$/.test(lower);
+      const isImg = (file.type || '').startsWith('image/') || /\.(png|jpg|jpeg|webp)$/.test(lower);
+
+      if (isVideo || isAudio || file.size > LARGE_THRESHOLD) {
+        this.pendingAttachments.push({
+          id: Store.uid('att'),
+          name: file.name,
+          kind: 'large',
+          mimeType: file.type || (isPdf ? 'application/pdf' : isVideo ? 'video/mp4' : isAudio ? 'audio/mpeg' : 'application/octet-stream'),
+          sizeLabel: this._formatBytes(file.size),
+          fileObj: file
+        });
+        this.render();
+        App.toast(`मोठी फाईल जोडली (${this._formatBytes(file.size)}) — पाठवताना Gemini Files API ने अपलोड होईल.`);
+        return;
+      }
+
+      if (isImg) {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const dataUrl = reader.result;
+          this.pendingAttachments.push({
+            id: Store.uid('att'),
+            name: file.name,
+            kind: 'image',
+            mimeType: file.type || 'image/jpeg',
+            dataUrl,
+            base64: dataUrl.split(',')[1]
+          });
+          this.render();
+        };
+        reader.readAsDataURL(file);
+        return;
+      }
+
       const reader = new FileReader();
       if (isPdf) {
         reader.onload = () => {
@@ -1185,7 +1256,24 @@ const ChatUI = {
 
         const userParts = [];
         for (const a of attCopies) {
-          if (a.kind === 'image' || a.kind === 'pdf') {
+          if (a.kind === 'large' && a.fileObj) {
+            App.toast(`अपलोड सुरू: ${a.name} (${a.sizeLabel || ''})...`);
+            let lastToastPct = -25;
+            const uploaded = await GeminiAPI.uploadFile(a.fileObj, (pct, phase) => {
+              if (phase === 'processing') {
+                App.toast(`गुगल सर्व्हरवर प्रोसेसिंग सुरू: ${a.name}...`);
+              } else if (pct - lastToastPct >= 25) {
+                lastToastPct = pct;
+                App.toast(`अपलोडिंग ${a.name}: ${pct}%`);
+              }
+            });
+            userParts.push({
+              fileData: {
+                mimeType: uploaded.mimeType,
+                fileUri: uploaded.uri
+              }
+            });
+          } else if (a.kind === 'image' || a.kind === 'pdf') {
             userParts.push({ inlineData: { mimeType: a.mimeType, data: a.base64 } });
           } else if (a.kind === 'text') {
             userParts.push({ text: `[Attached Document: ${a.name}]\n${a.textContent}` });

@@ -428,6 +428,7 @@ const GeminiAPI = {
           .map((p) => {
             if (typeof p?.text === 'string') return p.text;
             if (p?.inlineData) return `[Attached file: ${p.inlineData.mimeType || 'file'}]`;
+            if (p?.fileData) return `[Attached Large File: ${p.fileData.mimeType || 'file'}]`;
             return '';
           })
           .filter(Boolean)
@@ -869,6 +870,140 @@ const GeminiAPI = {
       text += `\n\n---\n**🌐 Sources:**\n${sources.join('\n')}`;
     }
     return text;
+  },
+
+  async uploadFile(file, onProgress = null) {
+    if (!file) throw new Error('No file selected');
+    if (Store.state.api.provider === 'openrouter') {
+      throw new Error('मोठ्या फाईल्स (Gemini Files API) फक्त Gemini API मोडवर चालतात. वरच्या ⚡ बटणावरून Gemini API निवडा.');
+    }
+    const keys = this.getOrderedKeys();
+    if (keys.length === 0) throw new Error('NO_API_KEY');
+
+    const maxBytes = 2 * 1024 * 1024 * 1024; // 2 GB Gemini Files API limit
+    if (file.size > maxBytes) {
+      throw new Error('फाईल २ GB पेक्षा मोठी आहे (Gemini Files API मर्यादा २ GB आहे).');
+    }
+
+    const ext = (file.name || '').split('.').pop().toLowerCase();
+    const mimeMap = {
+      pdf: 'application/pdf',
+      mp4: 'video/mp4',
+      mov: 'video/quicktime',
+      webm: 'video/webm',
+      mkv: 'video/x-matroska',
+      mp3: 'audio/mpeg',
+      wav: 'audio/wav',
+      m4a: 'audio/mp4',
+      ogg: 'audio/ogg',
+      flac: 'audio/flac',
+      txt: 'text/plain',
+      csv: 'text/csv',
+      json: 'application/json',
+      md: 'text/markdown',
+      png: 'image/png',
+      jpg: 'image/jpeg',
+      jpeg: 'image/jpeg',
+      webp: 'image/webp'
+    };
+    const mimeType = file.type || mimeMap[ext] || 'application/octet-stream';
+
+    let lastErr = null;
+    for (let i = 0; i < keys.length; i++) {
+      const { slot, key } = keys[i];
+      try {
+        // Step 1: Start resumable upload session
+        const startUrl = `https://generativelanguage.googleapis.com/upload/v1beta/files?key=${encodeURIComponent(key)}`;
+        const startRes = await fetch(startUrl, {
+          method: 'POST',
+          headers: {
+            'X-Goog-Upload-Protocol': 'resumable',
+            'X-Goog-Upload-Command': 'start',
+            'X-Goog-Upload-Header-Content-Length': String(file.size),
+            'X-Goog-Upload-Header-Content-Type': mimeType,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({ file: { display_name: file.name || 'uploaded_file' } })
+        });
+
+        if (!startRes.ok) {
+          let msg = `Upload init HTTP ${startRes.status}`;
+          try { const d = await startRes.json(); msg = d?.error?.message || msg; } catch (_) {}
+          if ((startRes.status === 429 || startRes.status === 403 || startRes.status === 503) && i + 1 < keys.length) {
+            App.toast(`${slot} key limit reached — Backup key वापरत आहे...`);
+            lastErr = new Error(msg);
+            continue;
+          }
+          throw new Error(msg);
+        }
+
+        const uploadUrl = startRes.headers.get('x-goog-upload-url') || startRes.headers.get('X-Goog-Upload-URL');
+        if (!uploadUrl) {
+          throw new Error('Upload URL मिळाली नाही (CORS किंवा ब्राउझर मर्यादा).');
+        }
+
+        // Step 2: Upload binary bytes with XHR for real progress tracking
+        const uploadData = await new Promise((resolve, reject) => {
+          const xhr = new XMLHttpRequest();
+          xhr.open('POST', uploadUrl, true);
+          xhr.setRequestHeader('X-Goog-Upload-Offset', '0');
+          xhr.setRequestHeader('X-Goog-Upload-Command', 'upload, finalize');
+          xhr.setRequestHeader('Content-Type', mimeType);
+
+          xhr.upload.onprogress = (ev) => {
+            if (ev.lengthComputable && typeof onProgress === 'function') {
+              const pct = Math.min(99, Math.round((ev.loaded / ev.total) * 100));
+              onProgress(pct, 'uploading');
+            }
+          };
+          xhr.onload = () => {
+            try {
+              const parsed = JSON.parse(xhr.responseText || '{}');
+              if (xhr.status >= 200 && xhr.status < 300) resolve(parsed);
+              else reject(new Error(parsed?.error?.message || `Upload HTTP ${xhr.status}`));
+            } catch (_) {
+              reject(new Error(`Upload parse error (HTTP ${xhr.status})`));
+            }
+          };
+          xhr.onerror = () => reject(new Error('नेटवर्क एरर — फाईल अपलोड थांबले.'));
+          xhr.send(file);
+        });
+
+        let fileInfo = uploadData?.file || uploadData;
+        if (!fileInfo?.uri) {
+          throw new Error('फाईल अपलोड झाली पण URI मिळाली नाही.');
+        }
+
+        // Step 3: Poll if video/audio is still PROCESSING on Google servers
+        if (fileInfo.state === 'PROCESSING' && fileInfo.name) {
+          if (typeof onProgress === 'function') onProgress(100, 'processing');
+          const pollUrl = `https://generativelanguage.googleapis.com/v1beta/${fileInfo.name}?key=${encodeURIComponent(key)}`;
+          for (let attempt = 0; attempt < 30; attempt++) {
+            await new Promise((r) => setTimeout(r, 2000));
+            const pRes = await fetch(pollUrl);
+            if (!pRes.ok) break;
+            const pData = await pRes.json();
+            fileInfo = pData?.file || pData;
+            if (fileInfo.state === 'ACTIVE') break;
+            if (fileInfo.state === 'FAILED') {
+              throw new Error('गुगल सर्व्हरवर ही फाईल प्रोसेस होऊ शकली नाही.');
+            }
+          }
+        }
+
+        if (typeof onProgress === 'function') onProgress(100, 'ready');
+        return {
+          uri: fileInfo.uri,
+          name: fileInfo.name || file.name,
+          mimeType: fileInfo.mimeType || mimeType
+        };
+      } catch (err) {
+        lastErr = err;
+        if (i + 1 < keys.length) continue;
+        throw err;
+      }
+    }
+    throw lastErr || new Error('File upload failed');
   },
 
   async generateImage(prompt) {
