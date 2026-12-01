@@ -1,18 +1,23 @@
 {
-  "name": "Gemini Personal Workspace",
-  "short_name": "Gemini",
-  "description": "Personal AMOLED Black AI Workspace powered by Gemini API",
+  "name": "Cherry AI",
+  "short_name": "Cherry AI",
+  "description": "Cherry AI Personal Workspace",
   "start_url": "./index.html",
-  "scope": "./",
   "display": "standalone",
-  "orientation": "portrait",
   "background_color": "#000000",
   "theme_color": "#000000",
+  "orientation": "any",
   "icons": [
     {
-      "src": "./icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
       "purpose": "any maskable"
     }
   ]
