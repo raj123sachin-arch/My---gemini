@@ -134,6 +134,15 @@ function createDefaultState() {
       },
       notebook: {
         defaultLang: 'Marathi'
+      },
+      cloudSync: {
+        enabled: false,
+        token: '',
+        gistId: '',
+        autoPush: true,
+        includeKeys: false,
+        lastSyncAt: null,
+        lastStatus: ''
       }
     },
     usage: {
@@ -208,7 +217,8 @@ const Store = {
             notifications: { ...def.settings.notifications, ...(parsed.settings?.notifications || {}) },
             tasks: { ...def.settings.tasks, ...(parsed.settings?.tasks || {}) },
             voice: { ...def.settings.voice, ...(parsed.settings?.voice || {}) },
-            notebook: { ...def.settings.notebook, ...(parsed.settings?.notebook || {}) }
+            notebook: { ...def.settings.notebook, ...(parsed.settings?.notebook || {}) },
+            cloudSync: { ...def.settings.cloudSync, ...(parsed.settings?.cloudSync || {}) }
           },
           usage: { ...def.usage, ...(parsed.usage || {}) }
         };
@@ -225,6 +235,9 @@ const Store = {
     } catch (err) {
       console.error('localStorage save warning:', err);
       App.toast('Storage almost full — export a JSON backup in Settings.');
+    }
+    if (typeof CloudSync !== 'undefined' && CloudSync.schedulePush) {
+      CloudSync.schedulePush(2500);
     }
   },
   rolloverUsageDates() {
@@ -249,6 +262,251 @@ const Store = {
   },
   uid(prefix = 'id') {
     return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+  }
+};
+
+/* ---------- Auto Cloud Backup (GitHub Gist Sync) ---------- */
+const CloudSync = {
+  _pushTimer: null,
+  _inFlight: false,
+  GIST_FILENAME: 'gemini_personal_workspace_backup.json',
+
+  getConfig() {
+    const def = {
+      enabled: false,
+      token: '',
+      gistId: '',
+      autoPush: true,
+      includeKeys: false,
+      lastSyncAt: null,
+      lastStatus: ''
+    };
+    return { ...def, ...(Store.state.settings?.cloudSync || {}) };
+  },
+
+  saveConfig(patch = {}) {
+    if (!Store.state.settings.cloudSync) Store.state.settings.cloudSync = {};
+    Store.state.settings.cloudSync = { ...this.getConfig(), ...patch };
+    Store.save();
+  },
+
+  buildBackupPayload() {
+    const cfg = this.getConfig();
+    const s = Store.state;
+    const apiCopy = {
+      provider: s.api?.provider || 'gemini',
+      activeSlot: s.api?.activeSlot || 'primary',
+      autoFallback: s.api?.autoFallback !== false,
+      modelPreset: s.api?.modelPreset || 'auto',
+      thinkingLevel: s.api?.thinkingLevel || 'medium',
+      openRouterModel: s.api?.openRouterModel || 'openrouter/free',
+      openRouterModelName: s.api?.openRouterModelName || 'Auto Free Router',
+      primaryKey: cfg.includeKeys ? (s.api?.primaryKey || '') : '',
+      secondaryKey: cfg.includeKeys ? (s.api?.secondaryKey || '') : '',
+      openRouterKey: cfg.includeKeys ? (s.api?.openRouterKey || '') : ''
+    };
+
+    const settingsCopy = {
+      ...s.settings,
+      cloudSync: {
+        enabled: cfg.enabled,
+        gistId: cfg.gistId,
+        autoPush: cfg.autoPush,
+        includeKeys: cfg.includeKeys,
+        lastSyncAt: cfg.lastSyncAt,
+        lastStatus: cfg.lastStatus
+      }
+    };
+
+    return {
+      app: 'MyGeminiPersonalPWA',
+      version: 2,
+      exportedAt: new Date().toISOString(),
+      profile: s.profile,
+      api: apiCopy,
+      settings: settingsCopy,
+      usage: s.usage,
+      chats: (s.chats || []).slice(0, 80),
+      activeChatId: s.activeChatId,
+      gems: s.gems || [],
+      artifacts: (s.artifacts || []).slice(0, 50),
+      styles: s.styles || [],
+      scheduled: s.scheduled || [],
+      feedbackNotes: (s.feedbackNotes || []).slice(-30)
+    };
+  },
+
+  applyBackupPayload(rawObj) {
+    if (!rawObj || typeof rawObj !== 'object') throw new Error('बॅकअप डेटा सदोष (Invalid JSON) आहे.');
+    const def = createDefaultState();
+    const cfg = this.getConfig();
+    const curApi = Store.state.api || {};
+    const incApi = rawObj.api || {};
+
+    Store.state = {
+      ...def,
+      ...rawObj,
+      profile: { ...def.profile, ...(rawObj.profile || {}) },
+      api: {
+        ...def.api,
+        ...incApi,
+        primaryKey: cfg.includeKeys && incApi.primaryKey ? incApi.primaryKey : (curApi.primaryKey || ''),
+        secondaryKey: cfg.includeKeys && incApi.secondaryKey ? incApi.secondaryKey : (curApi.secondaryKey || ''),
+        openRouterKey: cfg.includeKeys && incApi.openRouterKey ? incApi.openRouterKey : (curApi.openRouterKey || '')
+      },
+      settings: {
+        ...def.settings,
+        ...(rawObj.settings || {}),
+        notifications: { ...def.settings.notifications, ...(rawObj.settings?.notifications || {}) },
+        tasks: { ...def.settings.tasks, ...(rawObj.settings?.tasks || {}) },
+        voice: { ...def.settings.voice, ...(rawObj.settings?.voice || {}) },
+        notebook: { ...def.settings.notebook, ...(rawObj.settings?.notebook || {}) },
+        cloudSync: {
+          ...def.settings.cloudSync,
+          ...(rawObj.settings?.cloudSync || {}),
+          token: cfg.token || rawObj.settings?.cloudSync?.token || ''
+        }
+      },
+      usage: { ...def.usage, ...(rawObj.usage || {}) },
+      chats: Array.isArray(rawObj.chats) ? rawObj.chats : [],
+      gems: Array.isArray(rawObj.gems) && rawObj.gems.length ? rawObj.gems : def.gems,
+      artifacts: Array.isArray(rawObj.artifacts) ? rawObj.artifacts : [],
+      styles: Array.isArray(rawObj.styles) && rawObj.styles.length ? rawObj.styles : def.styles,
+      scheduled: Array.isArray(rawObj.scheduled) ? rawObj.scheduled : [],
+      feedbackNotes: Array.isArray(rawObj.feedbackNotes) ? rawObj.feedbackNotes : []
+    };
+
+    Store.rolloverUsageDates();
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(Store.state));
+    } catch (_) {}
+    if (typeof App !== 'undefined') {
+      App.applyTheme();
+      App.renderProfileBadge();
+      if (App.syncSearchPill) App.syncSearchPill();
+      if (typeof ChatUI !== 'undefined') {
+        ChatUI.renderSidebarChats();
+        if (App.currentView === 'chat') ChatUI.render();
+      }
+    }
+  },
+
+  schedulePush(delayMs = 2500) {
+    const cfg = this.getConfig();
+    if (!cfg.enabled || !cfg.autoPush || !(cfg.token || '').trim()) return;
+    if (this._pushTimer) clearTimeout(this._pushTimer);
+    this._pushTimer = setTimeout(() => {
+      this._pushTimer = null;
+      this.pushToGist(true).catch(() => {});
+    }, delayMs);
+  },
+
+  async pushToGist(silent = false) {
+    const cfg = this.getConfig();
+    const token = (cfg.token || '').trim();
+    if (!token) {
+      if (!silent) App.toast('आधी GitHub Token टाका.');
+      throw new Error('GitHub Token is empty');
+    }
+    if (this._inFlight) return;
+    this._inFlight = true;
+
+    try {
+      const payloadStr = JSON.stringify(this.buildBackupPayload(), null, 2);
+      const headers = {
+        'Authorization': `Bearer ${token}`,
+        'Accept': 'application/vnd.github+json',
+        'Content-Type': 'application/json'
+      };
+
+      let gistId = (cfg.gistId || '').trim();
+      let res;
+      if (gistId) {
+        res = await fetch(`https://api.github.com/gists/${encodeURIComponent(gistId)}`, {
+          method: 'PATCH',
+          headers,
+          body: JSON.stringify({
+            description: 'My Gemini Personal PWA — Auto Cloud Backup',
+            files: {
+              [this.GIST_FILENAME]: { content: payloadStr }
+            }
+          })
+        });
+      } else {
+        res = await fetch('https://api.github.com/gists', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            description: 'My Gemini Personal PWA — Auto Cloud Backup',
+            public: false,
+            files: {
+              [this.GIST_FILENAME]: { content: payloadStr }
+            }
+          })
+        });
+      }
+
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data?.message || `GitHub Gist HTTP ${res.status}`);
+      }
+
+      const savedId = data?.id || gistId;
+      const nowIso = new Date().toISOString();
+      this.saveConfig({
+        enabled: true,
+        gistId: savedId,
+        lastSyncAt: nowIso,
+        lastStatus: 'Synced ✓'
+      });
+      if (!silent) App.toast('☁️ क्लाउड बॅकअप (GitHub Gist) पूर्ण झाला!');
+      return savedId;
+    } catch (err) {
+      this.saveConfig({ lastStatus: `Error: ${err.message}` });
+      if (!silent) App.toast(`Cloud Sync Error: ${err.message}`);
+      throw err;
+    } finally {
+      this._inFlight = false;
+    }
+  },
+
+  async pullFromGist(silent = false) {
+    const cfg = this.getConfig();
+    const token = (cfg.token || '').trim();
+    const gistId = (cfg.gistId || '').trim();
+    if (!token || !gistId) {
+      if (!silent) App.toast('Token आणि Gist ID दोन्ही आवश्यक आहेत.');
+      throw new Error('Token or Gist ID missing');
+    }
+
+    const res = await fetch(`https://api.github.com/gists/${encodeURIComponent(gistId)}`, {
+      method: 'GET',
+      headers: {
+        'Authorization': `Bearer ${token}`,
+        'Accept': 'application/vnd.github+json'
+      }
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data?.message || `Gist Fetch HTTP ${res.status}`);
+    }
+
+    const filesObj = data?.files || {};
+    const targetFile = filesObj[this.GIST_FILENAME] || Object.values(filesObj)[0];
+    if (!targetFile || typeof targetFile.content !== 'string') {
+      throw new Error('Gist मध्ये बॅकअप फाईल सापडली नाही.');
+    }
+
+    const parsed = JSON.parse(targetFile.content);
+    this.applyBackupPayload(parsed);
+    this.saveConfig({
+      enabled: true,
+      gistId,
+      lastSyncAt: new Date().toISOString(),
+      lastStatus: 'Restored ✓'
+    });
+    if (!silent) App.toast('☁️ क्लाउडवरून सर्व डेटा यशस्वीरीत्या रिस्टोअर झाला!');
+    return true;
   }
 };
 
@@ -1754,8 +2012,15 @@ const App = {
     searchPill.style.cssText = pillCss;
     searchPill.onclick = () => this.toggleGoogleSearch();
 
+    const cloudPill = document.createElement('button');
+    cloudPill.id = 'cloud-sync-pill';
+    cloudPill.type = 'button';
+    cloudPill.style.cssText = pillCss;
+    cloudPill.onclick = () => this.openCloudSyncModal();
+
     bar.appendChild(enginePill);
     bar.appendChild(searchPill);
+    bar.appendChild(cloudPill);
     document.body.appendChild(bar);
     this.syncSearchPill();
   },
@@ -1801,6 +2066,125 @@ const App = {
         }
       }
     }
+
+    const cloudPill = document.getElementById('cloud-sync-pill');
+    if (cloudPill && typeof CloudSync !== 'undefined') {
+      const cCfg = CloudSync.getConfig();
+      const cOn = Boolean(cCfg.enabled && (cCfg.token || '').trim());
+      if (cOn) {
+        cloudPill.style.background = isLight ? 'rgba(19,115,51,0.12)' : 'rgba(129,201,149,0.16)';
+        cloudPill.style.color = isLight ? '#137333' : '#81c995';
+        cloudPill.style.border = isLight ? '1px solid rgba(19,115,51,0.35)' : '1px solid rgba(129,201,149,0.38)';
+        cloudPill.innerHTML = '<span style="width:7px;height:7px;border-radius:50%;background:#34a853;display:inline-block"></span><span>☁️ Cloud</span>';
+      } else {
+        cloudPill.style.background = isLight ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.07)';
+        cloudPill.style.color = isLight ? '#5f6368' : '#9aa0a6';
+        cloudPill.style.border = isLight ? '1px solid rgba(0,0,0,0.15)' : '1px solid rgba(255,255,255,0.14)';
+        cloudPill.innerHTML = '<span>☁️ Cloud</span>';
+      }
+    }
+  },
+
+  openCloudSyncModal() {
+    const cfg = typeof CloudSync !== 'undefined' ? CloudSync.getConfig() : {};
+    const lastSyncText = cfg.lastSyncAt
+      ? new Date(cfg.lastSyncAt).toLocaleString()
+      : 'अजून सिंक झालेले नाही';
+
+    const bodyHtml = `
+      <div style="font-size:13px;line-height:1.45">
+        <div style="padding:10px 12px;border-radius:10px;background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.12);margin-bottom:10px">
+          <div><b>स्थिती:</b> ${MD.escapeHtml(cfg.lastStatus || (cfg.enabled ? 'Enabled' : 'OFF'))}</div>
+          <div style="font-size:11.5px;opacity:0.75;margin-top:2px">शेवटचा सिंक: ${MD.escapeHtml(lastSyncText)}</div>
+        </div>
+
+        <label style="display:flex;align-items:center;gap:8px;margin:8px 0;cursor:pointer">
+          <input type="checkbox" id="cs-enabled" ${cfg.enabled ? 'checked' : ''} />
+          <span><b>Auto Cloud Backup (GitHub Gist) सुरू कर</b></span>
+        </label>
+
+        <label style="display:flex;align-items:center;gap:8px;margin:8px 0;cursor:pointer">
+          <input type="checkbox" id="cs-autopush" ${cfg.autoPush !== false ? 'checked' : ''} />
+          <span>नवीन चॅट/मेमरी सेव्ह झाल्यावर आपोआप क्लाउडवर पाठव (Auto-Push)</span>
+        </label>
+
+        <label style="display:flex;align-items:center;gap:8px;margin:8px 0;cursor:pointer">
+          <input type="checkbox" id="cs-keys" ${cfg.includeKeys ? 'checked' : ''} />
+          <span>API Keys देखील बॅकअपमध्ये समाविष्ट कर (फक्त खाजगी Gist साठी)</span>
+        </label>
+
+        <label class="or-label">GitHub Personal Access Token (फक्त <code>Gists</code> परवानगी असलेला)</label>
+        <input id="cs-token" type="password" class="or-input" placeholder="github_pat_... किंवा ghp_..." value="${MD.escapeHtml(cfg.token || '')}" autocomplete="off" />
+
+        <label class="or-label">Gist ID (पहिल्या बॅकअपवर आपोआप तयार होईल; दुसऱ्या फोनवर रिस्टोअरसाठी इथे पेस्ट कर)</label>
+        <input id="cs-gist-id" type="text" class="or-input" placeholder="आपले Gist ID (ऐच्छिक)" value="${MD.escapeHtml(cfg.gistId || '')}" />
+
+        <div id="cs-msg" style="font-size:12px;margin-top:8px;min-height:16px"></div>
+
+        <div class="or-row" style="margin-top:12px;flex-wrap:wrap;justify-content:space-between">
+          <div class="or-row" style="gap:6px">
+            <button type="button" id="cs-push-btn" class="or-btn ghost">↑ Backup Now</button>
+            <button type="button" id="cs-pull-btn" class="or-btn ghost">↓ Restore</button>
+          </div>
+          <button type="button" id="cs-save-btn" class="or-btn">Save Settings</button>
+        </div>
+      </div>
+    `;
+
+    this.openModal('☁️ Auto Cloud Backup (Gist)', bodyHtml);
+
+    const enEl = document.getElementById('cs-enabled');
+    const apEl = document.getElementById('cs-autopush');
+    const keysEl = document.getElementById('cs-keys');
+    const tokEl = document.getElementById('cs-token');
+    const gidEl = document.getElementById('cs-gist-id');
+    const msgEl = document.getElementById('cs-msg');
+
+    const readForm = () => {
+      CloudSync.saveConfig({
+        enabled: Boolean(enEl?.checked),
+        autoPush: Boolean(apEl?.checked),
+        includeKeys: Boolean(keysEl?.checked),
+        token: (tokEl?.value || '').trim(),
+        gistId: (gidEl?.value || '').trim()
+      });
+      this.syncSearchPill();
+    };
+
+    document.getElementById('cs-save-btn').onclick = () => {
+      readForm();
+      this.closeModal();
+      this.toast('☁️ Cloud Sync सेटिंग्ज सेव्ह झाली.');
+    };
+
+    document.getElementById('cs-push-btn').onclick = async () => {
+      readForm();
+      msgEl.style.color = '#8ab4f8';
+      msgEl.textContent = 'क्लाउडवर बॅकअप पाठवत आहे...';
+      try {
+        const id = await CloudSync.pushToGist(true);
+        if (gidEl && id) gidEl.value = id;
+        msgEl.style.color = '#81c995';
+        msgEl.textContent = `✓ बॅकअप यशस्वी! Gist ID: ${id}`;
+      } catch (err) {
+        msgEl.style.color = '#f28b82';
+        msgEl.textContent = `✕ ${err.message}`;
+      }
+    };
+
+    document.getElementById('cs-pull-btn').onclick = async () => {
+      readForm();
+      msgEl.style.color = '#8ab4f8';
+      msgEl.textContent = 'क्लाउडवरून डेटा रिस्टोअर करत आहे...';
+      try {
+        await CloudSync.pullFromGist(true);
+        msgEl.style.color = '#81c995';
+        msgEl.textContent = '✓ सर्व चॅट्स, मेमरी आणि सेटिंग्ज रिस्टोअर झाले!';
+      } catch (err) {
+        msgEl.style.color = '#f28b82';
+        msgEl.textContent = `✕ ${err.message}`;
+      }
+    };
   },
 
   updateSearchPillVisibility() {
