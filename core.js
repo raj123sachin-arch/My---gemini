@@ -1685,6 +1685,7 @@ const App = {
         shell.style.height = '100vh';
       }
       Store.load();
+      Store.state.activeChatId = null;
       this.applyTheme();
       this.registerServiceWorker();
       this.renderProfileBadge();
@@ -1964,6 +1965,67 @@ const App = {
           padding: 10px 20px; border-radius: 999px; border: none; cursor: pointer;
           background: #ea4335; color: #fff; font-weight: 600; font-size: 13.5px;
           display: inline-flex; align-items: center; gap: 6px;
+        }
+
+        /* Ensure sheets, popovers & modals always appear cleanly above sidebar */
+        #sheet-backdrop { z-index: 160 !important; }
+        #bottom-sheet { z-index: 170 !important; }
+        .dropdown-menu { z-index: 175 !important; }
+        #modal-root { z-index: 190 !important; }
+        #toast-root { z-index: 250 !important; }
+
+        /* Sidebar chat row long-press + quick options button */
+        .chat-list-item {
+          user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+        }
+        .chat-item-more {
+          flex-shrink: 0; width: 28px; height: 28px; border-radius: 50%;
+          border: none; background: transparent; color: var(--text-muted, #9aa0a6);
+          display: inline-flex; align-items: center; justify-content: center;
+          cursor: pointer; margin-left: 2px; padding: 0;
+        }
+        .chat-item-more:hover, .chat-item-more:active {
+          background: rgba(255,255,255,0.1); color: inherit;
+        }
+        [data-theme="light"] .chat-item-more:hover,
+        [data-theme="light"] .chat-item-more:active {
+          background: rgba(0,0,0,0.08);
+        }
+        .sheet-row.danger, .sheet-row.danger .sheet-row-title {
+          color: #f28b82 !important;
+        }
+        [data-theme="light"] .sheet-row.danger,
+        [data-theme="light"] .sheet-row.danger .sheet-row-title {
+          color: #d93025 !important;
+        }
+
+        /* User bubble tap/edit popover & inline editor */
+        .user-bubble.editable {
+          cursor: pointer; transition: opacity 0.15s ease, transform 0.12s ease;
+        }
+        .user-bubble.editable:active { opacity: 0.82; transform: scale(0.99); }
+        .user-msg-popover {
+          position: fixed !important; min-width: 156px; border-radius: 16px !important;
+          padding: 6px !important; box-shadow: 0 10px 30px rgba(0,0,0,0.45) !important;
+        }
+        .user-edit-card {
+          width: 100%; max-width: 560px; box-sizing: border-box;
+          background: rgba(255,255,255,0.07); border: 1px solid rgba(138,180,248,0.45);
+          border-radius: 16px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px;
+        }
+        [data-theme="light"] .user-edit-card {
+          background: rgba(26,115,232,0.05); border-color: rgba(26,115,232,0.4);
+        }
+        .user-edit-textarea {
+          width: 100%; box-sizing: border-box; min-height: 68px; max-height: 200px;
+          resize: vertical; border: none; outline: none; background: transparent;
+          color: inherit; font-family: inherit; font-size: 14.5px; line-height: 1.45;
+        }
+        .user-edit-footer {
+          display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+        }
+        .user-edit-hint {
+          font-size: 11.5px; opacity: 0.72;
         }
       `;
       document.head.appendChild(style);

@@ -20,6 +20,9 @@ const ChatUI = {
   cameraStream: null,
   cameraFacing: 'environment',
   activeToolMode: null, // null | 'images' | 'guided' | 'canvas'
+  editingMsgIdx: null,
+  _holdTimer: null,
+  _suppressNextClick: false,
 
   init() {
     const photoIn = document.getElementById('input-photos');
@@ -38,9 +41,15 @@ const ChatUI = {
     return Store.state.chats.find((c) => c.id === Store.state.activeChatId) || null;
   },
 
+  getChatById(chatId = null) {
+    if (chatId) return Store.state.chats.find((c) => c.id === chatId) || null;
+    return this.getActiveChat();
+  },
+
   startNewChat(opts = {}) {
     Store.state.activeChatId = null;
     this.pendingAttachments = [];
+    this.editingMsgIdx = null;
     this.activeToolMode = opts.mode || null;
     this._pendingGemId = opts.gemId || null;
     this._pendingStylePrompt = opts.stylePrompt || null;
@@ -54,6 +63,7 @@ const ChatUI = {
     chat.unread = false;
     Store.state.activeChatId = chatId;
     this.pendingAttachments = [];
+    this.editingMsgIdx = null;
     this.activeToolMode = chat.mode || null;
     this._pendingGemId = chat.gemId || null;
     Store.save();
@@ -111,13 +121,95 @@ const ChatUI = {
     }
 
     list.innerHTML = chats.map((c) => `
-      <div class="chat-list-item ${c.id === Store.state.activeChatId ? 'active' : ''}" onclick="ChatUI.openChat('${c.id}')">
+      <div class="chat-list-item ${c.id === Store.state.activeChatId ? 'active' : ''}"
+           onclick="ChatUI._handleSidebarChatClick('${c.id}')"
+           oncontextmenu="ChatUI.openSidebarChatMenu('${c.id}', event)"
+           ontouchstart="ChatUI._startChatHold('${c.id}', event)"
+           ontouchend="ChatUI._endChatHold()"
+           ontouchmove="ChatUI._endChatHold()"
+           ontouchcancel="ChatUI._endChatHold()">
         <span class="chat-list-title">${MD.escapeHtml(c.title || 'Untitled chat')}</span>
         ${c.unread ? '<span class="blue-dot" title="Updated"></span>' : ''}
         ${c.pinned ? '<i data-lucide="pin" class="pin-icon"></i>' : ''}
+        <button type="button" class="chat-item-more" title="Options" onclick="ChatUI.openSidebarChatMenu('${c.id}', event)">
+          <i data-lucide="more-vertical" style="width:15px;height:15px"></i>
+        </button>
       </div>
     `).join('');
     App.refreshIcons();
+  },
+
+  _startChatHold(chatId, e) {
+    if (e?.target?.closest?.('.chat-item-more')) return;
+    this._endChatHold();
+    this._holdTimer = setTimeout(() => {
+      this._holdTimer = null;
+      this._suppressNextClick = true;
+      try { if (navigator.vibrate) navigator.vibrate(18); } catch (_) {}
+      this.openSidebarChatMenu(chatId, null);
+    }, 450);
+  },
+
+  _endChatHold() {
+    if (this._holdTimer) {
+      clearTimeout(this._holdTimer);
+      this._holdTimer = null;
+    }
+  },
+
+  _handleSidebarChatClick(chatId) {
+    if (this._suppressNextClick) {
+      this._suppressNextClick = false;
+      return;
+    }
+    this.openChat(chatId);
+  },
+
+  openSidebarChatMenu(chatId, e) {
+    if (e) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+    this._endChatHold();
+    const chat = this.getChatById(chatId);
+    if (!chat) return;
+    App.openSheet(`
+      <div style="font-size:14.5px;font-weight:600;margin-bottom:10px;opacity:0.88;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
+        ${MD.escapeHtml(chat.title || 'Untitled chat')}
+      </div>
+      <div class="sheet-list">
+        <button class="sheet-row" onclick="ChatUI.actionShare('${chat.id}')">
+          <div class="sheet-row-left">
+            <i data-lucide="share-2"></i>
+            <div class="sheet-row-title">Share conversation</div>
+          </div>
+        </button>
+        <button class="sheet-row" onclick="ChatUI.actionPin('${chat.id}')">
+          <div class="sheet-row-left">
+            <i data-lucide="pin"></i>
+            <div class="sheet-row-title">${chat.pinned ? 'Unpin' : 'Pin'}</div>
+          </div>
+        </button>
+        <button class="sheet-row" onclick="ChatUI.actionRename('${chat.id}')">
+          <div class="sheet-row-left">
+            <i data-lucide="pencil"></i>
+            <div class="sheet-row-title">Rename</div>
+          </div>
+        </button>
+        <button class="sheet-row" onclick="ChatUI.actionAddToNotebook('${chat.id}')">
+          <div class="sheet-row-left">
+            <i data-lucide="book-open"></i>
+            <div class="sheet-row-title">Add to notebook</div>
+          </div>
+        </button>
+        <button class="sheet-row danger" onclick="ChatUI.actionDelete('${chat.id}')">
+          <div class="sheet-row-left">
+            <i data-lucide="trash-2"></i>
+            <div class="sheet-row-title">Delete</div>
+          </div>
+        </button>
+      </div>
+    `);
   },
 
   render() {
@@ -262,10 +354,29 @@ const ChatUI = {
             ).join('')}
           </div>`
         : '';
+
+      if (this.editingMsgIdx === idx) {
+        return `
+          <div class="msg-row-user">
+            ${atts}
+            <div class="user-edit-card">
+              <textarea id="inline-edit-textarea" class="user-edit-textarea" onkeydown="if(event.key==='Escape'){ChatUI.cancelEditMessage();}else if(event.key==='Enter'&&(event.ctrlKey||event.metaKey)){ChatUI.submitEditMessage(${idx});}">${MD.escapeHtml(m.text || '')}</textarea>
+              <div class="user-edit-footer">
+                <span class="user-edit-hint">येथून पुढील सर्व मेसेज काढून नवीन उत्तर तयार होईल</span>
+                <div style="display:flex;gap:8px">
+                  <button type="button" class="or-btn ghost" style="padding:6px 12px;font-size:12.5px" onclick="ChatUI.cancelEditMessage()">Cancel</button>
+                  <button type="button" class="or-btn" style="padding:6px 13px;font-size:12.5px" onclick="ChatUI.submitEditMessage(${idx})">Update &amp; Send</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
       return `
         <div class="msg-row-user">
           ${atts}
-          ${m.text ? `<div class="user-bubble">${MD.escapeHtml(m.text)}</div>` : ''}
+          ${m.text ? `<div class="user-bubble editable" title="Tap to Copy or Edit" onclick="ChatUI.openUserMsgMenu(${idx}, this, event)" oncontextmenu="ChatUI.openUserMsgMenu(${idx}, this, event)">${MD.escapeHtml(m.text)}</div>` : ''}
         </div>
       `;
     }
@@ -307,7 +418,86 @@ const ChatUI = {
   },
 
   copyMsg(encoded) {
+    App.closeAllSheets();
     navigator.clipboard.writeText(decodeURIComponent(encoded)).then(() => App.toast('Copied to clipboard'));
+  },
+
+  openUserMsgMenu(idx, el, e) {
+    if (e) {
+      if (e.type === 'click') {
+        const sel = window.getSelection ? String(window.getSelection()).trim() : '';
+        if (sel) return;
+      }
+      e.preventDefault();
+      e.stopPropagation();
+    }
+    const chat = this.getActiveChat();
+    const msg = chat?.messages?.[idx];
+    if (!msg || msg.role !== 'user') return;
+
+    App.closeAllSheets();
+    const rect = el.getBoundingClientRect();
+    const menu = document.createElement('div');
+    menu.className = 'dropdown-menu user-msg-popover';
+    const topPos = Math.min(window.innerHeight - 126, Math.max(64, rect.bottom + 6));
+    menu.style.top = `${topPos}px`;
+    menu.style.right = '16px';
+    menu.style.left = 'auto';
+
+    menu.innerHTML = `
+      <button class="dropdown-item" onclick="ChatUI.copyMsg('${encodeURIComponent(msg.text || '')}')">
+        <i data-lucide="copy"></i><span>Copy</span>
+      </button>
+      <button class="dropdown-item" onclick="ChatUI.startEditMessage(${idx})">
+        <i data-lucide="pencil"></i><span>Edit</span>
+      </button>
+    `;
+    document.body.appendChild(menu);
+    document.getElementById('sheet-backdrop').classList.remove('hidden');
+    App.refreshIcons();
+  },
+
+  startEditMessage(idx) {
+    App.closeAllSheets();
+    if (this.isGenerating) {
+      return App.toast('आधी चालू उत्तर थांबवा किंवा पूर्ण होऊ दे.');
+    }
+    this.editingMsgIdx = idx;
+    this.render();
+    setTimeout(() => {
+      const ta = document.getElementById('inline-edit-textarea');
+      if (ta) {
+        ta.focus();
+        ta.setSelectionRange(ta.value.length, ta.value.length);
+        ta.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }, 40);
+  },
+
+  cancelEditMessage() {
+    this.editingMsgIdx = null;
+    this.render();
+  },
+
+  async submitEditMessage(idx) {
+    const ta = document.getElementById('inline-edit-textarea');
+    const newText = (ta?.value || '').trim();
+    if (!newText) {
+      App.toast('कृपया काहीतरी मेसेज लिहा.');
+      return;
+    }
+    const chat = this.getActiveChat();
+    if (!chat) return;
+
+    // Truncate this message and all subsequent messages so conversation branches fresh
+    chat.messages = chat.messages.slice(0, idx);
+    if (idx === 0) {
+      chat.title = newText.slice(0, 42);
+    }
+    this.editingMsgIdx = null;
+    Store.save();
+    this.renderSidebarChats();
+    await this.sendMessage(newText);
   },
 
   clearMode() {
@@ -403,9 +593,9 @@ const ChatUI = {
     App.refreshIcons();
   },
 
-  actionShare() {
+  actionShare(chatId = null) {
     App.closeAllSheets();
-    const chat = this.getActiveChat();
+    const chat = this.getChatById(chatId);
     if (!chat || !chat.messages.length) return App.toast('Nothing to share in this chat.');
     const transcript = `# ${chat.title}\n\n` + chat.messages.map((m) => `**${m.role === 'user' ? 'You' : 'Gemini'}:**\n${m.text}`).join('\n\n---\n\n');
     if (navigator.share) {
@@ -415,9 +605,9 @@ const ChatUI = {
     }
   },
 
-  actionPin() {
+  actionPin(chatId = null) {
     App.closeAllSheets();
-    const chat = this.getActiveChat();
+    const chat = this.getChatById(chatId);
     if (!chat) return App.toast('Start a chat first to pin it.');
     chat.pinned = !chat.pinned;
     Store.save();
@@ -425,9 +615,9 @@ const ChatUI = {
     App.toast(chat.pinned ? 'Chat pinned' : 'Chat unpinned');
   },
 
-  actionAddToNotebook() {
+  actionAddToNotebook(chatId = null) {
     App.closeAllSheets();
-    const chat = this.getActiveChat();
+    const chat = this.getChatById(chatId);
     if (!chat || !chat.messages.length) return App.toast('Send at least one message first.');
     if (Store.state.notebooks.length === 0) {
       App.toast('Create a notebook first.');
@@ -435,7 +625,7 @@ const ChatUI = {
       return;
     }
     const items = Store.state.notebooks.map((nb) => `
-      <button class="sheet-row" onclick="ChatUI.confirmAddToNotebook('${nb.id}')">
+      <button class="sheet-row" onclick="ChatUI.confirmAddToNotebook('${nb.id}', '${chat.id}')">
         <div class="sheet-row-left">
           <i data-lucide="book-open"></i>
           <div class="sheet-row-title">${MD.escapeHtml(nb.title)}</div>
@@ -445,8 +635,8 @@ const ChatUI = {
     App.openModal('Add chat to notebook', `<div class="sheet-list">${items}</div>`);
   },
 
-  async confirmAddToNotebook(nbId) {
-    const chat = this.getActiveChat();
+  async confirmAddToNotebook(nbId, chatId = null) {
+    const chat = this.getChatById(chatId);
     const nb = Store.state.notebooks.find((n) => n.id === nbId);
     if (!chat || !nb) return;
     const content = chat.messages.map((m) => `${m.role === 'user' ? 'User' : 'Gemini'}: ${m.text}`).join('\n\n');
@@ -466,21 +656,22 @@ const ChatUI = {
     App.toast(`Added to "${nb.title}"`);
   },
 
-  actionRename() {
+  actionRename(chatId = null) {
     App.closeAllSheets();
-    const chat = this.getActiveChat();
-    if (!chat) return App.toast('No active chat to rename.');
+    const chat = this.getChatById(chatId);
+    if (!chat) return App.toast('No chat selected to rename.');
     App.openModal('Rename chat', `
       <div class="field">
         <label>Chat title</label>
-        <input id="rename-chat-input" class="input" value="${MD.escapeHtml(chat.title)}" />
+        <input id="rename-chat-input" class="input" value="${MD.escapeHtml(chat.title)}" onkeydown="if(event.key==='Enter') ChatUI.confirmRename('${chat.id}')" />
       </div>
-      <button class="btn btn-primary btn-block" onclick="ChatUI.confirmRename()">Save title</button>
+      <button class="btn btn-primary btn-block" onclick="ChatUI.confirmRename('${chat.id}')">Save title</button>
     `);
+    setTimeout(() => document.getElementById('rename-chat-input')?.focus(), 50);
   },
 
-  confirmRename() {
-    const chat = this.getActiveChat();
+  confirmRename(chatId = null) {
+    const chat = this.getChatById(chatId);
     const val = document.getElementById('rename-chat-input')?.value.trim();
     if (chat && val) {
       chat.title = val;
@@ -525,15 +716,19 @@ const ChatUI = {
     App.toast('Feedback note saved locally');
   },
 
-  actionDelete() {
+  actionDelete(chatId = null) {
     App.closeAllSheets();
-    const chat = this.getActiveChat();
+    const chat = this.getChatById(chatId);
     if (!chat) return App.toast('Nothing to delete.');
+    const wasActive = Store.state.activeChatId === chat.id;
     Store.state.chats = Store.state.chats.filter((c) => c.id !== chat.id);
-    Store.state.activeChatId = null;
+    if (wasActive) {
+      Store.state.activeChatId = null;
+      this.editingMsgIdx = null;
+    }
     Store.save();
     this.renderSidebarChats();
-    this.render();
+    if (wasActive) this.render();
     App.toast('Chat deleted');
   },
 
@@ -1177,6 +1372,7 @@ const ChatUI = {
   /* ---------- Send Message ---------- */
   async sendMessage(forcedPrompt = null, opts = {}) {
     if (this.isGenerating) return '';
+    this.editingMsgIdx = null;
     const inp = document.getElementById('chat-input');
     const text = (forcedPrompt !== null ? forcedPrompt : (inp?.value || '')).trim();
     if (!text && this.pendingAttachments.length === 0) return;
