@@ -106,6 +106,7 @@ function createDefaultState() {
     },
     settings: {
       theme: 'dark', // dark | light | system
+      googleSearchEnabled: true,
       memoryEnabled: true,
       autoSaveChats: true,
       instructions: '',
@@ -327,7 +328,7 @@ const GeminiAPI = {
     return 4096;
   },
 
-  async generateContent({ contents, systemInstruction = '', presetOverride = null, temperature = 0.7 }) {
+  async generateContent({ contents, systemInstruction = '', presetOverride = null, temperature = 0.7, useSearch = null }) {
     const keys = this.getOrderedKeys();
     if (keys.length === 0) {
       throw new Error('NO_API_KEY');
@@ -335,6 +336,7 @@ const GeminiAPI = {
 
     const model = this.resolveModel(presetOverride);
     const fullSystem = this.buildSystemPrompt(systemInstruction);
+    const searchActive = useSearch !== null ? Boolean(useSearch) : Boolean(Store.state.settings.googleSearchEnabled);
 
     const payload = {
       contents,
@@ -344,6 +346,9 @@ const GeminiAPI = {
     };
     if (fullSystem) {
       payload.systemInstruction = { parts: [{ text: fullSystem }] };
+    }
+    if (searchActive) {
+      payload.tools = [{ google_search: {} }];
     }
     // Attach thinkingBudget for 2.5 models when supported
     if (model.includes('2.5')) {
@@ -366,19 +371,25 @@ const GeminiAPI = {
 
         if (!res.ok) {
           const msg = data?.error?.message || `HTTP ${res.status}`;
-          // Fallback on 429 rate limit or 403/400 key error if backup exists
+          // Fallback on 429 rate limit or 403/503 key error if backup exists
           if ((res.status === 429 || res.status === 403 || res.status === 503) && i + 1 < keys.length) {
             App.toast(`${slot} key limit reached — switching to Backup key...`);
             lastErr = new Error(msg);
             continue;
           }
-          // Retry once without thinkingConfig if model rejects it
-          if (res.status === 400 && msg.toLowerCase().includes('thinking')) {
-            delete payload.generationConfig.thinkingConfig;
+          // Retry once without thinkingConfig or tools if model rejects either
+          if (res.status === 400 && (msg.toLowerCase().includes('thinking') || msg.toLowerCase().includes('tool') || msg.toLowerCase().includes('search'))) {
+            const retryPayload = JSON.parse(JSON.stringify(payload));
+            if (msg.toLowerCase().includes('thinking') && retryPayload.generationConfig) {
+              delete retryPayload.generationConfig.thinkingConfig;
+            }
+            if (msg.toLowerCase().includes('tool') || msg.toLowerCase().includes('search')) {
+              delete retryPayload.tools;
+            }
             const retryRes = await fetch(url, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(payload)
+              body: JSON.stringify(retryPayload)
             });
             const retryData = await retryRes.json();
             if (retryRes.ok) {
@@ -401,11 +412,34 @@ const GeminiAPI = {
   },
 
   _extractText(data) {
-    const parts = data?.candidates?.[0]?.content?.parts || [];
-    const text = parts.filter((p) => typeof p.text === 'string' && !p.thought).map((p) => p.text).join('\n').trim();
+    const cand = data?.candidates?.[0] || {};
+    const parts = cand?.content?.parts || [];
+    let text = parts.filter((p) => typeof p.text === 'string' && !p.thought).map((p) => p.text).join('\n').trim();
     if (!text) {
-      const allText = parts.filter((p) => typeof p.text === 'string').map((p) => p.text).join('\n').trim();
-      return allText || 'No response text returned.';
+      text = parts.filter((p) => typeof p.text === 'string').map((p) => p.text).join('\n').trim();
+    }
+    if (!text) return 'No response text returned.';
+
+    const gm = cand?.groundingMetadata;
+    const chunks = Array.isArray(gm?.groundingChunks) ? gm.groundingChunks : [];
+    const seen = new Set();
+    const sources = [];
+    for (const ch of chunks) {
+      const uri = ch?.web?.uri;
+      const title = (ch?.web?.title || '').trim();
+      if (uri && !seen.has(uri)) {
+        seen.add(uri);
+        let label = title;
+        if (!label) {
+          try { label = new URL(uri).hostname.replace(/^www\./, ''); } catch (_) { label = 'Source'; }
+        }
+        label = label.replace(/[\[\]()]/g, '');
+        sources.push(`- [${label}](${uri})`);
+        if (sources.length >= 5) break;
+      }
+    }
+    if (sources.length > 0) {
+      text += `\n\n---\n**🌐 Sources:**\n${sources.join('\n')}`;
     }
     return text;
   },
@@ -520,6 +554,7 @@ const MD = {
 
     // Inline formatting
     text = text.replace(/`([^`]+)`/g, '<code>$1</code>');
+    text = text.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer" style="color:#8ab4f8;text-decoration:underline">$1</a>');
     text = text.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
     text = text.replace(/\*([^*]+)\*/g, '<em>$1</em>');
 
@@ -619,7 +654,11 @@ const Voice = {
       return;
     }
     this.stop();
-    const clean = String(text || '').replace(/```[\s\S]*?```/g, ' Code block. ').replace(/[#*_`>]/g, '');
+    const clean = String(text || '')
+      .replace(/```[\s\S]*?```/g, ' Code block. ')
+      .replace(/---\s*\*\*🌐 Sources:\*\*[\s\S]*$/g, '')
+      .replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g, '$1')
+      .replace(/[#*_`>]/g, '');
     const utter = new SpeechSynthesisUtterance(clean);
     const { voiceName, rate, pitch } = Store.state.settings.voice;
     utter.rate = Number(rate) || 1.0;
@@ -656,6 +695,7 @@ const App = {
     if (typeof KnowledgeUI !== 'undefined') KnowledgeUI.init();
     if (typeof StudioUI !== 'undefined') StudioUI.init();
 
+    this.renderSearchPill();
     this.navigate('chat');
     this.refreshIcons();
 
@@ -690,6 +730,7 @@ const App = {
     document.documentElement.setAttribute('data-theme', resolved);
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', resolved === 'dark' ? '#000000' : '#ffffff');
+    if (this.syncSearchPill) this.syncSearchPill();
   },
 
   refreshIcons() {
@@ -758,7 +799,70 @@ const App = {
     if (view === 'canvas' && typeof StudioUI !== 'undefined') StudioUI.renderCanvas(subParam);
     if (view === 'research' && typeof StudioUI !== 'undefined') StudioUI.renderResearch();
 
+    this.updateSearchPillVisibility();
     this.refreshIcons();
+  },
+
+  renderSearchPill() {
+    if (document.getElementById('live-search-pill')) return;
+    const pill = document.createElement('button');
+    pill.id = 'live-search-pill';
+    pill.type = 'button';
+    pill.style.cssText = [
+      'position:fixed',
+      'top:58px',
+      'right:14px',
+      'z-index:45',
+      'display:inline-flex',
+      'align-items:center',
+      'gap:6px',
+      'padding:5px 11px',
+      'border-radius:999px',
+      'font-size:12px',
+      'font-weight:500',
+      'cursor:pointer',
+      'backdrop-filter:blur(8px)',
+      'transition:all 0.2s ease'
+    ].join(';');
+    pill.onclick = () => this.toggleGoogleSearch();
+    document.body.appendChild(pill);
+    this.syncSearchPill();
+  },
+
+  syncSearchPill() {
+    const pill = document.getElementById('live-search-pill');
+    if (!pill) return;
+    const on = Boolean(Store.state.settings.googleSearchEnabled);
+    const isLight = document.documentElement.getAttribute('data-theme') === 'light';
+    if (on) {
+      pill.style.background = isLight ? 'rgba(26,115,232,0.12)' : 'rgba(138,180,248,0.16)';
+      pill.style.color = isLight ? '#1a73e8' : '#8ab4f8';
+      pill.style.border = isLight ? '1px solid rgba(26,115,232,0.35)' : '1px solid rgba(138,180,248,0.38)';
+      pill.innerHTML = '<span style="width:7px;height:7px;border-radius:50%;background:#34a853;display:inline-block"></span><span>Search: ON</span>';
+    } else {
+      pill.style.background = isLight ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.07)';
+      pill.style.color = isLight ? '#5f6368' : '#9aa0a6';
+      pill.style.border = isLight ? '1px solid rgba(0,0,0,0.15)' : '1px solid rgba(255,255,255,0.14)';
+      pill.innerHTML = '<span style="width:7px;height:7px;border-radius:50%;background:#9aa0a6;display:inline-block"></span><span>Search: OFF</span>';
+    }
+  },
+
+  updateSearchPillVisibility() {
+    const pill = document.getElementById('live-search-pill');
+    if (!pill) return;
+    pill.style.display = this.currentView === 'chat' ? 'inline-flex' : 'none';
+    this.syncSearchPill();
+  },
+
+  toggleGoogleSearch() {
+    Store.state.settings.googleSearchEnabled = !Store.state.settings.googleSearchEnabled;
+    Store.save();
+    this.syncSearchPill();
+    this.toast(
+      Store.state.settings.googleSearchEnabled
+        ? '🌐 Live Google Search: ON (ताजी माहिती व लिंक्स मिळतील)'
+        : 'Search: OFF (फक्त AI मेमरी आणि कोटा बचत)'
+    );
   },
 
   newChat(opts = {}) {
