@@ -97,12 +97,16 @@ function createDefaultState() {
       avatarColor: '#1a73e8'
     },
     api: {
+      provider: 'gemini', // 'gemini' | 'openrouter'
       primaryKey: '',
       secondaryKey: '',
       activeSlot: 'primary',
       autoFallback: true,
       modelPreset: 'auto', // auto | everyday | deeper | code
-      thinkingLevel: 'medium' // low | medium | high
+      thinkingLevel: 'medium', // low | medium | high
+      openRouterKey: '',
+      openRouterModel: 'openrouter/free',
+      openRouterModelName: 'Auto Free Router'
     },
     settings: {
       theme: 'dark', // dark | light | system
@@ -328,7 +332,147 @@ const GeminiAPI = {
     return 4096;
   },
 
+  _orModelsCache: null,
+
+  async fetchOpenRouterModels(force = false) {
+    if (this._orModelsCache && !force) return this._orModelsCache;
+    const res = await fetch('https://openrouter.ai/api/v1/models');
+    if (!res.ok) throw new Error(`Models list HTTP ${res.status}`);
+    const data = await res.json();
+    const list = Array.isArray(data?.data) ? data.data : [];
+    const normalized = list.map((m) => {
+      const pPrompt = Number(m?.pricing?.prompt);
+      const pComp = Number(m?.pricing?.completion);
+      const isFree = m.id === 'openrouter/free' || m.id.endsWith(':free') || (pPrompt === 0 && pComp === 0);
+      return {
+        id: m.id,
+        name: m.name || m.id,
+        isFree,
+        ctx: m.context_length || 0
+      };
+    });
+    // Ensure Auto Free Router is always pinned at top
+    if (!normalized.some((m) => m.id === 'openrouter/free')) {
+      normalized.unshift({
+        id: 'openrouter/free',
+        name: 'Auto Free Router (Best available free model)',
+        isFree: true,
+        ctx: 0
+      });
+    } else {
+      normalized.sort((a, b) => {
+        if (a.id === 'openrouter/free') return -1;
+        if (b.id === 'openrouter/free') return 1;
+        if (a.isFree !== b.isFree) return a.isFree ? -1 : 1;
+        return a.name.localeCompare(b.name);
+      });
+    }
+    this._orModelsCache = normalized;
+    return normalized;
+  },
+
+  async testOpenRouterKey(key) {
+    if (!key || !key.trim()) throw new Error('Key is empty');
+    const res = await fetch('https://openrouter.ai/api/v1/auth/key', {
+      method: 'GET',
+      headers: {
+        'Authorization': `Bearer ${key.trim()}`
+      }
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data?.error?.message || `HTTP ${res.status}`);
+    return data?.data || { ok: true };
+  },
+
+  async generateViaOpenRouter({ contents, systemInstruction = '', temperature = 0.7 }) {
+    const key = (Store.state.api.openRouterKey || '').trim();
+    if (!key) {
+      App.toast('OpenRouter API Key सेट नाही — वरच्या ⚡ OpenRouter बटणावर टॅप कर.');
+      throw new Error('OpenRouter API Key is not configured. Tap the ⚡ OpenRouter button at the top to add your key.');
+    }
+
+    const model = (Store.state.api.openRouterModel || 'openrouter/free').trim();
+    const fullSystem = this.buildSystemPrompt(systemInstruction);
+    const messages = [];
+    if (fullSystem) {
+      messages.push({ role: 'system', content: fullSystem });
+    }
+
+    for (const turn of (contents || [])) {
+      const role = turn.role === 'model' ? 'assistant' : 'user';
+      const parts = Array.isArray(turn.parts) ? turn.parts : [];
+      const hasImage = parts.some((p) => p?.inlineData?.mimeType && p.inlineData.mimeType.startsWith('image/'));
+      if (hasImage) {
+        const contentArr = [];
+        for (const p of parts) {
+          if (typeof p?.text === 'string' && p.text.trim()) {
+            contentArr.push({ type: 'text', text: p.text });
+          } else if (p?.inlineData?.data) {
+            const mime = p.inlineData.mimeType || 'image/jpeg';
+            if (mime.startsWith('image/')) {
+              contentArr.push({
+                type: 'image_url',
+                image_url: { url: `data:${mime};base64,${p.inlineData.data}` }
+              });
+            } else {
+              contentArr.push({ type: 'text', text: `[Attached file: ${mime}]` });
+            }
+          }
+        }
+        if (contentArr.length > 0) messages.push({ role, content: contentArr });
+      } else {
+        const text = parts
+          .map((p) => {
+            if (typeof p?.text === 'string') return p.text;
+            if (p?.inlineData) return `[Attached file: ${p.inlineData.mimeType || 'file'}]`;
+            return '';
+          })
+          .filter(Boolean)
+          .join('\n')
+          .trim();
+        if (text) messages.push({ role, content: text });
+      }
+    }
+
+    const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${key}`,
+        'HTTP-Referer': window.location.origin || 'https://raj123sachin-arch.github.io',
+        'X-Title': 'My Gemini Personal Workspace'
+      },
+      body: JSON.stringify({
+        model,
+        messages,
+        temperature
+      })
+    });
+
+    const data = await res.json();
+    if (!res.ok) {
+      const msg = data?.error?.metadata?.raw || data?.error?.message || `OpenRouter HTTP ${res.status}`;
+      throw new Error(`OpenRouter (${model}): ${msg}`);
+    }
+
+    const msgContent = data?.choices?.[0]?.message?.content;
+    let reply = '';
+    if (typeof msgContent === 'string') {
+      reply = msgContent.trim();
+    } else if (Array.isArray(msgContent)) {
+      reply = msgContent.map((c) => c?.text || '').join('\n').trim();
+    }
+    if (!reply) {
+      reply = 'OpenRouter कडून रिकामा प्रतिसाद आला. दुसरे मॉडेल निवडून पुन्हा प्रयत्न कर.';
+    }
+    Store.trackUsage();
+    return reply;
+  },
+
   async generateContent({ contents, systemInstruction = '', presetOverride = null, temperature = 0.7, useSearch = null }) {
+    if (Store.state.api.provider === 'openrouter') {
+      return this.generateViaOpenRouter({ contents, systemInstruction, temperature });
+    }
     const keys = this.getOrderedKeys();
     if (keys.length === 0) {
       throw new Error('NO_API_KEY');
@@ -403,6 +547,286 @@ const GeminiAPI = {
         Store.trackUsage();
         return this._extractText(data);
       } catch (err) {
+        lastErr = err;
+        if (i + 1 < keys.length) continue;
+        throw err;
+      }
+    }
+    throw lastErr || new Error('API request failed');
+  },
+
+  async streamViaOpenRouter({ contents, systemInstruction = '', temperature = 0.7, onChunk = null, signal = null }) {
+    const key = (Store.state.api.openRouterKey || '').trim();
+    if (!key) {
+      App.toast('OpenRouter API Key सेट नाही — वरच्या ⚡ OpenRouter बटणावर टॅप कर.');
+      throw new Error('OpenRouter API Key is not configured. Tap the ⚡ OpenRouter button at the top to add your key.');
+    }
+
+    const model = (Store.state.api.openRouterModel || 'openrouter/free').trim();
+    const fullSystem = this.buildSystemPrompt(systemInstruction);
+    const messages = [];
+    if (fullSystem) messages.push({ role: 'system', content: fullSystem });
+
+    for (const turn of (contents || [])) {
+      const role = turn.role === 'model' ? 'assistant' : 'user';
+      const parts = Array.isArray(turn.parts) ? turn.parts : [];
+      const hasImage = parts.some((p) => p?.inlineData?.mimeType && p.inlineData.mimeType.startsWith('image/'));
+      if (hasImage) {
+        const contentArr = [];
+        for (const p of parts) {
+          if (typeof p?.text === 'string' && p.text.trim()) {
+            contentArr.push({ type: 'text', text: p.text });
+          } else if (p?.inlineData?.data) {
+            const mime = p.inlineData.mimeType || 'image/jpeg';
+            if (mime.startsWith('image/')) {
+              contentArr.push({ type: 'image_url', image_url: { url: `data:${mime};base64,${p.inlineData.data}` } });
+            } else {
+              contentArr.push({ type: 'text', text: `[Attached file: ${mime}]` });
+            }
+          }
+        }
+        if (contentArr.length > 0) messages.push({ role, content: contentArr });
+      } else {
+        const text = parts
+          .map((p) => (typeof p?.text === 'string' ? p.text : p?.inlineData ? `[Attached file: ${p.inlineData.mimeType || 'file'}]` : ''))
+          .filter(Boolean)
+          .join('\n')
+          .trim();
+        if (text) messages.push({ role, content: text });
+      }
+    }
+
+    const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${key}`,
+        'HTTP-Referer': window.location.origin || 'https://raj123sachin-arch.github.io',
+        'X-Title': 'My Gemini Personal Workspace'
+      },
+      body: JSON.stringify({ model, messages, temperature, stream: true }),
+      signal
+    });
+
+    if (!res.ok) {
+      let errMsg = `OpenRouter HTTP ${res.status}`;
+      try {
+        const data = await res.json();
+        errMsg = data?.error?.metadata?.raw || data?.error?.message || errMsg;
+      } catch (_) {}
+      throw new Error(`OpenRouter (${model}): ${errMsg}`);
+    }
+
+    if (!res.body) {
+      const reply = await this.generateViaOpenRouter({ contents, systemInstruction, temperature });
+      if (onChunk) onChunk(reply);
+      return reply;
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder('utf-8');
+    let buffer = '';
+    let fullText = '';
+
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split(/\r?\n/);
+        buffer = lines.pop() || '';
+        for (const rawLine of lines) {
+          const line = rawLine.trim();
+          if (!line.startsWith('data:')) continue;
+          const payloadStr = line.slice(5).trim();
+          if (!payloadStr || payloadStr === '[DONE]') continue;
+          try {
+            const parsed = JSON.parse(payloadStr);
+            const delta = parsed?.choices?.[0]?.delta?.content;
+            if (typeof delta === 'string' && delta.length > 0) {
+              fullText += delta;
+              if (onChunk) onChunk(fullText);
+            }
+          } catch (_) {}
+        }
+      }
+    } catch (err) {
+      if (err?.name === 'AbortError') {
+        if (fullText.trim()) {
+          Store.trackUsage();
+          return fullText.trim();
+        }
+        throw err;
+      }
+      throw err;
+    }
+
+    Store.trackUsage();
+    return fullText.trim() || 'OpenRouter कडून रिकामा प्रतिसाद आला. दुसरे मॉडेल निवडून पुन्हा प्रयत्न कर.';
+  },
+
+  async streamGenerateContent({ contents, systemInstruction = '', presetOverride = null, temperature = 0.7, useSearch = null, onChunk = null, signal = null }) {
+    if (Store.state.api.provider === 'openrouter') {
+      return this.streamViaOpenRouter({ contents, systemInstruction, temperature, onChunk, signal });
+    }
+
+    const keys = this.getOrderedKeys();
+    if (keys.length === 0) {
+      throw new Error('NO_API_KEY');
+    }
+
+    const model = this.resolveModel(presetOverride);
+    const fullSystem = this.buildSystemPrompt(systemInstruction);
+    const searchActive = useSearch !== null ? Boolean(useSearch) : Boolean(Store.state.settings.googleSearchEnabled);
+
+    const buildPayload = (opts = {}) => {
+      const p = {
+        contents,
+        generationConfig: { temperature }
+      };
+      if (fullSystem) p.systemInstruction = { parts: [{ text: fullSystem }] };
+      if (searchActive && !opts.noTools) p.tools = [{ google_search: {} }];
+      if (model.includes('2.5') && !opts.noThinking) {
+        p.generationConfig.thinkingConfig = { thinkingBudget: this.getThinkingBudget() };
+      }
+      return p;
+    };
+
+    let lastErr = null;
+    for (let i = 0; i < keys.length; i++) {
+      const { slot, key } = keys[i];
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse&key=${encodeURIComponent(key)}`;
+      let payload = buildPayload();
+
+      try {
+        let res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+          signal
+        });
+
+        if (!res.ok) {
+          let msg = `HTTP ${res.status}`;
+          try {
+            const errData = await res.json();
+            msg = errData?.error?.message || msg;
+          } catch (_) {}
+
+          if ((res.status === 429 || res.status === 403 || res.status === 503) && i + 1 < keys.length) {
+            App.toast(`${slot} key limit reached — switching to Backup key...`);
+            lastErr = new Error(msg);
+            continue;
+          }
+
+          if (res.status === 400 && (msg.toLowerCase().includes('thinking') || msg.toLowerCase().includes('tool') || msg.toLowerCase().includes('search'))) {
+            const retryPayload = buildPayload({
+              noThinking: msg.toLowerCase().includes('thinking'),
+              noTools: msg.toLowerCase().includes('tool') || msg.toLowerCase().includes('search')
+            });
+            res = await fetch(url, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(retryPayload),
+              signal
+            });
+            if (!res.ok) {
+              let msg2 = `HTTP ${res.status}`;
+              try { const d2 = await res.json(); msg2 = d2?.error?.message || msg2; } catch (_) {}
+              throw new Error(msg2);
+            }
+          } else {
+            throw new Error(msg);
+          }
+        }
+
+        if (!res.body) {
+          const fallback = await this.generateContent({ contents, systemInstruction, presetOverride, temperature, useSearch });
+          if (onChunk) onChunk(fallback);
+          return fallback;
+        }
+
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder('utf-8');
+        let buffer = '';
+        let fullText = '';
+        const seenUrls = new Set();
+        const sources = [];
+
+        const processEventJson = (jsonStr) => {
+          try {
+            const data = JSON.parse(jsonStr);
+            const cand = data?.candidates?.[0];
+            if (!cand) return;
+            const parts = cand?.content?.parts || [];
+            let delta = '';
+            for (const p of parts) {
+              if (typeof p.text === 'string' && !p.thought) {
+                delta += p.text;
+              }
+            }
+            if (delta) {
+              fullText += delta;
+              if (onChunk) onChunk(fullText);
+            }
+            const chunks = cand?.groundingMetadata?.groundingChunks;
+            if (Array.isArray(chunks)) {
+              for (const ch of chunks) {
+                const uri = ch?.web?.uri;
+                const title = (ch?.web?.title || '').trim();
+                if (uri && !seenUrls.has(uri) && sources.length < 5) {
+                  seenUrls.add(uri);
+                  let label = title;
+                  if (!label) {
+                    try { label = new URL(uri).hostname.replace(/^www\./, ''); } catch (_) { label = 'Source'; }
+                  }
+                  label = label.replace(/[\[\]()]/g, '');
+                  sources.push(`- [${label}](${uri})`);
+                }
+              }
+            }
+          } catch (_) {}
+        };
+
+        try {
+          while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            const lines = buffer.split(/\r?\n/);
+            buffer = lines.pop() || '';
+            for (const rawLine of lines) {
+              const line = rawLine.trim();
+              if (!line.startsWith('data:')) continue;
+              const payloadStr = line.slice(5).trim();
+              if (!payloadStr || payloadStr === '[DONE]') continue;
+              processEventJson(payloadStr);
+            }
+          }
+          if (buffer.trim().startsWith('data:')) {
+            const tail = buffer.trim().slice(5).trim();
+            if (tail && tail !== '[DONE]') processEventJson(tail);
+          }
+        } catch (streamErr) {
+          if (streamErr?.name === 'AbortError') {
+            if (fullText.trim()) {
+              Store.trackUsage();
+              return fullText.trim();
+            }
+            throw streamErr;
+          }
+          throw streamErr;
+        }
+
+        let finalOut = fullText.trim() || 'No response text returned.';
+        if (sources.length > 0) {
+          finalOut += `\n\n---\n**🌐 Sources:**\n${sources.join('\n')}`;
+          if (onChunk) onChunk(finalOut);
+        }
+        Store.trackUsage();
+        return finalOut;
+      } catch (err) {
+        if (err?.name === 'AbortError') throw err;
         lastErr = err;
         if (i + 1 < keys.length) continue;
         throw err;
@@ -751,11 +1175,16 @@ const App = {
     }
     if (nm) nm.textContent = name || 'Personal Workspace';
     if (st) {
-      const has1 = !!primaryKey.trim();
-      const has2 = !!secondaryKey.trim();
-      if (has1 && has2) st.textContent = `Dual Key (${activeSlot === 'secondary' ? 'Backup' : 'Primary'})`;
-      else if (has1 || has2) st.textContent = 'API Key Connected';
-      else st.textContent = 'Tap to add API Key';
+      const { provider, openRouterKey } = Store.state.api;
+      if (provider === 'openrouter') {
+        st.textContent = openRouterKey.trim() ? '⚡ OpenRouter Connected' : '⚡ Tap OpenRouter to add Key';
+      } else {
+        const has1 = !!primaryKey.trim();
+        const has2 = !!secondaryKey.trim();
+        if (has1 && has2) st.textContent = `Dual Key (${activeSlot === 'secondary' ? 'Backup' : 'Primary'})`;
+        else if (has1 || has2) st.textContent = 'Gemini Key Connected';
+        else st.textContent = 'Tap to add API Key';
+      }
     }
   },
 
@@ -804,54 +1233,340 @@ const App = {
   },
 
   renderSearchPill() {
-    if (document.getElementById('live-search-pill')) return;
-    const pill = document.createElement('button');
-    pill.id = 'live-search-pill';
-    pill.type = 'button';
-    pill.style.cssText = [
+    if (!document.getElementById('core-or-styles')) {
+      const style = document.createElement('style');
+      style.id = 'core-or-styles';
+      style.textContent = `
+        #chat-feed, .chat-feed, #chat-messages, .chat-messages, .messages-container { padding-top: 42px !important; }
+        .stream-cursor {
+          display: inline-block; width: 7px; height: 15px; margin-left: 3px;
+          vertical-align: text-bottom; border-radius: 2px;
+          background: var(--accent, #8ab4f8);
+          animation: streamBlink 0.85s steps(2, start) infinite;
+        }
+        @keyframes streamBlink { 0%, 100% { opacity: 1; } 50% { opacity: 0.15; } }
+        .prompt-send-btn.stopping { background: #ea4335 !important; color: #fff !important; }
+        .or-input {
+          width: 100%; box-sizing: border-box; padding: 10px 12px; border-radius: 10px;
+          border: 1px solid rgba(255,255,255,0.18); background: rgba(255,255,255,0.06);
+          color: inherit; font-size: 13px; outline: none;
+        }
+        [data-theme="light"] .or-input {
+          border: 1px solid rgba(0,0,0,0.18); background: rgba(0,0,0,0.04);
+        }
+        .or-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 14px; }
+        .or-seg-btn {
+          padding: 9px 10px; border-radius: 10px; font-size: 13px; font-weight: 600;
+          cursor: pointer; border: 1px solid rgba(255,255,255,0.16);
+          background: rgba(255,255,255,0.05); color: inherit; transition: all 0.15s ease;
+        }
+        [data-theme="light"] .or-seg-btn { border-color: rgba(0,0,0,0.15); background: rgba(0,0,0,0.04); }
+        .or-seg-btn.active {
+          background: rgba(138,180,248,0.2); border-color: #8ab4f8; color: #8ab4f8;
+        }
+        [data-theme="light"] .or-seg-btn.active {
+          background: rgba(26,115,232,0.14); border-color: #1a73e8; color: #1a73e8;
+        }
+        .or-label { font-size: 12px; opacity: 0.78; margin: 10px 0 5px; display: block; }
+        .or-row { display: flex; gap: 8px; align-items: center; }
+        .or-btn {
+          padding: 9px 13px; border-radius: 10px; font-size: 13px; font-weight: 600;
+          cursor: pointer; border: none; background: #1a73e8; color: #fff; white-space: nowrap;
+        }
+        .or-btn.ghost {
+          background: rgba(255,255,255,0.08); color: inherit; border: 1px solid rgba(255,255,255,0.16);
+        }
+        [data-theme="light"] .or-btn.ghost {
+          background: rgba(0,0,0,0.06); border-color: rgba(0,0,0,0.15);
+        }
+        .or-model-list {
+          max-height: 175px; overflow-y: auto; border: 1px solid rgba(255,255,255,0.14);
+          border-radius: 10px; margin-top: 6px; padding: 4px;
+        }
+        [data-theme="light"] .or-model-list { border-color: rgba(0,0,0,0.14); }
+        .or-model-item {
+          width: 100%; text-align: left; padding: 8px 10px; border-radius: 8px;
+          border: none; background: transparent; color: inherit; cursor: pointer;
+          display: flex; flex-direction: column; gap: 2px; font-size: 12.5px;
+        }
+        .or-model-item:hover, .or-model-item.selected {
+          background: rgba(138,180,248,0.18);
+        }
+        .or-badge-free {
+          display: inline-block; font-size: 10px; padding: 1px 6px; border-radius: 999px;
+          background: rgba(52,168,83,0.22); color: #81c995; margin-left: 6px; font-weight: 600;
+        }
+        [data-theme="light"] .or-badge-free { color: #137333; }
+      `;
+      document.head.appendChild(style);
+    }
+
+    if (document.getElementById('live-controls-bar')) return;
+    const bar = document.createElement('div');
+    bar.id = 'live-controls-bar';
+    bar.style.cssText = [
       'position:fixed',
-      'top:58px',
-      'right:14px',
+      'top:54px',
+      'right:12px',
       'z-index:45',
       'display:inline-flex',
       'align-items:center',
       'gap:6px',
-      'padding:5px 11px',
+      'max-width:calc(100vw - 24px)'
+    ].join(';');
+
+    const pillCss = [
+      'display:inline-flex',
+      'align-items:center',
+      'gap:5px',
+      'padding:4px 10px',
       'border-radius:999px',
-      'font-size:12px',
+      'font-size:11.5px',
       'font-weight:500',
       'cursor:pointer',
       'backdrop-filter:blur(8px)',
-      'transition:all 0.2s ease'
+      'transition:all 0.2s ease',
+      'white-space:nowrap',
+      'max-width:58vw',
+      'overflow:hidden',
+      'text-overflow:ellipsis'
     ].join(';');
-    pill.onclick = () => this.toggleGoogleSearch();
-    document.body.appendChild(pill);
+
+    const enginePill = document.createElement('button');
+    enginePill.id = 'provider-engine-pill';
+    enginePill.type = 'button';
+    enginePill.style.cssText = pillCss;
+    enginePill.onclick = () => this.openOpenRouterModal();
+
+    const searchPill = document.createElement('button');
+    searchPill.id = 'live-search-pill';
+    searchPill.type = 'button';
+    searchPill.style.cssText = pillCss;
+    searchPill.onclick = () => this.toggleGoogleSearch();
+
+    bar.appendChild(enginePill);
+    bar.appendChild(searchPill);
+    document.body.appendChild(bar);
     this.syncSearchPill();
   },
 
   syncSearchPill() {
-    const pill = document.getElementById('live-search-pill');
-    if (!pill) return;
-    const on = Boolean(Store.state.settings.googleSearchEnabled);
+    const enginePill = document.getElementById('provider-engine-pill');
+    const searchPill = document.getElementById('live-search-pill');
     const isLight = document.documentElement.getAttribute('data-theme') === 'light';
-    if (on) {
-      pill.style.background = isLight ? 'rgba(26,115,232,0.12)' : 'rgba(138,180,248,0.16)';
-      pill.style.color = isLight ? '#1a73e8' : '#8ab4f8';
-      pill.style.border = isLight ? '1px solid rgba(26,115,232,0.35)' : '1px solid rgba(138,180,248,0.38)';
-      pill.innerHTML = '<span style="width:7px;height:7px;border-radius:50%;background:#34a853;display:inline-block"></span><span>Search: ON</span>';
-    } else {
-      pill.style.background = isLight ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.07)';
-      pill.style.color = isLight ? '#5f6368' : '#9aa0a6';
-      pill.style.border = isLight ? '1px solid rgba(0,0,0,0.15)' : '1px solid rgba(255,255,255,0.14)';
-      pill.innerHTML = '<span style="width:7px;height:7px;border-radius:50%;background:#9aa0a6;display:inline-block"></span><span>Search: OFF</span>';
+    const isOR = Store.state.api.provider === 'openrouter';
+
+    if (enginePill) {
+      if (isOR) {
+        const shortMod = (Store.state.api.openRouterModel || 'openrouter/free').split('/').pop().replace(':free', '');
+        const hasKey = !!(Store.state.api.openRouterKey || '').trim();
+        enginePill.style.background = isLight ? 'rgba(138,43,226,0.12)' : 'rgba(197,138,249,0.18)';
+        enginePill.style.color = isLight ? '#7b1fa2' : '#d7aefb';
+        enginePill.style.border = isLight ? '1px solid rgba(138,43,226,0.35)' : '1px solid rgba(197,138,249,0.42)';
+        enginePill.innerHTML = `<span style="width:7px;height:7px;border-radius:50%;background:${hasKey ? '#34a853' : '#fbbc04'};display:inline-block;flex-shrink:0"></span><span style="overflow:hidden;text-overflow:ellipsis">⚡ OR: ${MD.escapeHtml(shortMod)}</span>`;
+      } else {
+        enginePill.style.background = isLight ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.08)';
+        enginePill.style.color = isLight ? '#3c4043' : '#e8eaed';
+        enginePill.style.border = isLight ? '1px solid rgba(0,0,0,0.16)' : '1px solid rgba(255,255,255,0.16)';
+        enginePill.innerHTML = '<span>⚡ OpenRouter</span>';
+      }
+    }
+
+    if (searchPill) {
+      if (isOR) {
+        searchPill.style.display = 'none';
+      } else {
+        searchPill.style.display = 'inline-flex';
+        const on = Boolean(Store.state.settings.googleSearchEnabled);
+        if (on) {
+          searchPill.style.background = isLight ? 'rgba(26,115,232,0.12)' : 'rgba(138,180,248,0.16)';
+          searchPill.style.color = isLight ? '#1a73e8' : '#8ab4f8';
+          searchPill.style.border = isLight ? '1px solid rgba(26,115,232,0.35)' : '1px solid rgba(138,180,248,0.38)';
+          searchPill.innerHTML = '<span style="width:7px;height:7px;border-radius:50%;background:#34a853;display:inline-block"></span><span>Search: ON</span>';
+        } else {
+          searchPill.style.background = isLight ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.07)';
+          searchPill.style.color = isLight ? '#5f6368' : '#9aa0a6';
+          searchPill.style.border = isLight ? '1px solid rgba(0,0,0,0.15)' : '1px solid rgba(255,255,255,0.14)';
+          searchPill.innerHTML = '<span style="width:7px;height:7px;border-radius:50%;background:#9aa0a6;display:inline-block"></span><span>Search: OFF</span>';
+        }
+      }
     }
   },
 
   updateSearchPillVisibility() {
-    const pill = document.getElementById('live-search-pill');
-    if (!pill) return;
-    pill.style.display = this.currentView === 'chat' ? 'inline-flex' : 'none';
+    const bar = document.getElementById('live-controls-bar');
+    if (!bar) return;
+    bar.style.display = this.currentView === 'chat' ? 'inline-flex' : 'none';
     this.syncSearchPill();
+  },
+
+  openOpenRouterModal() {
+    const api = Store.state.api;
+    let draftProvider = api.provider || 'gemini';
+    let draftModel = api.openRouterModel || 'openrouter/free';
+    let filterMode = 'free'; // 'free' | 'all'
+    let allModels = GeminiAPI._orModelsCache || [];
+
+    const bodyHtml = `
+      <div style="font-size:13px;line-height:1.45">
+        <div class="or-seg">
+          <button type="button" id="or-prov-gemini" class="or-seg-btn ${draftProvider === 'gemini' ? 'active' : ''}">✦ Gemini API</button>
+          <button type="button" id="or-prov-or" class="or-seg-btn ${draftProvider === 'openrouter' ? 'active' : ''}">⚡ OpenRouter</button>
+        </div>
+
+        <div id="or-config-box">
+          <label class="or-label">OpenRouter API Key (openrouter.ai/keys वरून मोफत मिळते)</label>
+          <div class="or-row">
+            <input id="or-key-input" type="password" class="or-input" placeholder="sk-or-v1-..." value="${MD.escapeHtml(api.openRouterKey || '')}" autocomplete="off" />
+            <button type="button" id="or-test-btn" class="or-btn ghost">Test</button>
+          </div>
+          <div id="or-key-status" style="font-size:12px;margin-top:5px;min-height:16px"></div>
+
+          <label class="or-label">निवडलेले मॉडेल (Model ID)</label>
+          <input id="or-model-input" type="text" class="or-input" placeholder="openrouter/free" value="${MD.escapeHtml(draftModel)}" />
+
+          <div class="or-row" style="margin-top:10px;justify-content:space-between">
+            <div class="or-row" style="gap:6px">
+              <button type="button" id="or-tab-free" class="or-btn" style="padding:5px 10px;font-size:11.5px">Free Models</button>
+              <button type="button" id="or-tab-all" class="or-btn ghost" style="padding:5px 10px;font-size:11.5px">All (Claude / GPT)</button>
+            </div>
+            <button type="button" id="or-refresh-models" class="or-btn ghost" style="padding:5px 9px;font-size:11.5px">↻ Refresh</button>
+          </div>
+
+          <input id="or-search-input" type="text" class="or-input" style="margin-top:8px" placeholder="मॉडेल शोधा (उदा. llama, deepseek, claude, gpt, gemma)..." />
+          <div id="or-model-list" class="or-model-list">
+            <div style="padding:12px;text-align:center;opacity:0.7;font-size:12px">OpenRouter ची ताजी मॉडेल यादी लोड होत आहे...</div>
+          </div>
+        </div>
+
+        <div class="or-row" style="margin-top:14px;justify-content:flex-end">
+          <button type="button" id="or-cancel-btn" class="or-btn ghost">Cancel</button>
+          <button type="button" id="or-save-btn" class="or-btn">Save & Use</button>
+        </div>
+      </div>
+    `;
+
+    this.openModal('AI Engine & OpenRouter', bodyHtml);
+
+    const btnGemini = document.getElementById('or-prov-gemini');
+    const btnOR = document.getElementById('or-prov-or');
+    const configBox = document.getElementById('or-config-box');
+    const keyInput = document.getElementById('or-key-input');
+    const keyStatus = document.getElementById('or-key-status');
+    const testBtn = document.getElementById('or-test-btn');
+    const modelInput = document.getElementById('or-model-input');
+    const searchInput = document.getElementById('or-search-input');
+    const listBox = document.getElementById('or-model-list');
+    const tabFree = document.getElementById('or-tab-free');
+    const tabAll = document.getElementById('or-tab-all');
+    const refreshBtn = document.getElementById('or-refresh-models');
+    const cancelBtn = document.getElementById('or-cancel-btn');
+    const saveBtn = document.getElementById('or-save-btn');
+
+    const syncProviderUI = () => {
+      btnGemini.classList.toggle('active', draftProvider === 'gemini');
+      btnOR.classList.toggle('active', draftProvider === 'openrouter');
+      configBox.style.opacity = draftProvider === 'openrouter' ? '1' : '0.55';
+    };
+
+    const renderList = () => {
+      if (!listBox) return;
+      const q = (searchInput.value || '').trim().toLowerCase();
+      let filtered = allModels.filter((m) => (filterMode === 'free' ? m.isFree : true));
+      if (q) {
+        filtered = filtered.filter((m) => m.id.toLowerCase().includes(q) || m.name.toLowerCase().includes(q));
+      }
+      if (filtered.length === 0) {
+        listBox.innerHTML = '<div style="padding:12px;text-align:center;opacity:0.7;font-size:12px">कोणतेही मॉडेल सापडले नाही. वर Model ID थेट टाईप करता येईल.</div>';
+        return;
+      }
+      const shown = filtered.slice(0, 60);
+      listBox.innerHTML = '';
+      for (const m of shown) {
+        const item = document.createElement('button');
+        item.type = 'button';
+        item.className = 'or-model-item' + (modelInput.value.trim() === m.id ? ' selected' : '');
+        item.innerHTML = `
+          <div style="font-weight:600">${MD.escapeHtml(m.name)}${m.isFree ? '<span class="or-badge-free">FREE</span>' : ''}</div>
+          <div style="font-size:11px;opacity:0.65">${MD.escapeHtml(m.id)}</div>
+        `;
+        item.onclick = () => {
+          modelInput.value = m.id;
+          draftModel = m.id;
+          draftProvider = 'openrouter';
+          syncProviderUI();
+          renderList();
+        };
+        listBox.appendChild(item);
+      }
+    };
+
+    const loadModels = async (force = false) => {
+      listBox.innerHTML = '<div style="padding:12px;text-align:center;opacity:0.7;font-size:12px">मॉडेल्स लोड होत आहेत...</div>';
+      try {
+        allModels = await GeminiAPI.fetchOpenRouterModels(force);
+        renderList();
+      } catch (err) {
+        listBox.innerHTML = `<div style="padding:10px;color:#f28b82;font-size:12px">यादी लोड झाली नाही (${MD.escapeHtml(err.message)}). वर थेट <b>openrouter/free</b> वापरता येईल.</div>`;
+      }
+    };
+
+    btnGemini.onclick = () => { draftProvider = 'gemini'; syncProviderUI(); };
+    btnOR.onclick = () => { draftProvider = 'openrouter'; syncProviderUI(); };
+
+    tabFree.onclick = () => {
+      filterMode = 'free';
+      tabFree.className = 'or-btn';
+      tabAll.className = 'or-btn ghost';
+      renderList();
+    };
+    tabAll.onclick = () => {
+      filterMode = 'all';
+      tabAll.className = 'or-btn';
+      tabFree.className = 'or-btn ghost';
+      renderList();
+    };
+    searchInput.oninput = () => renderList();
+    refreshBtn.onclick = () => loadModels(true);
+
+    testBtn.onclick = async () => {
+      const k = keyInput.value.trim();
+      if (!k) {
+        keyStatus.style.color = '#f28b82';
+        keyStatus.textContent = 'आधी OpenRouter Key पेस्ट कर.';
+        return;
+      }
+      keyStatus.style.color = '#8ab4f8';
+      keyStatus.textContent = 'Key तपासत आहे...';
+      try {
+        const info = await GeminiAPI.testOpenRouterKey(k);
+        keyStatus.style.color = '#81c995';
+        const tier = info?.is_free_tier ? 'Free Tier' : 'Paid/Credits';
+        keyStatus.textContent = `✓ Key अचूक आहे! (${tier})`;
+      } catch (err) {
+        keyStatus.style.color = '#f28b82';
+        keyStatus.textContent = `✕ Error: ${err.message}`;
+      }
+    };
+
+    cancelBtn.onclick = () => this.closeModal();
+    saveBtn.onclick = () => {
+      Store.state.api.provider = draftProvider;
+      Store.state.api.openRouterKey = keyInput.value.trim();
+      Store.state.api.openRouterModel = modelInput.value.trim() || 'openrouter/free';
+      Store.save();
+      this.renderProfileBadge();
+      this.syncSearchPill();
+      this.closeModal();
+      this.toast(
+        draftProvider === 'openrouter'
+          ? `⚡ OpenRouter चालू: ${Store.state.api.openRouterModel}`
+          : '✦ Gemini API मोडवर परत आले'
+      );
+    };
+
+    syncProviderUI();
+    loadModels(false);
   },
 
   toggleGoogleSearch() {

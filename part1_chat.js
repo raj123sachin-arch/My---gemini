@@ -6,6 +6,8 @@
 const ChatUI = {
   pendingAttachments: [], // { id, name, kind: 'image'|'pdf'|'text', mimeType, dataUrl?, base64?, textContent? }
   isGenerating: false,
+  streamingMsgId: null,
+  abortController: null,
   chatFilter: 'all', // all | pinned | unread
   recognition: null,
   isRecording: false,
@@ -154,7 +156,10 @@ const ChatUI = {
     if (!chat || !chat.messages || chat.messages.length === 0) {
       const firstName = (Store.state.profile.name || '').split(' ')[0];
       const greet = firstName && firstName !== 'Personal' ? `Hello, ${MD.escapeHtml(firstName)}` : 'How can I help today?';
-      const noKeyHint = GeminiAPI.getOrderedKeys().length === 0
+      const hasActiveKey = Store.state.api.provider === 'openrouter'
+        ? !!(Store.state.api.openRouterKey || '').trim()
+        : GeminiAPI.getOrderedKeys().length > 0;
+      const noKeyHint = !hasActiveKey
         ? `<div class="card" style="border-color:var(--accent);display:flex;align-items:center;justify-content:space-between;gap:10px">
              <div>
                <div style="font-weight:600;font-size:14px">Add your Gemini API Key</div>
@@ -179,7 +184,7 @@ const ChatUI = {
       `;
     } else {
       feedHtml = chat.messages.map((m, idx) => this._renderMessage(m, idx)).join('');
-      if (this.isGenerating) {
+      if (this.isGenerating && !this.streamingMsgId) {
         feedHtml += `
           <div class="msg-row-ai">
             <div class="ai-meta"><span class="sparkle-dot" style="width:10px;height:10px"></span><span>Thinking...</span></div>
@@ -225,8 +230,8 @@ const ChatUI = {
           <button class="icon-btn sm" title="Add tools & files" onclick="ChatUI.openToolsSheet()"><i data-lucide="plus"></i></button>
           <textarea id="chat-input" class="prompt-textarea" rows="1" placeholder="${this.activeToolMode === 'images' ? 'Describe your image...' : 'Ask Gemini'}" oninput="ChatUI.autoGrow(this)" onkeydown="ChatUI.handleKeydown(event)"></textarea>
           <button class="icon-btn sm mic-btn ${this.isRecording ? 'recording' : ''}" id="btn-mic" title="Voice input" onclick="ChatUI.toggleVoiceInput()"><i data-lucide="mic"></i></button>
-          <button class="prompt-send-btn ${this.isGenerating ? 'muted' : ''}" id="btn-send" title="Send" onclick="ChatUI.sendMessage()">
-            <i data-lucide="${this.isGenerating ? 'loader-2' : 'arrow-up'}"></i>
+          <button class="prompt-send-btn ${this.isGenerating ? (this.abortController ? 'stopping' : 'muted') : ''}" id="btn-send" title="${this.isGenerating && this.abortController ? 'Stop' : 'Send'}" onclick="${this.isGenerating && this.abortController ? 'ChatUI.stopGeneration()' : 'ChatUI.sendMessage()'}">
+            <i data-lucide="${this.isGenerating ? (this.abortController ? 'square' : 'loader-2') : 'arrow-up'}"></i>
           </button>
         </div>
       </div>
@@ -256,18 +261,18 @@ const ChatUI = {
     }
 
     const msgId = m.id || `msg_${idx}`;
+    const isStreamingThis = this.isGenerating && this.streamingMsgId === msgId;
     const imgHtml = m.imageDataUrl
       ? `<img class="ai-generated-img" src="${m.imageDataUrl}" alt="Generated image" onclick="StudioUI.openLightbox('${m.mediaId || ''}', this.src)">`
       : '';
 
-    return `
-      <div class="msg-row-ai">
-        <div class="ai-meta">
-          <span class="sparkle-dot" style="width:10px;height:10px"></span>
-          <span>${MD.escapeHtml(m.modelLabel || 'Gemini')}</span>
-        </div>
-        <div class="ai-body">${MD.render(m.text || '')}${imgHtml}</div>
-        <div class="ai-actions">
+    const bodyContent = isStreamingThis
+      ? (m.text ? `${MD.render(m.text)}<span class="stream-cursor"></span>` : `<div class="typing-dots"><span></span><span></span><span></span></div>`)
+      : `${MD.render(m.text || '')}${imgHtml}`;
+
+    const actionsHtml = isStreamingThis
+      ? ''
+      : `<div class="ai-actions">
           <button class="ai-action-btn tts-btn" onclick="Voice.speak(decodeURIComponent('${encodeURIComponent(m.text || '')}'), '${msgId}', this)">
             <i data-lucide="volume-2"></i><span>Read</span>
           </button>
@@ -277,7 +282,16 @@ const ChatUI = {
           <button class="ai-action-btn" onclick="StudioUI.openTextInCanvas(decodeURIComponent('${encodeURIComponent(m.text || '')}'))">
             <i data-lucide="layout-panel-left"></i><span>Canvas</span>
           </button>
+        </div>`;
+
+    return `
+      <div class="msg-row-ai">
+        <div class="ai-meta">
+          <span class="sparkle-dot" style="width:10px;height:10px"></span>
+          <span>${MD.escapeHtml(m.modelLabel || 'Gemini')}${isStreamingThis ? ' • live' : ''}</span>
         </div>
+        <div class="ai-body" id="stream-body-${msgId}">${bodyContent}</div>
+        ${actionsHtml}
       </div>
     `;
   },
@@ -882,37 +896,106 @@ const ChatUI = {
           extraSystem += `RESPONSE STYLE:\n${this._pendingStylePrompt}\n\n`;
         }
 
-        const reply = await GeminiAPI.generateContent({
-          contents: history,
-          systemInstruction: extraSystem
-        });
         const preset = MODEL_PRESETS[Store.state.api.modelPreset] || MODEL_PRESETS.auto;
-        chat.messages.push({
+        const isOR = Store.state.api.provider === 'openrouter';
+        const activeLabel = isOR
+          ? `OR: ${(Store.state.api.openRouterModel || 'openrouter/free').split('/').pop().replace(':free', '')}`
+          : preset.shortLabel;
+
+        const aiMsg = {
           id: Store.uid('m'),
           role: 'model',
-          text: reply,
-          modelLabel: preset.shortLabel,
+          text: '',
+          modelLabel: activeLabel,
           ts: Date.now()
-        });
+        };
+        chat.messages.push(aiMsg);
+        this.streamingMsgId = aiMsg.id;
+        this.abortController = new AbortController();
+        this.render();
+
+        let lastPaint = 0;
+        let pendingTimer = null;
+        const paintStream = () => {
+          pendingTimer = null;
+          lastPaint = Date.now();
+          const bodyEl = document.getElementById(`stream-body-${aiMsg.id}`);
+          if (!bodyEl) return;
+          const feed = document.getElementById('chat-feed');
+          const nearBottom = !feed || (feed.scrollHeight - feed.scrollTop - feed.clientHeight < 140);
+          bodyEl.innerHTML = `${MD.render(aiMsg.text)}<span class="stream-cursor"></span>`;
+          if (feed && nearBottom) feed.scrollTop = feed.scrollHeight;
+        };
+
+        const onChunk = (partialText) => {
+          aiMsg.text = partialText;
+          const now = Date.now();
+          if (now - lastPaint >= 45) {
+            if (pendingTimer) { clearTimeout(pendingTimer); pendingTimer = null; }
+            paintStream();
+          } else if (!pendingTimer) {
+            pendingTimer = setTimeout(paintStream, 45 - (now - lastPaint));
+          }
+        };
+
+        const useStream = typeof GeminiAPI.streamGenerateContent === 'function';
+        const reply = useStream
+          ? await GeminiAPI.streamGenerateContent({
+              contents: history,
+              systemInstruction: extraSystem,
+              onChunk,
+              signal: this.abortController.signal
+            })
+          : await GeminiAPI.generateContent({
+              contents: history,
+              systemInstruction: extraSystem
+            });
+
+        if (pendingTimer) { clearTimeout(pendingTimer); pendingTimer = null; }
+        aiMsg.text = reply;
         App.notify('Gemini Response Ready', reply.slice(0, 90), 'responses');
       }
     } catch (err) {
-      const msg = err.message === 'NO_API_KEY'
-        ? 'API Key not configured yet. Tap **Settings &rarr; Manage account** to add your Gemini API key.'
-        : `**API Error:** ${err.message}`;
-      chat.messages.push({
-        id: Store.uid('m'),
-        role: 'model',
-        text: msg,
-        modelLabel: 'System',
-        ts: Date.now()
-      });
+      const activeStreamMsg = this.streamingMsgId
+        ? chat.messages.find((m) => m.id === this.streamingMsgId)
+        : null;
+
+      if (err?.name === 'AbortError') {
+        if (activeStreamMsg && !activeStreamMsg.text.trim()) {
+          activeStreamMsg.text = '*(थांबवले / Stopped)*';
+        }
+      } else {
+        const msg = err.message === 'NO_API_KEY'
+          ? 'API Key not configured yet. Tap **Settings → Manage account** to add your Gemini API key.'
+          : `**API Error:** ${err.message}`;
+        if (activeStreamMsg && !activeStreamMsg.text.trim()) {
+          activeStreamMsg.text = msg;
+          activeStreamMsg.modelLabel = 'System';
+        } else {
+          chat.messages.push({
+            id: Store.uid('m'),
+            role: 'model',
+            text: msg,
+            modelLabel: 'System',
+            ts: Date.now()
+          });
+        }
+      }
     } finally {
       this.isGenerating = false;
+      this.streamingMsgId = null;
+      this.abortController = null;
       chat.updatedAt = Date.now();
       Store.save();
       this.renderSidebarChats();
       this.render();
+    }
+  },
+
+  stopGeneration() {
+    if (this.abortController) {
+      try { this.abortController.abort(); } catch (_) {}
+      App.toast('उत्तर थांबवले (Stopped)');
     }
   }
 };
