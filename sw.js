@@ -1,5 +1,6 @@
-const CACHE_NAME = 'gemini-personal-pwa-v1';
-const CORE_ASSETS = [
+/* Cherry AI Service Worker v10 — Network-First with Auto Cache Cleanup */
+const CACHE_NAME = 'cherry-ai-cache-v10';
+const PRECACHE_ASSETS = [
   './',
   './index.html',
   './style.css',
@@ -9,36 +10,45 @@ const CORE_ASSETS = [
   './part3_knowledge.js',
   './part4_studio.js',
   './manifest.json',
-  './icon.svg'
+  './icon-192.png',
+  './icon-512.png'
 ];
 
 self.addEventListener('install', (event) => {
+  self.skipWaiting();
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(CORE_ASSETS)).then(() => self.skipWaiting())
+    caches.open(CACHE_NAME).then((cache) => {
+      return Promise.all(
+        PRECACHE_ASSETS.map((url) =>
+          cache.add(new Request(url, { cache: 'reload' })).catch(() => null)
+        )
+      );
+    })
   );
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
-    ).then(() => self.clients.claim())
+    caches.keys()
+      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim())
   );
 });
 
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
-  const url = new URL(req.url);
-  // Never intercept Gemini API calls
-  if (url.hostname.includes('googleapis.com')) return;
 
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;
+
+  // Network-First: always fetch latest code from GitHub Pages; use cache only if offline
   event.respondWith(
-    fetch(req)
+    fetch(req, { cache: 'no-cache' })
       .then((res) => {
-        if (res && res.status === 200 && url.origin === self.location.origin) {
+        if (res && res.status === 200) {
           const copy = res.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
+          caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => {});
         }
         return res;
       })

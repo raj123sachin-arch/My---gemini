@@ -1679,7 +1679,6 @@ Voice.initVoices();
 const App = {
   currentView: 'chat',
   _viewStack: [],
-  _settingsSub: 'main',
   _ignoreNextPop: false,
   _backInitDone: false,
 
@@ -1695,15 +1694,15 @@ const App = {
       this.registerServiceWorker();
       this.renderProfileBadge();
 
-    if (typeof ChatUI !== 'undefined') ChatUI.init();
-    if (typeof SettingsUI !== 'undefined') SettingsUI.init();
-    if (typeof KnowledgeUI !== 'undefined') KnowledgeUI.init();
-    if (typeof StudioUI !== 'undefined') StudioUI.init();
+      if (typeof ChatUI !== 'undefined') ChatUI.init();
+      if (typeof SettingsUI !== 'undefined') SettingsUI.init();
+      if (typeof KnowledgeUI !== 'undefined') KnowledgeUI.init();
+      if (typeof StudioUI !== 'undefined') StudioUI.init();
 
-    this.initBackNavigation();
-    this.renderSearchPill();
-    this.navigate('chat', null, { fromBack: true });
-    this.refreshIcons();
+      this.renderSearchPill();
+      this.navigate('chat', null, { fromBack: true });
+      this.initBackNavigation();
+      this.refreshIcons();
 
       if (window.matchMedia) {
         const mq = window.matchMedia('(prefers-color-scheme: dark)');
@@ -1715,7 +1714,9 @@ const App = {
     } catch (err) {
       const pane = document.getElementById('view-chat');
       if (pane) {
-        pane.innerHTML = `<div style="padding:24px;color:#f28b82;font-family:sans-serif"><h3>App Startup Error</h3><pre style="white-space:pre-wrap">${String(err && err.stack || err)}</pre></div>`;
+        pane.classList.add('active');
+        pane.style.display = 'flex';
+        pane.innerHTML = `<div style="padding:24px;color:#f28b82;font-family:sans-serif;overflow:auto"><h3>App Startup Error</h3><pre style="white-space:pre-wrap">${String(err && err.stack || err)}</pre></div>`;
       }
       console.error('App init error:', err);
     }
@@ -1724,44 +1725,31 @@ const App = {
   initBackNavigation() {
     if (this._backInitDone) return;
     this._backInitDone = true;
-
     try {
       history.replaceState({ cherry: true, depth: 0, reason: 'root' }, '');
       history.pushState({ cherry: true, depth: 1, reason: 'guard' }, '');
+
+      window.addEventListener('pointerdown', () => {
+        try {
+          const st = history.state;
+          if (!st || !st.cherry || (st.depth || 0) === 0) {
+            this._pushHistory('guard');
+          }
+        } catch (_) {}
+      }, { passive: true, capture: true });
+
+      window.addEventListener('popstate', () => {
+        if (this._ignoreNextPop) {
+          this._ignoreNextPop = false;
+          return;
+        }
+        try {
+          this.handleBack(true);
+        } catch (e) {
+          console.error('Back handler error:', e);
+        }
+      });
     } catch (_) {}
-
-    // Re-arm a genuine gesture-backed history guard whenever user taps at depth 0
-    window.addEventListener('pointerdown', () => {
-      try {
-        const st = history.state;
-        if (!st || !st.cherry || (st.depth || 0) === 0) {
-          this._pushHistory('guard');
-        }
-      } catch (_) {}
-    }, { passive: true, capture: true });
-
-    // Track Settings sub-pages (e.g. Voice, Manage account) cleanly for Back navigation
-    if (typeof SettingsUI !== 'undefined' && typeof SettingsUI.render === 'function' && !SettingsUI._backWrapped) {
-      const origSettingsRender = SettingsUI.render.bind(SettingsUI);
-      SettingsUI.render = (sub = 'main') => {
-        const nextSub = sub || 'main';
-        const prevSub = App._settingsSub || 'main';
-        App._settingsSub = nextSub;
-        if (nextSub !== 'main' && prevSub !== nextSub) {
-          App._pushHistory(`settings:${nextSub}`);
-        }
-        return origSettingsRender(nextSub);
-      };
-      SettingsUI._backWrapped = true;
-    }
-
-    window.addEventListener('popstate', () => {
-      if (this._ignoreNextPop) {
-        this._ignoreNextPop = false;
-        return;
-      }
-      this.handleBack(true);
-    });
   },
 
   _pushHistory(reason = 'nav') {
@@ -1808,18 +1796,16 @@ const App = {
     }
     // 6. Settings sub-page -> Settings main
     if (this.currentView === 'settings') {
-      if (this._settingsSub && this._settingsSub !== 'main' && typeof SettingsUI !== 'undefined') {
-        SettingsUI.render('main');
-        return true;
-      }
       const settingsPane = document.getElementById('view-settings');
-      const subBack = settingsPane && Array.from(settingsPane.querySelectorAll('button[onclick]')).find((b) => {
-        const oc = b.getAttribute('onclick') || '';
-        return oc.includes("render('main')") || oc.includes('render("main")');
-      });
-      if (subBack) {
-        subBack.click();
-        return true;
+      if (settingsPane) {
+        const btns = settingsPane.querySelectorAll('button[onclick]');
+        for (let i = 0; i < btns.length; i++) {
+          const oc = btns[i].getAttribute('onclick') || '';
+          if (oc.indexOf('main') !== -1 && oc.indexOf('render') !== -1) {
+            btns[i].click();
+            return true;
+          }
+        }
       }
     }
     // 7. Any non-chat view -> previous view (or Home chat)
@@ -1854,32 +1840,36 @@ const App = {
   },
 
   _ensureViewBackButton(targetEl) {
-    if (!targetEl) return;
-    const topBar = targetEl.querySelector('.top-bar');
-    if (!topBar) return;
-    if (topBar.querySelector('[data-lucide="arrow-left"], .auto-back-btn')) return;
+    try {
+      if (!targetEl) return;
+      const topBar = targetEl.querySelector('.top-bar');
+      if (!topBar) return;
+      if (topBar.querySelector('[data-lucide="arrow-left"], .auto-back-btn')) return;
 
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'icon-btn auto-back-btn';
-    btn.title = 'Back';
-    btn.innerHTML = '<i data-lucide="arrow-left"></i>';
-    btn.onclick = () => this.goBack();
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'icon-btn auto-back-btn';
+      btn.title = 'Back';
+      btn.innerHTML = '<i data-lucide="arrow-left"></i>';
+      btn.onclick = () => this.goBack();
 
-    const leftBox = topBar.querySelector('.top-bar-left') || topBar;
-    const menuBtn = leftBox.querySelector('button[onclick*="openSidebar"]');
-    if (menuBtn && menuBtn.nextSibling) {
-      leftBox.insertBefore(btn, menuBtn.nextSibling);
-    } else if (menuBtn) {
-      leftBox.appendChild(btn);
-    } else {
-      leftBox.insertBefore(btn, leftBox.firstChild);
-    }
+      const leftBox = topBar.querySelector('.top-bar-left') || topBar;
+      const menuBtn = leftBox.querySelector('button[onclick*="openSidebar"]');
+      if (menuBtn && menuBtn.nextSibling) {
+        leftBox.insertBefore(btn, menuBtn.nextSibling);
+      } else if (menuBtn) {
+        leftBox.appendChild(btn);
+      } else {
+        leftBox.insertBefore(btn, leftBox.firstChild);
+      }
+    } catch (_) {}
   },
 
   registerServiceWorker() {
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-      navigator.serviceWorker.register('./sw.js').catch(() => {});
+      navigator.serviceWorker.register('./sw.js').then((reg) => {
+        if (reg && reg.update) reg.update().catch(() => {});
+      }).catch(() => {});
     }
   },
 
@@ -1947,16 +1937,16 @@ const App = {
 
   navigate(view, subParam = null, opts = {}) {
     const prevView = this.currentView;
-    if (!opts?.fromBack && this._backInitDone && view !== prevView) {
+    const isFromBack = Boolean(opts && opts.fromBack);
+    if (!isFromBack && this._backInitDone && view !== prevView) {
       if (this._viewStack[this._viewStack.length - 1] !== prevView) {
         this._viewStack.push(prevView);
         if (this._viewStack.length > 15) this._viewStack.shift();
       }
-      this._pushHistory(`view:${view}`);
+      this._pushHistory('view:' + view);
     }
 
     this.currentView = view;
-    if (view === 'settings') this._settingsSub = subParam || 'main';
     this.closeSidebar();
     this.closeAllSheets();
 
