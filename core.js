@@ -1813,7 +1813,10 @@ const App = {
         return true;
       }
       const settingsPane = document.getElementById('view-settings');
-      const subBack = settingsPane && settingsPane.querySelector('button[onclick*="render('main')"], button[onclick*="render(\"main\")"]');
+      const subBack = settingsPane && Array.from(settingsPane.querySelectorAll('button[onclick]')).find((b) => {
+        const oc = b.getAttribute('onclick') || '';
+        return oc.includes("render('main')") || oc.includes('render("main")');
+      });
       if (subBack) {
         subBack.click();
         return true;
