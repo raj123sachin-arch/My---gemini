@@ -515,7 +515,7 @@ const MODEL_PRESETS = {
   auto: {
     id: 'auto',
     label: 'Auto',
-    shortLabel: 'Gemini',
+    shortLabel: 'Cherry',
     desc: 'Smartly balances speed and depth',
     model: 'gemini-2.5-flash'
   },
@@ -1979,7 +1979,7 @@ const App = {
       const style = document.createElement('style');
       style.id = 'core-or-styles';
       style.textContent = `
-        #chat-feed, .chat-feed, #chat-messages, .chat-messages, .messages-container { padding-top: 42px !important; }
+        #chat-feed, .chat-feed, #chat-messages, .chat-messages, .messages-container { padding-top: 10px !important; }
         .stream-cursor {
           display: inline-block; width: 7px; height: 15px; margin-left: 3px;
           vertical-align: text-bottom; border-radius: 2px;
@@ -2193,64 +2193,245 @@ const App = {
         .user-edit-hint {
           font-size: 11.5px; opacity: 0.72;
         }
+
+        /* ==============================================================
+           GEMINI-STYLE MINIMALIST HOME SCREEN & AMBIENT GLOW (v11)
+           ============================================================== */
+        #view-chat.is-home {
+          background: radial-gradient(125% 58% at 50% 106%, rgba(26, 54, 138, 0.44) 0%, rgba(12, 22, 58, 0.22) 45%, #000000 76%) !important;
+        }
+        [data-theme="light"] #view-chat.is-home {
+          background: radial-gradient(125% 55% at 50% 106%, rgba(26, 115, 232, 0.14) 0%, rgba(26, 115, 232, 0.04) 45%, #ffffff 78%) !important;
+        }
+        #view-chat.is-home .top-bar {
+          background: transparent !important;
+          border-bottom-color: transparent !important;
+        }
+        #view-chat.is-home .prompt-dock {
+          background: transparent !important;
+          border-top-color: transparent !important;
+          padding-top: 4px !important;
+        }
+        .top-avatar-btn {
+          position: relative; width: 32px; height: 32px; border-radius: 50%;
+          border: none; color: #fff; font-weight: 600; font-size: 14px;
+          display: inline-flex; align-items: center; justify-content: center;
+          cursor: pointer; flex-shrink: 0; margin-left: 4px;
+          box-shadow: 0 2px 8px rgba(0,0,0,0.35);
+        }
+        .top-avatar-dot {
+          position: absolute; right: -1px; bottom: -1px; width: 9px; height: 9px;
+          border-radius: 50%; border: 2px solid #000;
+        }
+        [data-theme="light"] .top-avatar-dot { border-color: #fff; }
+        .gem-home-wrap {
+          display: flex; flex-direction: column; justify-content: space-between;
+          min-height: 100%; width: 100%; max-width: 560px; margin: 0 auto;
+          padding: 16px 14px 12px; box-sizing: border-box;
+        }
+        .gem-hero {
+          flex: 1; display: flex; flex-direction: column;
+          align-items: center; justify-content: center; text-align: center;
+          padding: 24px 8px 16px; gap: 14px;
+        }
+        .gem-sparkle-svg {
+          width: 40px; height: 40px;
+          filter: drop-shadow(0 0 14px rgba(96, 165, 250, 0.38));
+        }
+        .gem-greeting {
+          font-size: 28px; font-weight: 400; letter-spacing: -0.35px;
+          line-height: 1.25; color: #f1f3f4; margin: 0;
+        }
+        [data-theme="light"] .gem-greeting { color: #1f1f1f; }
+        .gem-key-pill {
+          display: inline-flex; align-items: center; gap: 6px;
+          padding: 6px 13px; border-radius: 999px; font-size: 12px; font-weight: 500;
+          color: #a8c7fa; background: rgba(138, 180, 248, 0.12);
+          border: 1px solid rgba(138, 180, 248, 0.32); cursor: pointer;
+        }
+        [data-theme="light"] .gem-key-pill {
+          color: #1a73e8; background: rgba(26, 115, 232, 0.08);
+          border-color: rgba(26, 115, 232, 0.28);
+        }
+        .gem-suggestions {
+          display: flex; flex-direction: column; gap: 6px;
+          width: 100%; max-width: 420px; margin: 0 auto 6px;
+        }
+        .gem-sugg-row {
+          display: flex; align-items: center; gap: 16px; width: 100%;
+          padding: 11px 12px; border-radius: 14px; border: none;
+          background: transparent; color: #e3e3e3; font-size: 15px; font-weight: 400;
+          text-align: left; cursor: pointer; transition: background 0.15s ease;
+        }
+        .gem-sugg-row:active, .gem-sugg-row:hover {
+          background: rgba(255, 255, 255, 0.06);
+        }
+        [data-theme="light"] .gem-sugg-row { color: #202124; }
+        [data-theme="light"] .gem-sugg-row:active,
+        [data-theme="light"] .gem-sugg-row:hover { background: rgba(0, 0, 0, 0.05); }
+        .gem-sugg-icon {
+          width: 22px; height: 22px; display: inline-flex; align-items: center;
+          justify-content: center; color: #c4c7c5; flex-shrink: 0;
+        }
+        [data-theme="light"] .gem-sugg-icon { color: #5f6368; }
+        .gem-mode-tabs {
+          display: flex; align-items: center; justify-content: center;
+          gap: 10px; margin-bottom: 12px;
+        }
+        .gem-mode-tab {
+          padding: 6px 18px; border-radius: 999px; font-size: 14px; font-weight: 500;
+          border: 1px solid transparent; background: transparent;
+          color: #9aa0a6; cursor: pointer; transition: all 0.18s ease;
+        }
+        .gem-mode-tab.active {
+          color: #f1f3f4; background: rgba(255, 255, 255, 0.08);
+          border-color: rgba(255, 255, 255, 0.15);
+        }
+        [data-theme="light"] .gem-mode-tab { color: #5f6368; }
+        [data-theme="light"] .gem-mode-tab.active {
+          color: #1f1f1f; background: rgba(0, 0, 0, 0.07);
+          border-color: rgba(0, 0, 0, 0.14);
+        }
+        #view-chat .prompt-capsule {
+          border-radius: 28px !important;
+          background: rgba(28, 29, 34, 0.92) !important;
+          border: 1px solid rgba(255, 255, 255, 0.08) !important;
+          padding: 7px 8px 7px 12px !important;
+        }
+        [data-theme="light"] #view-chat .prompt-capsule {
+          background: #f0f4f9 !important;
+          border-color: rgba(0, 0, 0, 0.08) !important;
+        }
+        .prompt-send-btn.live-idle {
+          background: #1b2852 !important;
+          color: #a8c7fa !important;
+        }
+        [data-theme="light"] .prompt-send-btn.live-idle {
+          background: #d3e3fd !important;
+          color: #0b57d0 !important;
+        }
+        .qc-profile-card {
+          display: flex; align-items: center; justify-content: space-between; gap: 10px;
+          padding: 10px 12px; border-radius: 14px; margin-bottom: 10px;
+          background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1);
+        }
+        [data-theme="light"] .qc-profile-card {
+          background: rgba(0,0,0,0.04); border-color: rgba(0,0,0,0.1);
+        }
       `;
       document.head.appendChild(style);
     }
 
-    if (document.getElementById('live-controls-bar')) return;
-    const bar = document.createElement('div');
-    bar.id = 'live-controls-bar';
-    bar.style.cssText = [
-      'position:fixed',
-      'top:54px',
-      'right:12px',
-      'z-index:45',
-      'display:inline-flex',
-      'align-items:center',
-      'gap:6px',
-      'max-width:calc(100vw - 24px)'
-    ].join(';');
+    const oldBar = document.getElementById('live-controls-bar');
+    if (oldBar) oldBar.remove();
+  },
 
-    const pillCss = [
-      'display:inline-flex',
-      'align-items:center',
-      'gap:5px',
-      'padding:4px 10px',
-      'border-radius:999px',
-      'font-size:11.5px',
-      'font-weight:500',
-      'cursor:pointer',
-      'backdrop-filter:blur(8px)',
-      'transition:all 0.2s ease',
-      'white-space:nowrap',
-      'max-width:58vw',
-      'overflow:hidden',
-      'text-overflow:ellipsis'
-    ].join(';');
+  openQuickControlsSheet() {
+    const prof = Store.state.profile || {};
+    const api = Store.state.api || {};
+    const isOR = api.provider === 'openrouter';
+    const searchOn = Boolean(Store.state.settings.googleSearchEnabled);
+    const cCfg = typeof CloudSync !== 'undefined' ? CloudSync.getConfig() : {};
+    const cloudOn = Boolean(cCfg.enabled && (cCfg.token || '').trim());
+    const hasKey = isOR ? !!(api.openRouterKey || '').trim() : GeminiAPI.getOrderedKeys().length > 0;
+    const initChar = (prof.initial || prof.name?.[0] || 'S').toUpperCase();
+    const displayName = (prof.name && prof.name !== 'Personal Workspace') ? prof.name : 'Cherry Workspace';
 
-    const enginePill = document.createElement('button');
-    enginePill.id = 'provider-engine-pill';
-    enginePill.type = 'button';
-    enginePill.style.cssText = pillCss;
-    enginePill.onclick = () => this.openOpenRouterModal();
+    this.openSheet(`
+      <div class="qc-profile-card">
+        <div style="display:flex;align-items:center;gap:10px;min-width:0">
+          <div style="width:36px;height:36px;border-radius:50%;background:${MD.escapeHtml(prof.avatarColor || '#1a73e8')};color:#fff;font-weight:600;display:flex;align-items:center;justify-content:center;flex-shrink:0">
+            ${MD.escapeHtml(initChar)}
+          </div>
+          <div style="min-width:0">
+            <div style="font-size:14.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${MD.escapeHtml(displayName)}</div>
+            <div style="font-size:12px;opacity:0.72">${hasKey ? (isOR ? '⚡ OpenRouter Active' : '✦ Gemini API Connected') : '⚠️ API Key not set'}</div>
+          </div>
+        </div>
+        <button type="button" class="or-btn ghost" style="padding:6px 10px;font-size:12px" onclick="App.openQuickNameEdit()">Edit Name</button>
+      </div>
 
-    const searchPill = document.createElement('button');
-    searchPill.id = 'live-search-pill';
-    searchPill.type = 'button';
-    searchPill.style.cssText = pillCss;
-    searchPill.onclick = () => this.toggleGoogleSearch();
+      <div class="sheet-list">
+        <button class="sheet-row" onclick="App.closeAllSheets();App.openOpenRouterModal()">
+          <div class="sheet-row-left">
+            <i data-lucide="zap" style="color:#c58af9"></i>
+            <div>
+              <div class="sheet-row-title">AI Engine: ${isOR ? 'OpenRouter' : 'Gemini API'}</div>
+              <div class="sheet-row-sub">${isOR ? MD.escapeHtml(api.openRouterModel || 'openrouter/free') : 'Switch to OpenRouter Free / Claude / GPT models'}</div>
+            </div>
+          </div>
+        </button>
 
-    const cloudPill = document.createElement('button');
-    cloudPill.id = 'cloud-sync-pill';
-    cloudPill.type = 'button';
-    cloudPill.style.cssText = pillCss;
-    cloudPill.onclick = () => this.openCloudSyncModal();
+        <div class="sheet-row" style="cursor:default">
+          <div class="sheet-row-left">
+            <i data-lucide="globe" style="color:#8ab4f8"></i>
+            <div>
+              <div class="sheet-row-title">Live Google Search</div>
+              <div class="sheet-row-sub">${searchOn ? 'ON — ताजी माहिती व वेब लिंक्स मिळतील' : 'OFF — फक्त AI मेमरी व कोटा बचत'}</div>
+            </div>
+          </div>
+          <button class="switch ${searchOn ? 'on' : ''}" onclick="App.toggleGoogleSearchFromSheet(this)"></button>
+        </div>
 
-    bar.appendChild(enginePill);
-    bar.appendChild(searchPill);
-    bar.appendChild(cloudPill);
-    document.body.appendChild(bar);
-    this.syncSearchPill();
+        <button class="sheet-row" onclick="App.closeAllSheets();App.openCloudSyncModal()">
+          <div class="sheet-row-left">
+            <i data-lucide="cloud" style="color:#81c995"></i>
+            <div>
+              <div class="sheet-row-title">Auto Cloud Backup (Gist)</div>
+              <div class="sheet-row-sub">${cloudOn ? MD.escapeHtml(cCfg.lastStatus || 'Connected ✓') : 'GitHub Gist वर सर्व चॅट्स व मेमरी बॅकअप ठेवा'}</div>
+            </div>
+          </div>
+        </button>
+
+        <button class="sheet-row" onclick="App.closeAllSheets();App.navigate('settings','account')">
+          <div class="sheet-row-left">
+            <i data-lucide="key-round" style="color:#fbbc04"></i>
+            <div>
+              <div class="sheet-row-title">API Keys &amp; Manage Account</div>
+              <div class="sheet-row-sub">Primary + Backup Gemini API keys सेट करा</div>
+            </div>
+          </div>
+        </button>
+
+        <button class="sheet-row" onclick="App.closeAllSheets();App.navigate('settings','main')">
+          <div class="sheet-row-left">
+            <i data-lucide="settings"></i>
+            <div class="sheet-row-title">All Settings</div>
+          </div>
+        </button>
+      </div>
+    `);
+  },
+
+  toggleGoogleSearchFromSheet(btn) {
+    this.toggleGoogleSearch();
+    if (btn) btn.classList.toggle('on', Boolean(Store.state.settings.googleSearchEnabled));
+  },
+
+  openQuickNameEdit() {
+    this.closeAllSheets();
+    const cur = Store.state.profile?.name && Store.state.profile.name !== 'Personal Workspace'
+      ? Store.state.profile.name
+      : '';
+    this.openModal('Set Greeting Name', `
+      <div class="field">
+        <label>तुझे नाव (होम स्क्रीनवर "Ask away, नाव!" असे दिसेल)</label>
+        <input id="quick-name-input" class="input" placeholder="उदा. Sachin" value="${MD.escapeHtml(cur)}" onkeydown="if(event.key==='Enter') App.saveQuickName()" />
+      </div>
+      <button class="btn btn-primary btn-block" onclick="App.saveQuickName()">Save</button>
+    `);
+    setTimeout(() => document.getElementById('quick-name-input')?.focus(), 50);
+  },
+
+  saveQuickName() {
+    const val = (document.getElementById('quick-name-input')?.value || '').trim();
+    Store.state.profile.name = val || 'Personal Workspace';
+    Store.state.profile.initial = val ? val[0].toUpperCase() : 'S';
+    Store.save();
+    this.renderProfileBadge();
+    this.closeModal();
+    if (typeof ChatUI !== 'undefined' && this.currentView === 'chat') ChatUI.render();
+    this.toast(val ? `Greeting set: Ask away, ${val.split(' ')[0]}!` : 'Greeting reset');
   },
 
   syncSearchPill() {
@@ -2580,6 +2761,7 @@ const App = {
       this.renderProfileBadge();
       this.syncSearchPill();
       this.closeModal();
+      if (typeof ChatUI !== 'undefined' && this.currentView === 'chat') ChatUI.render();
       this.toast(
         draftProvider === 'openrouter'
           ? `⚡ OpenRouter चालू: ${Store.state.api.openRouterModel}`

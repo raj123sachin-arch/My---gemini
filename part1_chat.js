@@ -21,6 +21,7 @@ const ChatUI = {
   cameraFacing: 'environment',
   activeToolMode: null, // null | 'images' | 'guided' | 'canvas'
   editingMsgIdx: null,
+  homeTab: 'chat', // 'chat' | 'task'
   _holdTimer: null,
   _suppressNextClick: false,
 
@@ -213,14 +214,69 @@ const ChatUI = {
     `);
   },
 
+  setHomeTab(tab) {
+    this.homeTab = tab === 'task' ? 'task' : 'chat';
+    this.render();
+  },
+
+  handlePrimaryAction() {
+    if (this.isGenerating && this.abortController) {
+      this.stopGeneration();
+      return;
+    }
+    const inp = document.getElementById('chat-input');
+    const hasText = Boolean((inp && inp.value || '').trim());
+    if (hasText || this.pendingAttachments.length > 0) {
+      this.sendMessage();
+    } else {
+      this.openLiveVoice();
+    }
+  },
+
+  syncSendButton() {
+    const btn = document.getElementById('btn-send');
+    if (!btn || this.isGenerating) return;
+    const inp = document.getElementById('chat-input');
+    const hasContent = Boolean((inp && inp.value || '').trim()) || this.pendingAttachments.length > 0;
+    const nextMode = hasContent ? 'send' : 'live';
+    if (btn.dataset.mode === nextMode) return;
+    btn.dataset.mode = nextMode;
+    if (hasContent) {
+      btn.className = 'prompt-send-btn';
+      btn.title = 'Send';
+      btn.innerHTML = '<i data-lucide="arrow-up"></i>';
+    } else {
+      btn.className = 'prompt-send-btn live-idle';
+      btn.title = 'Live Voice Mode (Hands-Free)';
+      btn.innerHTML = '<i data-lucide="audio-lines"></i>';
+    }
+    App.refreshIcons();
+  },
+
   render() {
     const pane = document.getElementById('view-chat');
     if (!pane) return;
 
     const chat = this.getActiveChat();
+    const isHome = !chat || !chat.messages || chat.messages.length === 0;
+    pane.classList.toggle('is-home', isHome);
+
     const preset = MODEL_PRESETS[Store.state.api.modelPreset] || MODEL_PRESETS.auto;
     const thinkLvl = (Store.state.api.thinkingLevel || 'medium');
     const thinkCap = thinkLvl.charAt(0).toUpperCase() + thinkLvl.slice(1);
+    const isOR = Store.state.api.provider === 'openrouter';
+    const pillTitle = isOR
+      ? `⚡ ${(Store.state.api.openRouterModel || 'openrouter/free').split('/').pop().replace(':free', '')}`
+      : preset.shortLabel;
+    const pillSub = isOR ? 'OR' : thinkCap;
+
+    const prof = Store.state.profile || {};
+    const avatarInitial = (prof.initial || prof.name?.[0] || 'S').toUpperCase();
+    const avatarBg = prof.avatarColor || '#1a73e8';
+    const hasActiveKey = isOR
+      ? !!(Store.state.api.openRouterKey || '').trim()
+      : GeminiAPI.getOrderedKeys().length > 0;
+
     const activeGemId = chat?.gemId || this._pendingGemId;
     const activeGem = activeGemId ? Store.state.gems.find((g) => g.id === activeGemId) : null;
 
@@ -252,32 +308,67 @@ const ChatUI = {
     }
 
     let feedHtml = '';
-    if (!chat || !chat.messages || chat.messages.length === 0) {
-      const firstName = (Store.state.profile.name || '').split(' ')[0];
-      const greet = firstName && firstName !== 'Personal' ? `Hello, ${MD.escapeHtml(firstName)}` : 'How can I help today?';
-      const hasActiveKey = Store.state.api.provider === 'openrouter'
-        ? !!(Store.state.api.openRouterKey || '').trim()
-        : GeminiAPI.getOrderedKeys().length > 0;
-      const noKeyHint = !hasActiveKey
-        ? `<div class="card" style="border-color:var(--accent);display:flex;align-items:center;justify-content:space-between;gap:10px">
-             <div>
-               <div style="font-weight:600;font-size:14px">Add your Gemini API Key</div>
-               <div style="font-size:12.5px;color:var(--text-secondary)">Saved locally on your device only. Supports Primary + Backup key.</div>
-             </div>
-             <button class="btn btn-primary btn-sm" onclick="App.navigate('settings','account')">Setup</button>
-           </div>`
+    if (isHome) {
+      const rawName = (prof.name || '').trim();
+      const firstName = rawName && rawName !== 'Personal Workspace' ? rawName.split(' ')[0] : '';
+      const greet = firstName ? `Ask away, ${MD.escapeHtml(firstName)}!` : 'Ask away!';
+
+      const noKeyPill = !hasActiveKey
+        ? `<button type="button" class="gem-key-pill" onclick="App.navigate('settings','account')">
+             <i data-lucide="key-round" style="width:13px;height:13px"></i>
+             <span>Add API Key to start</span>
+           </button>`
         : '';
 
+      const suggestionsHtml = this.homeTab === 'task'
+        ? `
+          <button type="button" class="gem-sugg-row" onclick="App.navigate('scheduled')">
+            <span class="gem-sugg-icon"><i data-lucide="clock" style="width:20px;height:20px"></i></span>
+            <span>Open Scheduled Tasks &amp; routines</span>
+          </button>
+          <button type="button" class="gem-sugg-row" onclick="ChatUI.activateTool('guided')">
+            <span class="gem-sugg-icon"><i data-lucide="graduation-cap" style="width:20px;height:20px"></i></span>
+            <span>Start Guided Learning step-by-step</span>
+          </button>
+          <button type="button" class="gem-sugg-row" onclick="App.navigate('notebooks')">
+            <span class="gem-sugg-icon"><i data-lucide="book-open" style="width:20px;height:20px"></i></span>
+            <span>Open Notebooks &amp; saved sources</span>
+          </button>
+        `
+        : `
+          <button type="button" class="gem-sugg-row" onclick="ChatUI.activateTool('images')">
+            <span class="gem-sugg-icon"><i data-lucide="palette" style="width:20px;height:20px"></i></span>
+            <span>Create an image or visual design</span>
+          </button>
+          <button type="button" class="gem-sugg-row" onclick="App.navigate('research')">
+            <span class="gem-sugg-icon"><i data-lucide="compass" style="width:20px;height:20px"></i></span>
+            <span>Deep research any topic</span>
+          </button>
+          <button type="button" class="gem-sugg-row" onclick="App.navigate('canvas')">
+            <span class="gem-sugg-icon"><i data-lucide="code-2" style="width:20px;height:20px"></i></span>
+            <span>Open Canvas for code &amp; writing</span>
+          </button>
+        `;
+
       feedHtml = `
-        <div class="empty-state">
-          <div class="greeting-title">${greet}</div>
-          <div class="greeting-sub">AMOLED Personal Workspace &bull; ${preset.label} (${thinkCap})</div>
-          ${noKeyHint}
-          <div class="quick-chips">
-            <button class="chip-btn" onclick="App.navigate('canvas')"><i data-lucide="code-2" style="width:15px;height:15px"></i>Open Canvas</button>
-            <button class="chip-btn" onclick="App.navigate('research')"><i data-lucide="globe" style="width:15px;height:15px"></i>Deep Research</button>
-            <button class="chip-btn" onclick="App.navigate('images')"><i data-lucide="image" style="width:15px;height:15px"></i>Create Image</button>
-            <button class="chip-btn" onclick="App.navigate('students')"><i data-lucide="graduation-cap" style="width:15px;height:15px"></i>Guided Study</button>
+        <div class="gem-home-wrap">
+          <div class="gem-hero">
+            <svg class="gem-sparkle-svg" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+              <defs>
+                <linearGradient id="cherryGemGrad" x1="6" y1="6" x2="42" y2="42" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stop-color="#ff6b6b"/>
+                  <stop offset="32%" stop-color="#fbbc04"/>
+                  <stop offset="65%" stop-color="#34a853"/>
+                  <stop offset="100%" stop-color="#4285f4"/>
+                </linearGradient>
+              </defs>
+              <path d="M24 3C25.9 15.1 32.9 22.1 45 24C32.9 25.9 25.9 32.9 24 45C22.1 32.9 15.1 25.9 3 24C15.1 22.1 22.1 15.1 24 3Z" fill="url(#cherryGemGrad)"/>
+            </svg>
+            <h1 class="gem-greeting">${greet}</h1>
+            ${noKeyPill}
+          </div>
+          <div class="gem-suggestions">
+            ${suggestionsHtml}
           </div>
         </div>
       `;
@@ -306,21 +397,47 @@ const ChatUI = {
         </div>`
       : '';
 
+    const homeTabsHtml = isHome
+      ? `<div class="gem-mode-tabs">
+           <button type="button" class="gem-mode-tab ${this.homeTab === 'chat' ? 'active' : ''}" onclick="ChatUI.setHomeTab('chat')">Chat</button>
+           <button type="button" class="gem-mode-tab ${this.homeTab === 'task' ? 'active' : ''}" onclick="ChatUI.setHomeTab('task')">Task</button>
+         </div>`
+      : '';
+
+    const primaryIsSend = this.pendingAttachments.length > 0;
+    const primaryBtnClass = this.isGenerating
+      ? (this.abortController ? 'stopping' : 'muted')
+      : (primaryIsSend ? '' : 'live-idle');
+    const primaryBtnIcon = this.isGenerating
+      ? (this.abortController ? 'square' : 'loader-2')
+      : (primaryIsSend ? 'arrow-up' : 'audio-lines');
+    const primaryBtnMode = this.isGenerating ? 'stop' : (primaryIsSend ? 'send' : 'live');
+    const primaryBtnTitle = this.isGenerating
+      ? 'Stop'
+      : (primaryIsSend ? 'Send' : 'Live Voice Mode (Hands-Free)');
+
+    const avatarDotColor = !hasActiveKey ? '#fbbc04' : (isOR ? '#c58af9' : '');
+    const avatarDot = avatarDotColor
+      ? `<span class="top-avatar-dot" style="background:${avatarDotColor}"></span>`
+      : '';
+
     pane.innerHTML = `
       <header class="top-bar">
         <div class="top-bar-left">
           <button class="icon-btn" title="Menu" onclick="App.openSidebar()"><i data-lucide="menu"></i></button>
-          ${chat && chat.messages && chat.messages.length > 0 ? `<button class="icon-btn" title="Back" onclick="App.goBack()"><i data-lucide="arrow-left"></i></button>` : ''}
-          <button class="model-pill" onclick="ChatUI.openModelSelector()">
-            <span>${MD.escapeHtml(preset.shortLabel)}</span>
-            <span class="model-sub">${thinkCap}</span>
+          ${!isHome ? `<button class="icon-btn" title="Back" onclick="App.goBack()"><i data-lucide="arrow-left"></i></button>` : ''}
+          <button class="model-pill" onclick="${isOR ? 'App.openOpenRouterModal()' : 'ChatUI.openModelSelector()'}">
+            <span>${MD.escapeHtml(pillTitle)}</span>
+            <span class="model-sub">${MD.escapeHtml(pillSub)}</span>
             <i data-lucide="chevron-down"></i>
           </button>
         </div>
         <div class="top-bar-right">
-          <button class="icon-btn" title="Live Voice Mode (Hands-Free)" onclick="ChatUI.openLiveVoice()" style="color:var(--accent)"><i data-lucide="audio-lines"></i></button>
           <button class="icon-btn" title="New chat" onclick="App.newChat()"><i data-lucide="square-pen"></i></button>
-          <button class="icon-btn" title="Chat options" onclick="ChatUI.openChatMenu(event)"><i data-lucide="more-vertical"></i></button>
+          ${!isHome ? `<button class="icon-btn" title="Chat options" onclick="ChatUI.openChatMenu(event)"><i data-lucide="more-vertical"></i></button>` : ''}
+          <button type="button" class="top-avatar-btn" title="Quick Controls, Search, OpenRouter &amp; Cloud" style="background:${MD.escapeHtml(avatarBg)}" onclick="App.openQuickControlsSheet()">
+            ${MD.escapeHtml(avatarInitial)}${avatarDot}
+          </button>
         </div>
       </header>
 
@@ -330,12 +447,13 @@ const ChatUI = {
         ${bannerHtml}
         <div id="voice-rec-slot"></div>
         ${attStrip}
+        ${homeTabsHtml}
         <div class="prompt-capsule">
           <button class="icon-btn sm" title="Add tools & files" onclick="ChatUI.openToolsSheet()"><i data-lucide="plus"></i></button>
-          <textarea id="chat-input" class="prompt-textarea" rows="1" placeholder="${this.activeToolMode === 'images' ? 'Describe your image...' : 'Ask Gemini'}" oninput="ChatUI.autoGrow(this)" onkeydown="ChatUI.handleKeydown(event)"></textarea>
+          <textarea id="chat-input" class="prompt-textarea" rows="1" placeholder="${this.activeToolMode === 'images' ? 'Describe your image...' : 'Ask Cherry'}" oninput="ChatUI.autoGrow(this)" onkeydown="ChatUI.handleKeydown(event)"></textarea>
           <button class="icon-btn sm mic-btn ${this.isRecording ? 'recording' : ''}" id="btn-mic" title="Voice input" onclick="ChatUI.toggleVoiceInput()"><i data-lucide="mic"></i></button>
-          <button class="prompt-send-btn ${this.isGenerating ? (this.abortController ? 'stopping' : 'muted') : ''}" id="btn-send" title="${this.isGenerating && this.abortController ? 'Stop' : 'Send'}" onclick="${this.isGenerating && this.abortController ? 'ChatUI.stopGeneration()' : 'ChatUI.sendMessage()'}">
-            <i data-lucide="${this.isGenerating ? (this.abortController ? 'square' : 'loader-2') : 'arrow-up'}"></i>
+          <button class="prompt-send-btn ${primaryBtnClass}" id="btn-send" data-mode="${primaryBtnMode}" title="${primaryBtnTitle}" onclick="ChatUI.handlePrimaryAction()">
+            <i data-lucide="${primaryBtnIcon}"></i>
           </button>
         </div>
       </div>
@@ -343,7 +461,7 @@ const ChatUI = {
 
     App.refreshIcons();
     const feed = document.getElementById('chat-feed');
-    if (feed) feed.scrollTop = feed.scrollHeight;
+    if (feed && !isHome) feed.scrollTop = feed.scrollHeight;
   },
 
   _renderMessage(m, idx) {
@@ -520,6 +638,7 @@ const ChatUI = {
   autoGrow(el) {
     el.style.height = 'auto';
     el.style.height = Math.min(el.scrollHeight, 132) + 'px';
+    this.syncSendButton();
   },
 
   handleKeydown(e) {
