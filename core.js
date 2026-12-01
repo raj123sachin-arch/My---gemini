@@ -127,7 +127,10 @@ function createDefaultState() {
         voiceName: '',
         rate: 1.0,
         pitch: 1.0,
-        sttLang: 'mr-IN'
+        sttLang: 'mr-IN',
+        autoLangDetect: true,
+        directAudio: true,
+        liveAutoLoop: true
       },
       notebook: {
         defaultLang: 'Marathi'
@@ -1060,45 +1063,224 @@ const MD = {
   }
 };
 
-/* ---------- Voice TTS Manager ---------- */
+/* ---------- Voice TTS Manager (Smart Auto-Language + Chunked Playback) ---------- */
 const Voice = {
   speakingId: null,
+  _token: 0,
+  _voicesReady: false,
+
+  initVoices() {
+    if (!('speechSynthesis' in window)) return;
+    const load = () => {
+      try {
+        const v = window.speechSynthesis.getVoices();
+        if (v && v.length > 0) this._voicesReady = true;
+      } catch (_) {}
+    };
+    load();
+    if (typeof window.speechSynthesis.onvoiceschanged !== 'undefined') {
+      window.speechSynthesis.onvoiceschanged = load;
+    }
+  },
+
+  unlock() {
+    if (!('speechSynthesis' in window)) return;
+    try {
+      this.initVoices();
+      const u = new SpeechSynthesisUtterance('');
+      u.volume = 0;
+      window.speechSynthesis.speak(u);
+      window.speechSynthesis.cancel();
+    } catch (_) {}
+  },
+
   stop() {
-    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    this._token += 1;
+    if ('speechSynthesis' in window) {
+      try { window.speechSynthesis.cancel(); } catch (_) {}
+    }
     this.speakingId = null;
     document.querySelectorAll('.tts-btn.active').forEach((b) => b.classList.remove('active'));
   },
-  speak(text, id = 'default', btnEl = null) {
+
+  cleanText(text) {
+    return String(text || '')
+      .replace(/```[\s\S]*?```/g, ' Code block. ')
+      .replace(/---\s*\*\*🌐 Sources:\*\*[\s\S]*$/g, '')
+      .replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g, '$1')
+      .replace(/https?:\/\/\S+/g, '')
+      .replace(/^\s*[-*•]+\s+/gm, '')
+      .replace(/^\s*---+\s*$/gm, ' ')
+      .replace(/[#*_`>|~]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  },
+
+  detectLang(text) {
+    const t = String(text || '');
+    const devMatches = t.match(/[\u0900-\u097F]/g) || [];
+    const latMatches = t.match(/[A-Za-z]/g) || [];
+    const total = devMatches.length + latMatches.length;
+    const stt = Store.state.settings.voice.sttLang || 'mr-IN';
+
+    if (total > 0 && (devMatches.length / total >= 0.14 || (devMatches.length >= 6 && devMatches.length * 2 >= latMatches.length))) {
+      // Distinguish Marathi vs Hindi within Devanagari
+      const mrCues = (t.match(/(ळ|आहे|आहेत|नाही|आणि|किंवा|तुझं|तुझा|तुला|माझं|झालं|कर|होतं|पण|मध्ये|येईल|असेल)/g) || []).length;
+      const hiCues = (t.match(/(है|हैं|नहीं|और|क्या|कैसे|आप|करें|में|था|थे|लिए|सकता|होगा)/g) || []).length;
+      if (mrCues > hiCues) return 'mr-IN';
+      if (hiCues > mrCues) return 'hi-IN';
+      if (stt === 'hi-IN' || stt === 'mr-IN') return stt;
+      return 'mr-IN';
+    }
+    if (stt && stt.toLowerCase().startsWith('en')) return stt;
+    return 'en-IN';
+  },
+
+  pickVoice(langCode) {
+    if (!('speechSynthesis' in window)) return null;
+    const voices = window.speechSynthesis.getVoices() || [];
+    if (!voices.length) return null;
+
+    const { voiceName, autoLangDetect } = Store.state.settings.voice;
+    const target = (langCode || 'en-IN').toLowerCase();
+    const targetPrefix = target.split('-')[0];
+
+    // Respect user-selected voice if autoLangDetect is OFF OR if voice matches detected language family
+    if (voiceName) {
+      const manual = voices.find((v) => v.name === voiceName);
+      if (manual) {
+        const mPrefix = (manual.lang || '').toLowerCase().split('-')[0];
+        if (autoLangDetect === false || mPrefix === targetPrefix) {
+          return manual;
+        }
+      }
+    }
+
+    // 1. Exact locale match (e.g. mr-IN, hi-IN, en-IN)
+    let found = voices.find((v) => (v.lang || '').toLowerCase().replace('_', '-') === target);
+    if (found) return found;
+
+    // 2. Prefix match (e.g. mr, hi, en)
+    found = voices.find((v) => (v.lang || '').toLowerCase().startsWith(targetPrefix));
+    if (found) return found;
+
+    // 3. Fallback for Marathi -> Hindi voice if phone lacks mr-IN TTS pack
+    if (targetPrefix === 'mr') {
+      found = voices.find((v) => (v.lang || '').toLowerCase().startsWith('hi'));
+      if (found) return found;
+    }
+
+    // 4. Fallback for English -> en-US / any English
+    if (targetPrefix === 'en') {
+      found = voices.find((v) => (v.lang || '').toLowerCase().startsWith('en'));
+      if (found) return found;
+    }
+
+    return null;
+  },
+
+  splitChunks(text, maxLen = 190) {
+    if (!text) return [];
+    const sentences = text.split(/(?<=[।.?!\n])\s+/);
+    const chunks = [];
+    let cur = '';
+    for (const s of sentences) {
+      const seg = s.trim();
+      if (!seg) continue;
+      if ((cur + ' ' + seg).trim().length <= maxLen) {
+        cur = (cur ? cur + ' ' : '') + seg;
+      } else {
+        if (cur) chunks.push(cur);
+        if (seg.length <= maxLen) {
+          cur = seg;
+        } else {
+          // Hard split long sentence by words
+          const words = seg.split(/\s+/);
+          let part = '';
+          for (const w of words) {
+            if ((part + ' ' + w).trim().length <= maxLen) {
+              part = (part ? part + ' ' : '') + w;
+            } else {
+              if (part) chunks.push(part);
+              part = w;
+            }
+          }
+          cur = part;
+        }
+      }
+    }
+    if (cur) chunks.push(cur);
+    return chunks;
+  },
+
+  speak(text, id = 'default', btnEl = null, onDone = null) {
     if (!('speechSynthesis' in window)) {
       App.toast('Read Aloud is not supported in this browser.');
+      if (typeof onDone === 'function') onDone();
       return;
     }
-    if (this.speakingId === id) {
+    if (this.speakingId === id && !onDone) {
       this.stop();
       return;
     }
     this.stop();
-    const clean = String(text || '')
-      .replace(/```[\s\S]*?```/g, ' Code block. ')
-      .replace(/---\s*\*\*🌐 Sources:\*\*[\s\S]*$/g, '')
-      .replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g, '$1')
-      .replace(/[#*_`>]/g, '');
-    const utter = new SpeechSynthesisUtterance(clean);
-    const { voiceName, rate, pitch } = Store.state.settings.voice;
-    utter.rate = Number(rate) || 1.0;
-    utter.pitch = Number(pitch) || 1.0;
-    const voices = window.speechSynthesis.getVoices();
-    if (voiceName) {
-      const found = voices.find((v) => v.name === voiceName);
-      if (found) utter.voice = found;
+    const clean = this.cleanText(text);
+    if (!clean) {
+      if (typeof onDone === 'function') onDone();
+      return;
     }
+
+    const myToken = this._token;
+    const { rate, pitch } = Store.state.settings.voice;
+    const langCode = this.detectLang(clean);
+    const chosenVoice = this.pickVoice(langCode);
+    const chunks = this.splitChunks(clean, 185);
+    if (!chunks.length) {
+      if (typeof onDone === 'function') onDone();
+      return;
+    }
+
     this.speakingId = id;
     if (btnEl) btnEl.classList.add('active');
-    utter.onend = () => this.stop();
-    utter.onerror = () => this.stop();
-    window.speechSynthesis.speak(utter);
+
+    let idx = 0;
+    const speakNext = () => {
+      if (myToken !== this._token) return;
+      if (idx >= chunks.length) {
+        this.speakingId = null;
+        document.querySelectorAll('.tts-btn.active').forEach((b) => b.classList.remove('active'));
+        if (typeof onDone === 'function') onDone();
+        return;
+      }
+      const utter = new SpeechSynthesisUtterance(chunks[idx]);
+      utter.lang = chosenVoice?.lang || langCode;
+      utter.rate = Number(rate) || 1.0;
+      utter.pitch = Number(pitch) || 1.0;
+      if (chosenVoice) utter.voice = chosenVoice;
+
+      utter.onend = () => {
+        if (myToken !== this._token) return;
+        idx += 1;
+        speakNext();
+      };
+      utter.onerror = () => {
+        if (myToken !== this._token) return;
+        this.speakingId = null;
+        document.querySelectorAll('.tts-btn.active').forEach((b) => b.classList.remove('active'));
+        if (typeof onDone === 'function') onDone();
+      };
+      try {
+        window.speechSynthesis.speak(utter);
+      } catch (_) {
+        this.stop();
+        if (typeof onDone === 'function') onDone();
+      }
+    };
+
+    speakNext();
   }
 };
+Voice.initVoices();
 
 /* ---------- App Router, Theme, Notifications & Overlays ---------- */
 const App = {
@@ -1297,6 +1479,99 @@ const App = {
           background: rgba(52,168,83,0.22); color: #81c995; margin-left: 6px; font-weight: 600;
         }
         [data-theme="light"] .or-badge-free { color: #137333; }
+
+        /* Direct Audio Inline Recording Bar */
+        .voice-rec-bar {
+          display: flex; align-items: center; justify-content: space-between; gap: 8px;
+          padding: 8px 12px; margin-bottom: 8px; border-radius: 14px;
+          background: rgba(234,67,53,0.14); border: 1px solid rgba(234,67,53,0.42);
+          font-size: 12.5px; color: #f28b82;
+        }
+        [data-theme="light"] .voice-rec-bar { color: #c5221f; background: rgba(234,67,53,0.1); }
+        .voice-rec-dot {
+          width: 9px; height: 9px; border-radius: 50%; background: #ea4335;
+          display: inline-block; animation: lvPulseDot 1s ease-in-out infinite;
+        }
+        @keyframes lvPulseDot { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:0.35;transform:scale(0.8)} }
+
+        /* Hands-Free Live Voice Full-Screen Overlay */
+        .lv-overlay {
+          position: fixed; inset: 0; z-index: 220;
+          background: radial-gradient(circle at 50% 38%, rgba(26,115,232,0.16), #000000 72%);
+          color: #e8eaed; display: flex; flex-direction: column; justify-content: space-between;
+          padding: 16px 16px 24px; box-sizing: border-box;
+        }
+        [data-theme="light"] .lv-overlay {
+          background: radial-gradient(circle at 50% 38%, rgba(26,115,232,0.12), #ffffff 72%);
+          color: #202124;
+        }
+        .lv-header {
+          display: flex; align-items: center; justify-content: space-between; gap: 8px;
+        }
+        .lv-pill {
+          display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px;
+          border-radius: 999px; font-size: 12px; font-weight: 600; cursor: pointer;
+          border: 1px solid rgba(255,255,255,0.18); background: rgba(255,255,255,0.07); color: inherit;
+        }
+        [data-theme="light"] .lv-pill { border-color: rgba(0,0,0,0.15); background: rgba(0,0,0,0.05); }
+        .lv-pill.on { background: rgba(52,168,83,0.2); border-color: rgba(52,168,83,0.55); color: #81c995; }
+        [data-theme="light"] .lv-pill.on { color: #137333; }
+        .lv-center {
+          flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+          gap: 18px; min-height: 0;
+        }
+        .lv-orb-wrap {
+          position: relative; width: 176px; height: 176px;
+          display: flex; align-items: center; justify-content: center;
+        }
+        .lv-orb-ring {
+          position: absolute; inset: 0; border-radius: 50%;
+          border: 2px solid rgba(138,180,248,0.35);
+          transform: scale(var(--lv-scale, 1));
+          transition: transform 0.08s linear, border-color 0.25s ease;
+          pointer-events: none;
+        }
+        .lv-orb {
+          width: 138px; height: 138px; border-radius: 50%; border: none; cursor: pointer;
+          display: flex; flex-direction: column; align-items: center; justify-content: center;
+          gap: 6px; color: #fff; font-weight: 600; font-size: 13px;
+          background: radial-gradient(circle at 35% 30%, #669df6, #1a73e8 65%, #174ea6);
+          box-shadow: 0 0 36px rgba(26,115,232,0.45);
+          transition: all 0.25s ease;
+        }
+        .lv-orb.listening {
+          background: radial-gradient(circle at 35% 30%, #f28b82, #ea4335 65%, #a50e0e);
+          box-shadow: 0 0 46px rgba(234,67,53,0.58);
+        }
+        .lv-orb.thinking {
+          background: radial-gradient(circle at 35% 30%, #d7aefb, #8430ce 65%, #4a148c);
+          box-shadow: 0 0 42px rgba(197,138,249,0.52);
+          animation: lvThinkSpin 1.8s ease-in-out infinite;
+        }
+        .lv-orb.speaking {
+          background: radial-gradient(circle at 35% 30%, #81c995, #1e8e3e 65%, #0d652d);
+          box-shadow: 0 0 44px rgba(52,168,83,0.52);
+        }
+        @keyframes lvThinkSpin { 0%,100%{transform:scale(1)} 50%{transform:scale(1.07)} }
+        .lv-status { font-size: 16px; font-weight: 600; text-align: center; }
+        .lv-sub { font-size: 12.5px; opacity: 0.72; text-align: center; max-width: 310px; }
+        .lv-caption-box {
+          width: 100%; max-width: 560px; max-height: 28vh; overflow-y: auto;
+          padding: 12px 14px; border-radius: 14px; font-size: 13.5px; line-height: 1.5;
+          background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12);
+          box-sizing: border-box;
+        }
+        [data-theme="light"] .lv-caption-box {
+          background: rgba(0,0,0,0.04); border-color: rgba(0,0,0,0.1);
+        }
+        .lv-footer {
+          display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 10px;
+        }
+        .lv-end-btn {
+          padding: 10px 20px; border-radius: 999px; border: none; cursor: pointer;
+          background: #ea4335; color: #fff; font-weight: 600; font-size: 13.5px;
+          display: inline-flex; align-items: center; gap: 6px;
+        }
       `;
       document.head.appendChild(style);
     }
