@@ -131,32 +131,52 @@ button {
   background: rgba(0, 0, 0, 0.65);
   z-index: 40;
   backdrop-filter: blur(2px);
+  transition: opacity 0.24s ease;
+}
+.backdrop.dragging {
+  transition: none !important;
 }
 
 .sidebar {
   position: fixed;
   top: 0;
   left: 0;
+  right: 0;
   bottom: 0;
-  width: min(308px, 86vw);
+  width: 100%;
+  max-width: 100vw;
   background: var(--bg-pure);
-  border-right: 1px solid var(--border-subtle);
+  border-right: none;
   z-index: 50;
   display: flex;
   flex-direction: column;
-  transform: translateX(-105%);
-  transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+  transform: translate3d(-100%, 0, 0);
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+  touch-action: pan-y;
+  overscroll-behavior: contain;
+  box-shadow: 10px 0 28px rgba(0, 0, 0, 0.45);
   padding-top: env(safe-area-inset-top);
   padding-bottom: env(safe-area-inset-bottom);
 }
-.sidebar.open { transform: translateX(0); }
+.sidebar.open {
+  transform: translate3d(0, 0, 0);
+}
+.sidebar.dragging {
+  transition: none !important;
+}
 
 @media (min-width: 960px) {
   .sidebar {
     position: relative;
-    transform: none;
+    right: auto;
+    transform: none !important;
     width: 286px;
+    max-width: 286px;
+    border-right: 1px solid var(--border-subtle);
+    box-shadow: none;
     flex-shrink: 0;
+    will-change: auto;
   }
   .sidebar.collapsed-desktop {
     display: none;
@@ -187,6 +207,16 @@ button {
   background: linear-gradient(135deg, #4285F4, #9B72CB, #D96570);
   transform: rotate(45deg);
   display: inline-block;
+}
+
+.sidebar-brand-icon {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  object-fit: cover;
+  display: block;
+  flex-shrink: 0;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
 }
 
 .sidebar-header-actions { display: flex; align-items: center; gap: 2px; }

@@ -1702,6 +1702,7 @@ const App = {
       this.renderSearchPill();
       this.navigate('chat', null, { fromBack: true });
       this.initBackNavigation();
+      this.initSidebarGestures();
       this.refreshIcons();
 
       if (window.matchMedia) {
@@ -1919,20 +1920,216 @@ const App = {
   openSidebar() {
     const sb = document.getElementById('sidebar');
     const bd = document.getElementById('sidebar-backdrop');
+    if (!sb) return;
     if (window.innerWidth >= 960) {
       sb.classList.toggle('collapsed-desktop');
       return;
     }
+    if (this._bdHideTimer) {
+      clearTimeout(this._bdHideTimer);
+      this._bdHideTimer = null;
+    }
     if (!sb.classList.contains('open')) {
       this._pushHistory('sidebar');
     }
+    sb.classList.remove('dragging');
+    sb.style.transform = '';
     sb.classList.add('open');
-    bd.classList.remove('hidden');
+    if (bd) {
+      bd.classList.remove('dragging', 'hidden');
+      bd.style.pointerEvents = '';
+      bd.style.opacity = '';
+    }
   },
 
   closeSidebar() {
-    document.getElementById('sidebar').classList.remove('open');
-    document.getElementById('sidebar-backdrop').classList.add('hidden');
+    const sb = document.getElementById('sidebar');
+    const bd = document.getElementById('sidebar-backdrop');
+    if (this._bdHideTimer) {
+      clearTimeout(this._bdHideTimer);
+      this._bdHideTimer = null;
+    }
+    if (sb) {
+      sb.classList.remove('dragging', 'open');
+      sb.style.transform = '';
+    }
+    if (bd) {
+      bd.classList.remove('dragging');
+      bd.style.pointerEvents = 'none';
+      bd.style.opacity = '0';
+      this._bdHideTimer = setTimeout(() => {
+        this._bdHideTimer = null;
+        if (!sb || !sb.classList.contains('open')) {
+          bd.classList.add('hidden');
+          bd.style.opacity = '';
+          bd.style.pointerEvents = '';
+        }
+      }, 290);
+    }
+  },
+
+  initSidebarGestures() {
+    if (this._sidebarGesturesDone) return;
+    this._sidebarGesturesDone = true;
+
+    let active = false;
+    let mode = null; // 'open' | 'close' | 'v' | null
+    let startX = 0;
+    let startY = 0;
+    let lastX = 0;
+    let lastT = 0;
+    let prevX = 0;
+    let prevT = 0;
+    let sbWidth = window.innerWidth || 360;
+    let currentDx = 0;
+
+    const hasBlockingOverlay = () => {
+      if (typeof LiveVoice !== 'undefined' && LiveVoice.isOpen) return true;
+      const modal = document.getElementById('modal-root');
+      if (modal && !modal.classList.contains('hidden')) return true;
+      const sheet = document.getElementById('bottom-sheet');
+      if (sheet && !sheet.classList.contains('hidden')) return true;
+      if (document.querySelector('.dropdown-menu')) return true;
+      return false;
+    };
+
+    const isHorizontallyScrollable = (target) => {
+      let el = target;
+      while (el && el !== document.body) {
+        if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable) return true;
+        if (el.scrollWidth > el.clientWidth + 4) {
+          const style = window.getComputedStyle(el);
+          if (style.overflowX === 'auto' || style.overflowX === 'scroll') return true;
+        }
+        el = el.parentElement;
+      }
+      return false;
+    };
+
+    document.addEventListener('touchstart', (e) => {
+      if (window.innerWidth >= 960) return;
+      if (!e.touches || e.touches.length !== 1) { active = false; return; }
+      if (hasBlockingOverlay()) { active = false; return; }
+
+      const sb = document.getElementById('sidebar');
+      if (!sb) return;
+
+      const isOpen = sb.classList.contains('open');
+      const touch = e.touches[0];
+
+      if (!isOpen && isHorizontallyScrollable(e.target)) {
+        active = false;
+        return;
+      }
+
+      active = true;
+      mode = null;
+      startX = lastX = prevX = touch.clientX;
+      startY = touch.clientY;
+      lastT = prevT = performance.now();
+      sbWidth = Math.max(sb.getBoundingClientRect().width, window.innerWidth || 360);
+      currentDx = 0;
+    }, { passive: true });
+
+    document.addEventListener('touchmove', (e) => {
+      if (!active || !e.touches || e.touches.length !== 1) return;
+      const sb = document.getElementById('sidebar');
+      const bd = document.getElementById('sidebar-backdrop');
+      if (!sb) return;
+
+      const touch = e.touches[0];
+      const dx = touch.clientX - startX;
+      const dy = touch.clientY - startY;
+      const now = performance.now();
+
+      if (mode === null) {
+        if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+        const isOpen = sb.classList.contains('open');
+        if (Math.abs(dy) >= Math.abs(dx) * 0.9) {
+          mode = 'v';
+          return;
+        }
+        if (isOpen && dx < -8) {
+          mode = 'close';
+          if (this._bdHideTimer) { clearTimeout(this._bdHideTimer); this._bdHideTimer = null; }
+          if (typeof ChatUI !== 'undefined' && ChatUI._endChatHold) ChatUI._endChatHold();
+          const searchInp = document.getElementById('sidebar-search-input');
+          if (searchInp && document.activeElement === searchInp) searchInp.blur();
+          sb.classList.add('dragging');
+          if (bd) { bd.classList.add('dragging'); bd.classList.remove('hidden'); bd.style.pointerEvents = ''; }
+        } else if (!isOpen && dx > 12 && Math.abs(dx) > Math.abs(dy) * 1.3) {
+          mode = 'open';
+          if (this._bdHideTimer) { clearTimeout(this._bdHideTimer); this._bdHideTimer = null; }
+          sb.classList.add('dragging');
+          if (bd) { bd.classList.add('dragging'); bd.classList.remove('hidden'); bd.style.pointerEvents = ''; }
+        } else {
+          mode = 'v';
+          return;
+        }
+      }
+
+      if (mode === 'v') return;
+
+      if (e.cancelable) e.preventDefault();
+
+      prevX = lastX;
+      prevT = lastT;
+      lastX = touch.clientX;
+      lastT = now;
+      currentDx = dx;
+
+      if (mode === 'close') {
+        const clampedX = Math.max(-sbWidth, Math.min(0, dx));
+        sb.style.transform = `translate3d(${clampedX}px, 0, 0)`;
+        if (bd) bd.style.opacity = String(Math.max(0, 1 + clampedX / sbWidth));
+      } else if (mode === 'open') {
+        const clampedX = Math.min(0, -sbWidth + Math.max(0, dx));
+        sb.style.transform = `translate3d(${clampedX}px, 0, 0)`;
+        if (bd) bd.style.opacity = String(Math.max(0, Math.min(1, dx / sbWidth)));
+      }
+    }, { passive: false });
+
+    const finishSwipe = () => {
+      if (!active) return;
+      active = false;
+      if (mode !== 'open' && mode !== 'close') {
+        mode = null;
+        return;
+      }
+
+      const sb = document.getElementById('sidebar');
+      const bd = document.getElementById('sidebar-backdrop');
+      if (!sb) { mode = null; return; }
+
+      const dt = Math.max(1, lastT - prevT);
+      const vx = (lastX - prevX) / dt;
+
+      sb.classList.remove('dragging');
+      if (bd) bd.classList.remove('dragging');
+      void sb.offsetWidth;
+
+      if (mode === 'close') {
+        const shouldClose = currentDx < -sbWidth * 0.22 || (vx < -0.28 && currentDx < -24);
+        if (shouldClose) {
+          this.closeSidebar();
+        } else {
+          sb.style.transform = '';
+          if (bd) bd.style.opacity = '';
+        }
+      } else if (mode === 'open') {
+        const shouldOpen = currentDx > sbWidth * 0.22 || (vx > 0.28 && currentDx > 24);
+        if (shouldOpen) {
+          this.openSidebar();
+        } else {
+          this.closeSidebar();
+        }
+      }
+
+      mode = null;
+    };
+
+    document.addEventListener('touchend', finishSwipe, { passive: true });
+    document.addEventListener('touchcancel', finishSwipe, { passive: true });
   },
 
   navigate(view, subParam = null, opts = {}) {
@@ -2842,7 +3039,7 @@ const App = {
   notify(title, body, type = 'responses') {
     if (!Store.state.settings.notifications[type]) return;
     if ('Notification' in window && Notification.permission === 'granted') {
-      try { new Notification(title, { body, icon: './icon.svg' }); } catch (_) {}
+      try { new Notification(title, { body, icon: './icon-192.png?v=5' }); } catch (_) {}
     } else {
       this.toast(`${title}: ${body}`);
     }

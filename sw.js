@@ -1,5 +1,5 @@
-/* Cherry AI Service Worker v10 — Network-First with Auto Cache Cleanup */
-const CACHE_NAME = 'cherry-ai-cache-v10';
+/* Cherry AI Service Worker v16 — Network-First with Auto Cache Cleanup */
+const CACHE_NAME = 'cherry-ai-cache-v16';
 const PRECACHE_ASSETS = [
   './',
   './index.html',
