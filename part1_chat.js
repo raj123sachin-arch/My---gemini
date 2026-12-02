@@ -514,14 +514,22 @@ const ChatUI = {
     const actionsHtml = isStreamingThis
       ? ''
       : `<div class="ai-actions">
-          <button class="ai-action-btn tts-btn" onclick="Voice.speak(decodeURIComponent('${encodeURIComponent(m.text || '')}'), '${msgId}', this)">
-            <i data-lucide="volume-2"></i><span>Read</span>
-          </button>
-          <button class="ai-action-btn" onclick="ChatUI.copyMsg('${encodeURIComponent(m.text || '')}')">
-            <i data-lucide="copy"></i><span>Copy</span>
-          </button>
-          <button class="ai-action-btn" onclick="StudioUI.openTextInCanvas(decodeURIComponent('${encodeURIComponent(m.text || '')}'))">
-            <i data-lucide="layout-panel-left"></i><span>Canvas</span>
+          <div class="ai-actions-left">
+            <button type="button" class="ai-action-icon-btn" title="Copy" onclick="ChatUI.copyMsgByIdx(${idx}, this)">
+              <i data-lucide="copy"></i>
+            </button>
+            <button type="button" class="ai-action-icon-btn" title="Regenerate" onclick="ChatUI.regenerateMessage(${idx})">
+              <i data-lucide="rotate-cw"></i>
+            </button>
+            <button type="button" class="ai-action-icon-btn" title="Share" onclick="ChatUI.shareSingleMsg(${idx})">
+              <i data-lucide="share-2"></i>
+            </button>
+            <button type="button" class="ai-action-icon-btn" title="More options" onclick="ChatUI.openAiMsgMoreMenu(${idx})">
+              <i data-lucide="more-horizontal"></i>
+            </button>
+          </div>
+          <button type="button" class="ai-action-icon-btn tts-btn" title="Read aloud" onclick="ChatUI.speakMsgByIdx(${idx}, '${msgId}', this)">
+            <i data-lucide="volume-2"></i>
           </button>
         </div>`;
 
@@ -529,7 +537,7 @@ const ChatUI = {
       <div class="msg-row-ai">
         <div class="ai-meta">
           <span class="sparkle-dot" style="width:10px;height:10px"></span>
-          <span>${MD.escapeHtml(m.modelLabel || 'Gemini')}${isStreamingThis ? ' • live' : ''}</span>
+          <span>${MD.escapeHtml(m.modelLabel || 'Cherry')}${isStreamingThis ? ' • live' : ''}</span>
         </div>
         <div class="ai-body" id="stream-body-${msgId}">${bodyContent}</div>
         ${actionsHtml}
@@ -540,6 +548,167 @@ const ChatUI = {
   copyMsg(encoded) {
     App.closeAllSheets();
     navigator.clipboard.writeText(decodeURIComponent(encoded)).then(() => App.toast('Copied to clipboard'));
+  },
+
+  copyMsgByIdx(idx, btnEl = null) {
+    App.closeAllSheets();
+    const chat = this.getActiveChat();
+    const text = chat?.messages?.[idx]?.text || '';
+    if (!text) return App.toast('कॉपी करण्यासाठी मजकूर नाही.');
+    navigator.clipboard.writeText(text).then(() => {
+      App.toast('कॉपी केले (Copied)');
+      if (btnEl) {
+        btnEl.classList.add('active');
+        setTimeout(() => btnEl.classList.remove('active'), 1100);
+      }
+    }).catch(() => App.toast('कॉपी होऊ शकले नाही.'));
+  },
+
+  speakMsgByIdx(idx, msgId, btnEl) {
+    const chat = this.getActiveChat();
+    const text = chat?.messages?.[idx]?.text || '';
+    if (!text) return;
+    Voice.speak(text, msgId, btnEl);
+  },
+
+  shareSingleMsg(idx) {
+    App.closeAllSheets();
+    const chat = this.getActiveChat();
+    const text = chat?.messages?.[idx]?.text || '';
+    if (!text) return App.toast('शेअर करण्यासाठी मजकूर नाही.');
+    if (navigator.share) {
+      navigator.share({ title: chat?.title || 'Cherry AI', text }).catch(() => {});
+    } else {
+      navigator.clipboard.writeText(text).then(() => App.toast('उत्तर कॉपी केले — कुठेही पेस्ट कर!'));
+    }
+  },
+
+  async regenerateMessage(idx) {
+    App.closeAllSheets();
+    if (this.isGenerating) {
+      return App.toast('आधी चालू उत्तर पूर्ण होऊ दे किंवा थांबव.');
+    }
+    const chat = this.getActiveChat();
+    if (!chat || !Array.isArray(chat.messages)) return;
+
+    let userIdx = idx - 1;
+    while (userIdx >= 0 && chat.messages[userIdx]?.role !== 'user') {
+      userIdx -= 1;
+    }
+    if (userIdx < 0) return App.toast('पुन्हा तयार करण्यासाठी मूळ प्रश्न सापडला नाही.');
+
+    const userMsg = chat.messages[userIdx];
+    const promptText = (userMsg?.text || '').trim();
+    if (!promptText || promptText.startsWith('🎤 Voice message')) {
+      return App.toast('ऑडिओ मेसेज थेट रिजनरेट करता येत नाही — पुन्हा बोलून किंवा टाईप करून विचार.');
+    }
+
+    chat.messages = chat.messages.slice(0, userIdx);
+    this.editingMsgIdx = null;
+    Store.save();
+    await this.sendMessage(promptText);
+  },
+
+  openAiMsgMoreMenu(idx) {
+    const chat = this.getActiveChat();
+    const msg = chat?.messages?.[idx];
+    if (!msg) return;
+    App.openSheet(`
+      <div class="sheet-list">
+        <button class="sheet-row" onclick="ChatUI.openMsgInCanvasByIdx(${idx})">
+          <div class="sheet-row-left">
+            <i data-lucide="layout-panel-left" style="color:var(--accent)"></i>
+            <div>
+              <div class="sheet-row-title">Open in Canvas</div>
+              <div class="sheet-row-sub">हे उत्तर कॅनव्हासमध्ये एडिट किंवा प्रिव्ह्यू करा</div>
+            </div>
+          </div>
+        </button>
+        <button class="sheet-row" onclick="ChatUI.addSingleMsgToNotebook(${idx})">
+          <div class="sheet-row-left">
+            <i data-lucide="book-open" style="color:#81c995"></i>
+            <div>
+              <div class="sheet-row-title">Add reply to Notebook</div>
+              <div class="sheet-row-sub">फक्त हे उत्तर नोटबुकमध्ये सेव्ह करा</div>
+            </div>
+          </div>
+        </button>
+        <button class="sheet-row" onclick="ChatUI.downloadSingleMsg(${idx})">
+          <div class="sheet-row-left">
+            <i data-lucide="download" style="color:#c58af9"></i>
+            <div>
+              <div class="sheet-row-title">Save as Markdown (.md)</div>
+              <div class="sheet-row-sub">फोनमध्ये टेक्स्ट/मार्कडाऊन फाईल म्हणून डाऊनलोड करा</div>
+            </div>
+          </div>
+        </button>
+      </div>
+    `);
+  },
+
+  openMsgInCanvasByIdx(idx) {
+    App.closeAllSheets();
+    const chat = this.getActiveChat();
+    const text = chat?.messages?.[idx]?.text || '';
+    if (!text) return;
+    StudioUI.openTextInCanvas(text);
+  },
+
+  addSingleMsgToNotebook(idx) {
+    App.closeAllSheets();
+    const chat = this.getActiveChat();
+    const text = chat?.messages?.[idx]?.text || '';
+    if (!text) return App.toast('सेव्ह करण्यासाठी मजकूर नाही.');
+    if (!Store.state.notebooks || Store.state.notebooks.length === 0) {
+      App.toast('आधी एक नोटबुक तयार कर.');
+      KnowledgeUI.openNewNotebookModal();
+      return;
+    }
+    const items = Store.state.notebooks.map((nb) => `
+      <button class="sheet-row" onclick="ChatUI.confirmAddSingleMsgToNotebook('${nb.id}', ${idx})">
+        <div class="sheet-row-left">
+          <i data-lucide="book-open"></i>
+          <div class="sheet-row-title">${MD.escapeHtml(nb.title)}</div>
+        </div>
+      </button>
+    `).join('');
+    App.openModal('Add reply to Notebook', `<div class="sheet-list">${items}</div>`);
+  },
+
+  async confirmAddSingleMsgToNotebook(nbId, idx) {
+    const chat = this.getActiveChat();
+    const text = chat?.messages?.[idx]?.text || '';
+    const nb = Store.state.notebooks.find((n) => n.id === nbId);
+    if (!text || !nb) return;
+    const blobId = Store.uid('blob');
+    await MediaDB.put('blobs', { id: blobId, text, mimeType: 'text/plain' });
+    nb.sources.push({
+      id: Store.uid('src'),
+      name: `Note: ${(chat?.title || 'Cherry Reply').slice(0, 32)}`,
+      type: 'text',
+      preview: text.slice(0, 120),
+      blobId,
+      selected: true
+    });
+    nb.updatedAt = Date.now();
+    Store.save();
+    App.closeModal();
+    App.toast(`"${nb.title}" मध्ये सेव्ह केले`);
+  },
+
+  downloadSingleMsg(idx) {
+    App.closeAllSheets();
+    const chat = this.getActiveChat();
+    const text = chat?.messages?.[idx]?.text || '';
+    if (!text) return;
+    const slug = (chat?.title || 'cherry-reply').replace(/[^a-z0-9_-]+/gi, '_').slice(0, 36) || 'cherry-reply';
+    const blob = new Blob([text], { type: 'text/markdown;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `${slug}.md`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+    App.toast('फाईल डाऊनलोड झाली');
   },
 
   openUserMsgMenu(idx, el, e) {

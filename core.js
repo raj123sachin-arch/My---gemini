@@ -2436,7 +2436,7 @@ const App = {
           filter: drop-shadow(0 0 14px rgba(96, 165, 250, 0.38));
         }
         .gem-greeting {
-          font-size: 28px; font-weight: 400; letter-spacing: -0.35px;
+          font-size: 29px; font-weight: 500; letter-spacing: -0.45px;
           line-height: 1.25; color: #f1f3f4; margin: 0;
         }
         [data-theme="light"] .gem-greeting { color: #1f1f1f; }
@@ -2457,7 +2457,7 @@ const App = {
         .gem-sugg-row {
           display: flex; align-items: center; gap: 16px; width: 100%;
           padding: 11px 12px; border-radius: 14px; border: none;
-          background: transparent; color: #e3e3e3; font-size: 15px; font-weight: 400;
+          background: transparent; color: #e8eaed; font-size: 15.5px; font-weight: 450;
           text-align: left; cursor: pointer; transition: background 0.15s ease;
         }
         .gem-sugg-row:active, .gem-sugg-row:hover {
