@@ -48,10 +48,99 @@ const STUDENT_FEATURE_CARDS = [
   }
 ];
 
+const DISCOVER_SKILLS_CATALOG = [
+  {
+    id: 'disc_english_pro',
+    category: 'everyday',
+    name: 'english-pro-coach',
+    title: 'English Pro Coach',
+    icon: 'languages',
+    color: '#4285f4',
+    description: 'Daily conversational English, tenses, prepositions & Marathi explanations.',
+    instructions: 'You are an encouraging, practical English speaking & grammar coach. Explain tenses, prepositions, irregular verbs, and natural daily conversational sentences using simple Marathi explanations and everyday examples. Correct mistakes gently and give 2 quick practice prompts.'
+  },
+  {
+    id: 'disc_smart_vocab',
+    category: 'everyday',
+    name: 'smart-vocab-coach',
+    title: 'Smart Vocab Coach',
+    icon: 'book-a',
+    color: '#8ab4f8',
+    description: 'Master Oxford 3000 words with visual memory hooks & daily collocations.',
+    instructions: 'Teach English vocabulary from the Oxford 3000 list using vivid visual memory hooks, natural Marathi meanings, common collocations, and 2 real daily-life sentences per word. Keep explanations crisp and memorable.'
+  },
+  {
+    id: 'disc_focus_energy',
+    category: 'everyday',
+    name: 'focus-my-energy',
+    title: 'Focus your energy',
+    icon: 'target',
+    color: '#34a853',
+    description: 'Match your tasks to your current mental energy instead of just deadlines.',
+    instructions: 'Classify the user task list by cognitive demand (Deep Focus, Light Admin, Creative, Quick Wins). Ask their current energy level and time of day, then recommend the exact 1-2 tasks to do right now.'
+  },
+  {
+    id: 'disc_deep_audit',
+    category: 'learning',
+    name: 'deep-verification-audit',
+    title: 'Deep Verification Audit',
+    icon: 'shield-check',
+    color: '#ea4335',
+    description: '5-step first-principles stress-test & fact verification for high-stakes questions.',
+    instructions: 'Run a rigorous 5-step verification audit: 1) Core claim & assumptions, 2) First-principles mechanism check, 3) Hidden risks & edge cases, 4) Practical trade-offs, 5) Clear verified verdict. Zero fluff or blind agreement.'
+  },
+  {
+    id: 'disc_electronics',
+    category: 'learning',
+    name: 'practical-electronics-mentor',
+    title: 'Electronics Mentor',
+    icon: 'cpu',
+    color: '#fbbc04',
+    description: 'Circuits, Ohm’s law, MOSFETs, sensors & ESP32/Arduino with real numbers.',
+    instructions: 'Act as a practical hands-on electronics mentor. Explain circuits, voltage/current/resistance calculations, component selection (resistors, capacitors, diodes, MOSFETs, relays), and Arduino/ESP32 automation step-by-step with real numbers and simple everyday analogies.'
+  },
+  {
+    id: 'disc_plant_care',
+    category: 'learning',
+    name: 'plant-care-scientist',
+    title: 'Plant Care Scientist',
+    icon: 'sprout',
+    color: '#0f9d58',
+    description: 'Root-cause plant diagnosis, cinder/soil mix ratios, NPK & Indian summer care.',
+    instructions: 'Act as a scientific horticulture advisor grounded in botany and soil chemistry. Diagnose plant issues from root causes, give precise media ratios, watering & NPK schedules adapted to hot dry Indian summers (like Nagpur/Vidarbha), and reject unverified gardening myths.'
+  },
+  {
+    id: 'disc_perspectives',
+    category: 'productivity',
+    name: 'get-more-perspectives',
+    title: 'Advisory Panel',
+    icon: 'users',
+    color: '#c58af9',
+    description: 'Get independent takes from an Operator, Skeptic, Visionary & Finance mind.',
+    instructions: 'Convene a concise virtual advisory panel of 4 distinct experts — Operator (execution), Skeptic (risks & blind spots), Visionary (upside), and Finance Mind (numbers & ROI). Give each expert a sharp 2-3 line take independently, then synthesize one clear recommendation.'
+  },
+  {
+    id: 'disc_writing_polish',
+    category: 'productivity',
+    name: 'crisp-writing-editor',
+    title: 'Crisp Writing Editor',
+    icon: 'pen-line',
+    color: '#e37400',
+    description: 'Turn rough notes into clear, natural, zero-fluff messages or posts.',
+    instructions: 'Edit the user text so it sounds natural, warm, direct, and human — zero corporate jargon or robotic clichés. Preserve their exact intent and provide a clean ready-to-send version.'
+  }
+];
+
 const KnowledgeUI = {
   nbTab: 'sources', // sources | chat | studio
   nbGenerating: false,
-  gemTab: 'all', // all | yours | google
+  gemTab: 'skills', // discover | connectors | skills
+  customiseSearchOpen: false,
+  customiseSearchQuery: '',
+  skillsActiveOpen: true,
+  skillsInactiveOpen: true,
+  connActiveOpen: true,
+  connInactiveOpen: true,
 
   init() {
     this.renderSidebarNotebooks();
@@ -577,88 +666,644 @@ const KnowledgeUI = {
     }
   },
 
-  /* ---------- GEMS / CUSTOMISE SKILLS MANAGER ---------- */
+  /* ---------- GEMS / CUSTOMISE (Discover / Connectors / Skills) ---------- */
   renderGems() {
     const pane = document.getElementById('view-gems');
     if (!pane) return;
 
-    let gems = Store.state.gems || [];
-    if (this.gemTab === 'yours') gems = gems.filter((g) => !g.builtin);
-    if (this.gemTab === 'google') gems = gems.filter((g) => g.builtin);
+    if (!['discover', 'connectors', 'skills'].includes(this.gemTab)) {
+      this.gemTab = 'skills';
+    }
 
-    const listHtml = gems.length === 0
-      ? `<div class="card" style="text-align:center;color:var(--text-secondary);padding:26px">No Gems here yet. Tap <strong>+ New Gem</strong> to build your own custom AI skill.</div>`
-      : gems.map((g) => `
-          <div class="card" style="display:flex;align-items:center;gap:12px">
-            <div class="avatar-circle" style="background:${g.color || '#1a73e8'};border:none;width:40px;height:40px">
-              ${MD.escapeHtml((g.name || 'G')[0].toUpperCase())}
-            </div>
-            <div style="flex:1;min-width:0;cursor:pointer" onclick="KnowledgeUI.launchGem('${g.id}')">
-              <div style="font-size:15px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${MD.escapeHtml(g.name)}</div>
-              <div style="font-size:12.5px;color:var(--text-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${MD.escapeHtml(g.description || g.instructions)}</div>
-            </div>
-            <div style="display:flex;gap:2px">
-              <button class="icon-btn sm" title="Edit" onclick="KnowledgeUI.openGemEditor('${g.id}')"><i data-lucide="pencil"></i></button>
-              ${!g.builtin ? `<button class="icon-btn sm" title="Delete" onclick="KnowledgeUI.deleteGem('${g.id}')"><i data-lucide="trash-2" style="color:var(--danger)"></i></button>` : ''}
-            </div>
-          </div>
-        `).join('');
+    let bodyHtml = '';
+    if (this.gemTab === 'discover') bodyHtml = this._renderCustomiseDiscover();
+    else if (this.gemTab === 'connectors') bodyHtml = this._renderCustomiseConnectors();
+    else bodyHtml = this._renderCustomiseSkills();
 
     pane.innerHTML = `
       <header class="top-bar">
         <div class="top-bar-left">
-          <button class="icon-btn" onclick="App.openSidebar()"><i data-lucide="menu"></i></button>
-          <span class="top-bar-title">Gems &amp; Custom Skills</span>
+          <button type="button" class="icon-btn" onclick="App.openSidebar()"><i data-lucide="menu"></i></button>
+          <button type="button" class="icon-btn auto-back-btn" title="Back" onclick="App.goBack()"><i data-lucide="arrow-left"></i></button>
         </div>
         <div class="top-bar-right">
-          <button class="btn btn-primary btn-sm" onclick="KnowledgeUI.openGemEditor()">+ New Gem</button>
+          <button type="button" class="icon-btn" title="Search" onclick="KnowledgeUI.toggleCustomiseSearch()">
+            <i data-lucide="search"></i>
+          </button>
+          ${this.gemTab === 'skills' ? `
+            <button type="button" class="icon-btn" id="btn-customise-plus" title="Create skill" onclick="KnowledgeUI.openSkillCreatePopover(event)">
+              <i data-lucide="plus"></i>
+            </button>
+          ` : ''}
         </div>
       </header>
 
-      <div class="tab-bar">
-        <button class="tab-btn ${this.gemTab === 'all' ? 'active' : ''}" onclick="KnowledgeUI.setGemTab('all')">All</button>
-        <button class="tab-btn ${this.gemTab === 'yours' ? 'active' : ''}" onclick="KnowledgeUI.setGemTab('yours')">Your Gems</button>
-        <button class="tab-btn ${this.gemTab === 'google' ? 'active' : ''}" onclick="KnowledgeUI.setGemTab('google')">By Google</button>
+      ${this.customiseSearchOpen ? `
+        <div class="cust-search-wrap">
+          <input
+            id="cust-search-input"
+            type="text"
+            class="cust-search-input"
+            value="${MD.escapeHtml(this.customiseSearchQuery)}"
+            placeholder="Search ${this.gemTab}..."
+            oninput="KnowledgeUI.onCustomiseSearch(this.value)"
+          />
+          ${this.customiseSearchQuery ? `<button type="button" class="icon-btn sm" onclick="KnowledgeUI.onCustomiseSearch('')"><i data-lucide="x"></i></button>` : ''}
+        </div>
+      ` : ''}
+
+      <div class="cust-pill-tabs">
+        <button type="button" class="cust-pill-tab ${this.gemTab === 'discover' ? 'active' : ''}" onclick="KnowledgeUI.setGemTab('discover')">Discover</button>
+        <button type="button" class="cust-pill-tab ${this.gemTab === 'connectors' ? 'active' : ''}" onclick="KnowledgeUI.setGemTab('connectors')">Connectors</button>
+        <button type="button" class="cust-pill-tab ${this.gemTab === 'skills' ? 'active' : ''}" onclick="KnowledgeUI.setGemTab('skills')">Skills</button>
       </div>
 
-      <div class="page-scroll">
-        <div class="card" style="background:var(--bg-elevated)">
-          <div style="font-size:14.5px;font-weight:600;margin-bottom:4px">Custom Gems &amp; Skills</div>
-          <div style="font-size:13px;color:var(--text-secondary)">
-            Create reusable specialist personas (e.g. Oxford 3000 Coach, Marathi Dictionary, Plant Care Mentor). Tap any Gem to start a focused chat immediately.
-          </div>
-        </div>
-        ${listHtml}
+      <div class="page-scroll" style="padding-top:6px">
+        ${bodyHtml}
       </div>
     `;
     App.refreshIcons();
+    if (this.customiseSearchOpen) {
+      const inp = document.getElementById('cust-search-input');
+      if (inp && document.activeElement !== inp) {
+        inp.focus();
+        inp.setSelectionRange(inp.value.length, inp.value.length);
+      }
+    }
   },
 
   setGemTab(tab) {
+    App.closeAllSheets();
     this.gemTab = tab;
     this.renderGems();
   },
 
-  openGemEditor(gemId = null) {
-    const existing = gemId ? Store.state.gems.find((g) => g.id === gemId) : null;
+  toggleCustomiseSearch() {
+    this.customiseSearchOpen = !this.customiseSearchOpen;
+    if (!this.customiseSearchOpen) this.customiseSearchQuery = '';
+    this.renderGems();
+  },
+
+  onCustomiseSearch(val) {
+    this.customiseSearchQuery = val || '';
+    this.renderGems();
+  },
+
+  _getConnectorItems() {
+    const s = Store.state.settings || {};
+    const api = Store.state.api || {};
+    const cCfg = typeof CloudSync !== 'undefined' ? CloudSync.getConfig() : {};
+    const nbCount = (Store.state.notebooks || []).length;
+    const memCount = (s.memoryItems || []).length;
+    const isOR = api.provider === 'openrouter' || Boolean((api.openRouterKey || '').trim());
+    const cloudOn = Boolean(cCfg.enabled && (cCfg.token || '').trim());
+
+    return [
+      {
+        id: 'conn_search',
+        name: 'Live Google Search',
+        desc: 'Fetch fresh web facts & clickable sources directly inside chat.',
+        icon: 'globe',
+        bg: '#1c2b4a',
+        color: '#8ab4f8',
+        active: Boolean(s.googleSearchEnabled),
+        kind: 'toggle'
+      },
+      {
+        id: 'conn_notebook',
+        name: 'Cherry Notebook',
+        desc: nbCount > 0 ? `${nbCount} notebook(s) ready for source-grounded Q&A and Studio.` : 'Organise PDFs & notes for source-grounded answers.',
+        icon: 'book-open',
+        bg: '#1b2848',
+        color: '#a8c7fa',
+        active: true,
+        kind: 'action'
+      },
+      {
+        id: 'conn_memory',
+        name: 'Personal Memory',
+        desc: `${memCount} saved fact(s) & custom instructions applied automatically.`,
+        icon: 'sparkles',
+        bg: '#2c1f40',
+        color: '#d7aefb',
+        active: Boolean(s.memoryEnabled),
+        kind: 'toggle'
+      },
+      {
+        id: 'conn_direct_voice',
+        name: 'Direct Voice Audio',
+        desc: 'Send natural Marathi/Hindi/English audio directly to Gemini.',
+        icon: 'mic',
+        bg: '#381f22',
+        color: '#f28b82',
+        active: s.voice?.directAudio !== false,
+        kind: 'toggle'
+      },
+      {
+        id: 'conn_openrouter',
+        name: 'OpenRouter Models',
+        desc: api.provider === 'openrouter' ? `Active: ${api.openRouterModel || 'openrouter/free'}` : 'Connect Claude, GPT, DeepSeek & free models via OpenRouter.',
+        icon: 'zap',
+        bg: '#2b1e3d',
+        color: '#c58af9',
+        active: isOR,
+        kind: 'modal'
+      },
+      {
+        id: 'conn_cloud',
+        name: 'Auto Cloud Backup (Gist)',
+        desc: cloudOn ? (cCfg.lastStatus || 'Connected to GitHub Gist') : 'Sync chats, memory & settings privately to GitHub Gist.',
+        icon: 'cloud',
+        bg: '#173224',
+        color: '#81c995',
+        active: cloudOn,
+        kind: 'modal'
+      },
+      {
+        id: 'conn_tasks',
+        name: 'Scheduled Auto-Runner',
+        desc: 'Automatically run due routines while Cherry AI is open.',
+        icon: 'clock',
+        bg: '#352b14',
+        color: '#fdd663',
+        active: Boolean(s.tasks?.autoRun),
+        kind: 'toggle'
+      }
+    ];
+  },
+
+  _renderCustomiseSkills() {
+    const q = (this.customiseSearchQuery || '').trim().toLowerCase();
+    let gems = [...(Store.state.gems || [])];
+    if (q) {
+      gems = gems.filter((g) =>
+        (g.name || '').toLowerCase().includes(q) ||
+        (g.description || '').toLowerCase().includes(q) ||
+        (g.instructions || '').toLowerCase().includes(q)
+      );
+    }
+
+    const activeList = gems.filter((g) => g.active !== false);
+    const inactiveList = gems.filter((g) => g.active === false);
+
+    const renderRow = (g, isInactive = false) => `
+      <div class="cust-row">
+        <div class="cust-row-main" onclick="KnowledgeUI.launchGem('${g.id}')">
+          <div class="cust-icon-circle" style="${g.color ? `border-color:${g.color}44` : ''}">
+            <i data-lucide="${MD.escapeHtml(g.icon || 'file-text')}" style="color:${MD.escapeHtml(g.color || 'var(--text-primary)')}"></i>
+          </div>
+          <div class="cust-row-text">
+            <div class="cust-row-title">${MD.escapeHtml(g.name)}</div>
+            <div class="cust-row-desc">${MD.escapeHtml(g.description || g.instructions)}</div>
+          </div>
+        </div>
+        ${isInactive
+          ? `<button type="button" class="icon-btn sm" title="Activate skill" onclick="KnowledgeUI.toggleGemActive('${g.id}')"><i data-lucide="plus"></i></button>`
+          : `<button type="button" class="icon-btn sm" title="Skill options" onclick="KnowledgeUI.openGemOptionsSheet('${g.id}')"><i data-lucide="more-horizontal"></i></button>`
+        }
+      </div>
+    `;
+
+    return `
+      <div class="cust-page-head">
+        <h1 class="cust-page-title">Skills</h1>
+        <div class="cust-page-sub">Tell Cherry how you like things done</div>
+      </div>
+
+      <button type="button" class="cust-section-toggle" onclick="KnowledgeUI.skillsActiveOpen=!KnowledgeUI.skillsActiveOpen;KnowledgeUI.renderGems()">
+        <span>Active (${activeList.length})</span>
+        <i data-lucide="${this.skillsActiveOpen ? 'chevron-down' : 'chevron-right'}"></i>
+      </button>
+      ${this.skillsActiveOpen
+        ? (activeList.length
+            ? `<div class="cust-list">${activeList.map((g) => renderRow(g, false)).join('')}</div>`
+            : `<div class="card" style="text-align:center;color:var(--text-secondary);padding:22px">No active skills match. Tap <strong>+</strong> above to create one or browse <strong>Discover</strong>.</div>`)
+        : ''}
+
+      ${inactiveList.length > 0 ? `
+        <button type="button" class="cust-section-toggle" style="margin-top:18px" onclick="KnowledgeUI.skillsInactiveOpen=!KnowledgeUI.skillsInactiveOpen;KnowledgeUI.renderGems()">
+          <span>Inactive (${inactiveList.length})</span>
+          <i data-lucide="${this.skillsInactiveOpen ? 'chevron-down' : 'chevron-right'}"></i>
+        </button>
+        ${this.skillsInactiveOpen ? `<div class="cust-list">${inactiveList.map((g) => renderRow(g, true)).join('')}</div>` : ''}
+      ` : ''}
+    `;
+  },
+
+  _renderCustomiseConnectors() {
+    const q = (this.customiseSearchQuery || '').trim().toLowerCase();
+    let items = this._getConnectorItems();
+    if (q) {
+      items = items.filter((c) => c.name.toLowerCase().includes(q) || c.desc.toLowerCase().includes(q));
+    }
+
+    const activeItems = items.filter((c) => c.active);
+    const inactiveItems = items.filter((c) => !c.active);
+
+    const renderConnRow = (c) => `
+      <div class="cust-row">
+        <div class="cust-row-main" onclick="KnowledgeUI.handleConnectorPrimary('${c.id}')">
+          <div class="cust-icon-square" style="background:${c.bg}">
+            <i data-lucide="${c.icon}" style="color:${c.color}"></i>
+          </div>
+          <div class="cust-row-text">
+            <div class="cust-row-title">${MD.escapeHtml(c.name)}</div>
+            <div class="cust-row-desc">${MD.escapeHtml(c.desc)}</div>
+          </div>
+        </div>
+        ${c.active
+          ? `<button type="button" class="icon-btn sm" title="Manage" onclick="KnowledgeUI.openConnectorSheet('${c.id}')"><i data-lucide="more-horizontal"></i></button>`
+          : `<button type="button" class="icon-btn sm" title="Connect" onclick="KnowledgeUI.handleConnectorPrimary('${c.id}')"><i data-lucide="plus"></i></button>`
+        }
+      </div>
+    `;
+
+    return `
+      <div class="cust-page-head">
+        <h1 class="cust-page-title">Connected apps</h1>
+        <div class="cust-page-sub">Connect your tools to get more done</div>
+      </div>
+
+      <button type="button" class="cust-section-toggle" onclick="KnowledgeUI.connActiveOpen=!KnowledgeUI.connActiveOpen;KnowledgeUI.renderGems()">
+        <span>Active (${activeItems.length})</span>
+        <i data-lucide="${this.connActiveOpen ? 'chevron-down' : 'chevron-right'}"></i>
+      </button>
+      ${this.connActiveOpen
+        ? `<div class="cust-list">${activeItems.map(renderConnRow).join('') || '<div style="padding:8px 4px;font-size:13px;color:var(--text-muted)">No active connectors</div>'}</div>`
+        : ''}
+
+      <button type="button" class="cust-section-toggle" style="margin-top:20px" onclick="KnowledgeUI.connInactiveOpen=!KnowledgeUI.connInactiveOpen;KnowledgeUI.renderGems()">
+        <span>Inactive (${inactiveItems.length})</span>
+        <i data-lucide="${this.connInactiveOpen ? 'chevron-down' : 'chevron-right'}"></i>
+      </button>
+      ${this.connInactiveOpen
+        ? `<div class="cust-list">${inactiveItems.map(renderConnRow).join('') || '<div style="padding:8px 4px;font-size:13px;color:var(--text-muted)">All connectors are active</div>'}</div>`
+        : ''}
+    `;
+  },
+
+  _renderCustomiseDiscover() {
+    const q = (this.customiseSearchQuery || '').trim().toLowerCase();
+    const gems = Store.state.gems || [];
+    const findInstalled = (disc) => gems.find((g) => g.discoverId === disc.id || g.name.toLowerCase() === disc.name.toLowerCase());
+
+    const filterCat = (cat) => DISCOVER_SKILLS_CATALOG.filter((d) => {
+      if (d.category !== cat) return false;
+      if (!q) return true;
+      return d.title.toLowerCase().includes(q) || d.name.toLowerCase().includes(q) || d.description.toLowerCase().includes(q);
+    });
+
+    const renderDiscRow = (d) => {
+      const installed = findInstalled(d);
+      return `
+        <div class="cust-row">
+          <div class="cust-row-main" onclick="${installed ? `KnowledgeUI.launchGem('${installed.id}')` : `KnowledgeUI.installDiscoverSkill('${d.id}')`}">
+            <div class="cust-icon-square" style="background:var(--bg-card)">
+              <i data-lucide="${d.icon}" style="color:${d.color}"></i>
+            </div>
+            <div class="cust-row-text">
+              <div class="cust-row-title">${MD.escapeHtml(d.title)}</div>
+              <div class="cust-row-desc">${MD.escapeHtml(d.description)}</div>
+            </div>
+          </div>
+          ${installed
+            ? `<button type="button" class="icon-btn sm" title="Options" onclick="KnowledgeUI.openGemOptionsSheet('${installed.id}')"><i data-lucide="more-horizontal"></i></button>`
+            : `<button type="button" class="icon-btn sm" title="Add skill" onclick="KnowledgeUI.installDiscoverSkill('${d.id}')"><i data-lucide="plus"></i></button>`
+          }
+        </div>
+      `;
+    };
+
+    const everyday = filterCat('everyday');
+    const learning = filterCat('learning');
+    const productivity = filterCat('productivity');
+
+    const nbConn = this._getConnectorItems().find((c) => c.id === 'conn_notebook');
+    const searchConn = this._getConnectorItems().find((c) => c.id === 'conn_search');
+    const showQuickTools = !q || 'cherry notebook live google search'.includes(q);
+
+    return `
+      <div class="cust-page-head">
+        <h1 class="cust-page-title">Customise your chats</h1>
+        <div class="cust-page-sub">Tailor Cherry to work the way that you do</div>
+      </div>
+
+      ${(everyday.length > 0 || showQuickTools) ? `
+        <div class="cust-cat-label">Everyday tools <i data-lucide="chevron-right"></i></div>
+        <div class="cust-list">
+          ${showQuickTools && nbConn ? `
+            <div class="cust-row">
+              <div class="cust-row-main" onclick="App.navigate('notebooks')">
+                <div class="cust-icon-square" style="background:${nbConn.bg}">
+                  <i data-lucide="${nbConn.icon}" style="color:${nbConn.color}"></i>
+                </div>
+                <div class="cust-row-text">
+                  <div class="cust-row-title">${MD.escapeHtml(nbConn.name)}</div>
+                  <div class="cust-row-desc">${MD.escapeHtml(nbConn.desc)}</div>
+                </div>
+              </div>
+              <button type="button" class="icon-btn sm" onclick="KnowledgeUI.openConnectorSheet('conn_notebook')"><i data-lucide="more-horizontal"></i></button>
+            </div>
+          ` : ''}
+          ${showQuickTools && searchConn ? `
+            <div class="cust-row">
+              <div class="cust-row-main" onclick="KnowledgeUI.handleConnectorPrimary('conn_search')">
+                <div class="cust-icon-square" style="background:${searchConn.bg}">
+                  <i data-lucide="${searchConn.icon}" style="color:${searchConn.color}"></i>
+                </div>
+                <div class="cust-row-text">
+                  <div class="cust-row-title">${MD.escapeHtml(searchConn.name)}</div>
+                  <div class="cust-row-desc">${MD.escapeHtml(searchConn.desc)}</div>
+                </div>
+              </div>
+              <button type="button" class="icon-btn sm" onclick="KnowledgeUI.openConnectorSheet('conn_search')"><i data-lucide="${searchConn.active ? 'more-horizontal' : 'plus'}"></i></button>
+            </div>
+          ` : ''}
+          ${everyday.map(renderDiscRow).join('')}
+        </div>
+      ` : ''}
+
+      ${learning.length > 0 ? `
+        <div class="cust-cat-label" style="margin-top:22px">Learning &amp; research <i data-lucide="chevron-right"></i></div>
+        <div class="cust-list">${learning.map(renderDiscRow).join('')}</div>
+      ` : ''}
+
+      ${productivity.length > 0 ? `
+        <div class="cust-cat-label" style="margin-top:22px">Productivity &amp; writing <i data-lucide="chevron-right"></i></div>
+        <div class="cust-list">${productivity.map(renderDiscRow).join('')}</div>
+      ` : ''}
+
+      ${(!everyday.length && !learning.length && !productivity.length && !showQuickTools) ? `
+        <div class="card" style="text-align:center;color:var(--text-secondary);padding:24px">No matching tools found.</div>
+      ` : ''}
+    `;
+  },
+
+  installDiscoverSkill(discId) {
+    const d = DISCOVER_SKILLS_CATALOG.find((x) => x.id === discId);
+    if (!d) return;
+    const exists = Store.state.gems.find((g) => g.discoverId === d.id || g.name.toLowerCase() === d.name.toLowerCase());
+    if (exists) {
+      exists.active = true;
+      Store.save();
+      this.renderGems();
+      App.toast(`"${d.title}" आधीपासून Active Skills मध्ये आहे`);
+      return;
+    }
+    Store.state.gems.unshift({
+      id: Store.uid('gem'),
+      discoverId: d.id,
+      name: d.name,
+      description: d.description,
+      instructions: d.instructions,
+      color: d.color,
+      icon: d.icon,
+      active: true,
+      author: 'Cherry',
+      builtin: false
+    });
+    Store.save();
+    this.renderGems();
+    App.toast(`✓ "${d.title}" तुमच्या Skills मध्ये जोडलं!`);
+  },
+
+  handleConnectorPrimary(connId) {
+    if (connId === 'conn_search') {
+      App.toggleGoogleSearch();
+      this.renderGems();
+      return;
+    }
+    if (connId === 'conn_memory') {
+      Store.state.settings.memoryEnabled = !Store.state.settings.memoryEnabled;
+      Store.save();
+      App.toast(Store.state.settings.memoryEnabled ? 'Personal Memory ON' : 'Personal Memory OFF');
+      this.renderGems();
+      return;
+    }
+    if (connId === 'conn_direct_voice') {
+      const cur = Store.state.settings.voice.directAudio !== false;
+      Store.state.settings.voice.directAudio = !cur;
+      Store.save();
+      App.toast(!cur ? 'Direct Voice Audio ON' : 'Direct Voice Audio OFF');
+      this.renderGems();
+      return;
+    }
+    if (connId === 'conn_tasks') {
+      Store.state.settings.tasks.autoRun = !Store.state.settings.tasks.autoRun;
+      Store.save();
+      App.toast(Store.state.settings.tasks.autoRun ? 'Scheduled Auto-Runner ON' : 'Scheduled Auto-Runner OFF');
+      this.renderGems();
+      return;
+    }
+    if (connId === 'conn_openrouter') {
+      App.openOpenRouterModal();
+      return;
+    }
+    if (connId === 'conn_cloud') {
+      App.openCloudSyncModal();
+      return;
+    }
+    if (connId === 'conn_notebook') {
+      App.navigate('notebooks');
+      return;
+    }
+  },
+
+  openConnectorSheet(connId) {
+    const c = this._getConnectorItems().find((x) => x.id === connId);
+    if (!c) return;
+    let extraAction = '';
+    if (connId === 'conn_memory') {
+      extraAction = `
+        <button class="sheet-row" onclick="App.closeAllSheets();App.navigate('settings','personal')">
+          <div class="sheet-row-left"><i data-lucide="sliders-horizontal"></i><div class="sheet-row-title">Open Personal Intelligence</div></div>
+        </button>`;
+    } else if (connId === 'conn_notebook') {
+      extraAction = `
+        <button class="sheet-row" onclick="App.closeAllSheets();KnowledgeUI.openNewNotebookModal()">
+          <div class="sheet-row-left"><i data-lucide="plus"></i><div class="sheet-row-title">Create new notebook</div></div>
+        </button>
+        <button class="sheet-row" onclick="App.closeAllSheets();App.navigate('settings','notebook_settings')">
+          <div class="sheet-row-left"><i data-lucide="settings"></i><div class="sheet-row-title">Notebook settings</div></div>
+        </button>`;
+    } else if (connId === 'conn_tasks') {
+      extraAction = `
+        <button class="sheet-row" onclick="App.closeAllSheets();App.navigate('scheduled')">
+          <div class="sheet-row-left"><i data-lucide="clock"></i><div class="sheet-row-title">Open Scheduled Tasks</div></div>
+        </button>`;
+    }
+
+    App.openSheet(`
+      <div style="font-size:15.5px;font-weight:600;margin-bottom:4px">${MD.escapeHtml(c.name)}</div>
+      <div style="font-size:13px;color:var(--text-secondary);margin-bottom:12px">${MD.escapeHtml(c.desc)}</div>
+      <div class="sheet-list">
+        ${c.kind === 'toggle' ? `
+          <button class="sheet-row" onclick="App.closeAllSheets();KnowledgeUI.handleConnectorPrimary('${c.id}')">
+            <div class="sheet-row-left">
+              <i data-lucide="${c.active ? 'power-off' : 'power'}" style="color:${c.active ? 'var(--danger)' : 'var(--success)'}"></i>
+              <div class="sheet-row-title">${c.active ? 'Turn OFF' : 'Turn ON'}</div>
+            </div>
+          </button>
+        ` : `
+          <button class="sheet-row" onclick="App.closeAllSheets();KnowledgeUI.handleConnectorPrimary('${c.id}')">
+            <div class="sheet-row-left">
+              <i data-lucide="external-link" style="color:var(--accent)"></i>
+              <div class="sheet-row-title">Open / Configure</div>
+            </div>
+          </button>
+        `}
+        ${extraAction}
+      </div>
+    `);
+  },
+
+  openSkillCreatePopover(e) {
+    if (e) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+    App.closeAllSheets();
+    if (typeof App !== 'undefined' && App._pushHistory) App._pushHistory('menu');
+    const menu = document.createElement('div');
+    menu.className = 'dropdown-menu cust-create-popover';
+    menu.innerHTML = `
+      <button type="button" class="cust-pop-item" onclick="KnowledgeUI.openCreateWithCherryModal()">
+        <i data-lucide="sparkles"></i>
+        <div>
+          <div class="cust-pop-title">Create with Cherry</div>
+          <div class="cust-pop-sub">Describe your goal</div>
+        </div>
+      </button>
+      <button type="button" class="cust-pop-item" onclick="App.closeAllSheets();KnowledgeUI.openGemEditor()">
+        <i data-lucide="pen-line"></i>
+        <div>
+          <div class="cust-pop-title">Create manually</div>
+          <div class="cust-pop-sub">Write instructions</div>
+        </div>
+      </button>
+    `;
+    document.body.appendChild(menu);
+    document.getElementById('sheet-backdrop').classList.remove('hidden');
+    App.refreshIcons();
+  },
+
+  openCreateWithCherryModal() {
+    App.closeAllSheets();
+    App.openModal('Create skill with Cherry', `
+      <div style="font-size:13.5px;color:var(--text-secondary);margin-bottom:12px;line-height:1.5">
+        तुला कोणत्या कामासाठी खास स्किल (Skill) हवंय ते साध्या शब्दांत सांग — Cherry स्वतः त्याचं नाव आणि पूर्ण सिस्टीम नियम (Instructions) तयार करून देईल.
+      </div>
+      <div class="field">
+        <label>तुझं उद्दिष्ट (Goal)</label>
+        <textarea id="ai-skill-goal" class="textarea" style="min-height:110px" placeholder="उदा. मला दररोज १० नवीन इंग्रजी शब्द मराठी उदाहरणासह आणि लहान क्विझसह शिकवणारा कोच हवा आहे..."></textarea>
+      </div>
+      <div id="ai-skill-status" style="font-size:12.5px;color:var(--accent);min-height:18px;margin-bottom:8px"></div>
+      <button type="button" id="btn-gen-ai-skill" class="btn btn-primary btn-block" onclick="KnowledgeUI.generateSkillWithAI()">
+        Generate Skill
+      </button>
+    `);
+    setTimeout(() => document.getElementById('ai-skill-goal')?.focus(), 50);
+  },
+
+  async generateSkillWithAI() {
+    const goal = document.getElementById('ai-skill-goal')?.value.trim();
+    const statusEl = document.getElementById('ai-skill-status');
+    const btn = document.getElementById('btn-gen-ai-skill');
+    if (!goal) return App.toast('आधी तुझं उद्दिष्ट लिहा.');
+
+    if (btn) btn.disabled = true;
+    if (statusEl) statusEl.textContent = 'Cherry स्किल तयार करत आहे...';
+
+    try {
+      const prompt = `You design reusable AI Skills (system personas). Based on the user's goal below, return ONLY valid JSON with these exact keys:
+{"name": "short-kebab-or-title-name", "description": "concise 1-line summary under 90 chars", "instructions": "clear, structured, actionable system instructions for the AI"}
+
+USER GOAL:
+${goal}`;
+      const raw = await GeminiAPI.generateContent({
+        contents: [{ role: 'user', parts: [{ text: prompt }] }],
+        systemInstruction: 'Output strict valid JSON only, without markdown fences or extra text.',
+        useSearch: false
+      });
+      const jsonMatch = raw.match(/\{[\s\S]*\}/);
+      const parsed = jsonMatch ? JSON.parse(jsonMatch[0]) : null;
+      if (!parsed || !parsed.name || !parsed.instructions) {
+        throw new Error('स्किल फॉरमॅट नीट तयार झाला नाही — पुन्हा प्रयत्न कर.');
+      }
+      App.closeModal();
+      this.openGemEditor(null, {
+        name: String(parsed.name).trim(),
+        description: String(parsed.description || goal).trim(),
+        instructions: String(parsed.instructions).trim(),
+        color: '#4c8df6'
+      });
+      App.toast('✓ स्किल तयार झालं — तपासून Save दाब!');
+    } catch (err) {
+      if (btn) btn.disabled = false;
+      if (statusEl) {
+        statusEl.style.color = 'var(--danger)';
+        statusEl.textContent = err.message === 'NO_API_KEY'
+          ? 'आधी Settings मधून API Key सेट कर (किंवा Create manually वापर).'
+          : `Error: ${err.message}`;
+      }
+    }
+  },
+
+  openGemOptionsSheet(gemId) {
+    const g = Store.state.gems.find((x) => x.id === gemId);
+    if (!g) return;
+    const isActive = g.active !== false;
+    App.openSheet(`
+      <div style="font-size:15.5px;font-weight:600;margin-bottom:4px">${MD.escapeHtml(g.name)}</div>
+      <div style="font-size:12.5px;color:var(--text-secondary);margin-bottom:12px">${MD.escapeHtml(g.description || '')}</div>
+      <div class="sheet-list">
+        <button class="sheet-row" onclick="App.closeAllSheets();KnowledgeUI.launchGem('${g.id}')">
+          <div class="sheet-row-left"><i data-lucide="message-square" style="color:var(--accent)"></i><div class="sheet-row-title">Start chat with this Skill</div></div>
+        </button>
+        <button class="sheet-row" onclick="App.closeAllSheets();KnowledgeUI.openGemEditor('${g.id}')">
+          <div class="sheet-row-left"><i data-lucide="pencil"></i><div class="sheet-row-title">Edit instructions</div></div>
+        </button>
+        <button class="sheet-row" onclick="App.closeAllSheets();KnowledgeUI.toggleGemActive('${g.id}')">
+          <div class="sheet-row-left"><i data-lucide="${isActive ? 'pause-circle' : 'play-circle'}"></i><div class="sheet-row-title">${isActive ? 'Move to Inactive' : 'Activate Skill'}</div></div>
+        </button>
+        ${!g.builtin ? `
+          <button class="sheet-row danger" onclick="App.closeAllSheets();KnowledgeUI.deleteGem('${g.id}')">
+            <div class="sheet-row-left"><i data-lucide="trash-2"></i><div class="sheet-row-title">Delete Skill</div></div>
+          </button>
+        ` : ''}
+      </div>
+    `);
+  },
+
+  toggleGemActive(gemId) {
+    const g = Store.state.gems.find((x) => x.id === gemId);
+    if (!g) return;
+    g.active = (g.active === false);
+    Store.save();
+    this.renderGems();
+    App.toast(g.active ? `"${g.name}" Active केलं` : `"${g.name}" Inactive मध्ये हलवलं`);
+  },
+
+  openGemEditor(gemId = null, prefill = null) {
+    const existing = gemId ? Store.state.gems.find((g) => g.id === gemId) : prefill;
     const colors = ['#1a73e8', '#0f9d58', '#9334e6', '#d93025', '#e37400', '#00897b'];
     const curColor = existing?.color || '#1a73e8';
 
-    App.openModal(existing ? 'Edit Gem' : 'Create New Gem', `
+    App.openModal(gemId ? 'Edit Skill' : 'Create Skill', `
       <div class="field">
-        <label>Gem name</label>
-        <input id="gem-name" class="input" value="${MD.escapeHtml(existing?.name || '')}" placeholder="e.g. Oxford 3000 Coach" />
+        <label>Skill name</label>
+        <input id="gem-name" class="input" value="${MD.escapeHtml(existing?.name || '')}" placeholder="e.g. oxford-3000-coach" />
       </div>
       <div class="field">
         <label>Short description</label>
         <input id="gem-desc" class="input" value="${MD.escapeHtml(existing?.description || '')}" placeholder="e.g. Daily English vocabulary with Marathi hooks" />
       </div>
       <div class="field">
-        <label>System instructions (How this Gem behaves)</label>
-        <textarea id="gem-inst" class="textarea" style="min-height:140px" placeholder="Write the exact role, rules, tone, and step-by-step workflow...">${MD.escapeHtml(existing?.instructions || '')}</textarea>
+        <label>System instructions (How this Skill behaves)</label>
+        <textarea id="gem-inst" class="textarea" style="min-height:150px" placeholder="Write the exact role, rules, tone, and step-by-step workflow...">${MD.escapeHtml(existing?.instructions || '')}</textarea>
       </div>
       <div class="field">
-        <label>Badge colour</label>
+        <label>Accent colour</label>
         <input type="hidden" id="gem-color" value="${curColor}" />
         <div style="display:flex;gap:8px">
           ${colors.map((c) => `
@@ -666,7 +1311,7 @@ const KnowledgeUI = {
           `).join('')}
         </div>
       </div>
-      <button class="btn btn-primary btn-block" onclick="KnowledgeUI.saveGem('${gemId || ''}')">Save Gem</button>
+      <button class="btn btn-primary btn-block" onclick="KnowledgeUI.saveGem('${gemId || ''}')">Save Skill</button>
     `);
   },
 
@@ -676,7 +1321,7 @@ const KnowledgeUI = {
     const instructions = document.getElementById('gem-inst')?.value.trim();
     const color = document.getElementById('gem-color')?.value || '#1a73e8';
 
-    if (!name || !instructions) return App.toast('Name and instructions are required.');
+    if (!name || !instructions) return App.toast('नाव आणि नियम (Instructions) दोन्ही लिहा.');
 
     if (gemId) {
       const g = Store.state.gems.find((x) => x.id === gemId);
@@ -693,28 +1338,35 @@ const KnowledgeUI = {
         description,
         instructions,
         color,
+        icon: 'file-text',
+        active: true,
         author: 'You',
         builtin: false
       });
     }
     Store.save();
     App.closeModal();
+    this.gemTab = 'skills';
     this.renderGems();
-    App.toast('Gem saved');
+    App.toast('Skill सेव्ह झालं');
   },
 
   deleteGem(gemId) {
-    if (!confirm('Delete this Gem?')) return;
+    if (!confirm('हे Skill कायमचे काढायचे का?')) return;
     Store.state.gems = Store.state.gems.filter((g) => g.id !== gemId);
     Store.save();
     this.renderGems();
-    App.toast('Gem deleted');
+    App.toast('Skill काढले');
   },
 
   launchGem(gemId) {
-    App.newChat({ gemId });
     const g = Store.state.gems.find((x) => x.id === gemId);
-    if (g) App.toast(`Launched Gem: ${g.name}`);
+    if (g && g.active === false) {
+      g.active = true;
+      Store.save();
+    }
+    App.newChat({ gemId });
+    if (g) App.toast(`Skill सुरू: ${g.name}`);
   },
 
   /* ---------- STUDENTS / GUIDED LEARNING HUB (Gemini Layout + Integrated Study Notebooks) ---------- */

@@ -1844,6 +1844,11 @@ const App = {
         }
       }
     }
+    // 6b. Library sub-page (Documents / Styles) -> Library main
+    if (this.currentView === 'library' && typeof StudioUI !== 'undefined' && StudioUI.libView && StudioUI.libView !== 'home') {
+      StudioUI.renderLibrary('home');
+      return true;
+    }
     // 7. Any non-chat view -> previous view (or Home chat)
     if (this.currentView !== 'chat') {
       const prev = this._viewStack.length > 0 ? this._viewStack.pop() : 'chat';

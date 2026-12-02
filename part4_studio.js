@@ -323,58 +323,289 @@ const StudioUI = {
   },
 
   /* =========================================================================
-     2. LIBRARY (Artifacts, Reusable Styles, 3-Column Media Gallery)
+     2. LIBRARY (Gemini Unified Layout: Documents + 3-Col Media Wall + Styles)
      ========================================================================= */
-  renderLibrary(tab = null) {
-    if (tab) this.libTab = tab;
+  libView: 'home', // 'home' | 'documents' | 'styles'
+
+  _fmtLibDate(ts) {
+    try {
+      const d = new Date(ts || Date.now());
+      const day = d.getDate();
+      const mon = d.toLocaleString('en-GB', { month: 'short' });
+      const yr = d.getFullYear();
+      const time = d.toLocaleString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true }).toLowerCase();
+      return `${day} ${mon} ${yr}, ${time}`;
+    } catch (_) {
+      return '';
+    }
+  },
+
+  renderLibrary(sub = null) {
     const pane = document.getElementById('view-library');
     if (!pane) return;
 
+    const scrollToMedia = (sub === 'media');
+    if (sub === 'documents') this.libView = 'documents';
+    else if (sub === 'styles') this.libView = 'styles';
+    else this.libView = 'home';
+
+    if (this.libView === 'documents') {
+      this._renderLibAllDocuments(pane);
+      return;
+    }
+    if (this.libView === 'styles') {
+      this._renderLibAllStyles(pane);
+      return;
+    }
+
+    const docs = [...(Store.state.artifacts || [])].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    const topDocs = docs.slice(0, 3);
+    const styles = Store.state.styles || [];
+
+    const docsHtml = topDocs.length === 0
+      ? `<div class="lib-empty-card" onclick="App.navigate('canvas')">
+           <div class="lib-doc-icon-box"><i data-lucide="code-2"></i></div>
+           <div class="lib-doc-meta">
+             <div class="lib-doc-title">No saved documents yet</div>
+             <div class="lib-doc-date">Tap to create your first Canvas or Deep Research doc</div>
+           </div>
+         </div>`
+      : topDocs.map((a) => `
+          <div class="lib-doc-card">
+            <div class="lib-doc-main" onclick="StudioUI.openArtifactInCanvas('${a.id}')">
+              <div class="lib-doc-icon-box">
+                <i data-lucide="${a.type === 'markdown' ? 'file-text' : 'code-2'}"></i>
+              </div>
+              <div class="lib-doc-meta">
+                <div class="lib-doc-title">${MD.escapeHtml(a.title)}</div>
+                <div class="lib-doc-date">${MD.escapeHtml(this._fmtLibDate(a.updatedAt))}</div>
+              </div>
+            </div>
+            <button type="button" class="icon-btn sm" title="Options" onclick="StudioUI.openArtifactSheet('${a.id}')">
+              <i data-lucide="more-vertical"></i>
+            </button>
+          </div>
+        `).join('');
+
+    const stylesRowHtml = styles.length > 0
+      ? `<div class="lib-section-head" style="margin-top:26px">
+           <span class="lib-section-title">Styles</span>
+           <button type="button" class="lib-circle-arrow" title="All styles" onclick="StudioUI.renderLibrary('styles')">
+             <i data-lucide="chevron-right"></i>
+           </button>
+         </div>
+         <div class="lib-styles-strip">
+           ${styles.map((s) => `
+             <button type="button" class="lib-style-chip" onclick="StudioUI.applyStyleToChat('${s.id}')">
+               <i data-lucide="sparkles" style="width:14px;height:14px;color:var(--accent)"></i>
+               <span>${MD.escapeHtml(s.name)}</span>
+             </button>
+           `).join('')}
+           <button type="button" class="lib-style-chip add" onclick="StudioUI.openStyleModal()">
+             <i data-lucide="plus" style="width:14px;height:14px"></i>
+             <span>New style</span>
+           </button>
+         </div>`
+      : '';
+
     pane.innerHTML = `
-      <header class="top-bar">
+      <header class="top-bar centered-bar">
         <div class="top-bar-left">
-          <button class="icon-btn" onclick="App.openSidebar()"><i data-lucide="menu"></i></button>
-          <span class="top-bar-title">Library</span>
+          <button type="button" class="icon-btn" onclick="App.openSidebar()"><i data-lucide="menu"></i></button>
+          <button type="button" class="icon-btn auto-back-btn" title="Back" onclick="App.goBack()"><i data-lucide="arrow-left"></i></button>
         </div>
+        <span class="top-bar-title centered-title">Library</span>
         <div class="top-bar-right">
-          ${this.libTab === 'styles' ? `<button class="btn btn-primary btn-sm" onclick="StudioUI.openStyleModal()">+ Style</button>` : ''}
-          ${this.libTab === 'artifacts' ? `<button class="btn btn-primary btn-sm" onclick="App.navigate('canvas')">+ Canvas</button>` : ''}
+          <button type="button" class="icon-btn" title="Create new" onclick="StudioUI.openLibraryAddSheet()">
+            <i data-lucide="plus"></i>
+          </button>
         </div>
       </header>
 
-      <div class="tab-bar">
-        <button class="tab-btn ${this.libTab === 'artifacts' ? 'active' : ''}" onclick="StudioUI.renderLibrary('artifacts')">Artifacts</button>
-        <button class="tab-btn ${this.libTab === 'styles' ? 'active' : ''}" onclick="StudioUI.renderLibrary('styles')">Styles</button>
-        <button class="tab-btn ${this.libTab === 'media' ? 'active' : ''}" onclick="StudioUI.renderLibrary('media')">Media</button>
-      </div>
+      <div id="library-scroll" class="page-scroll lib-scroll">
+        <div class="lib-section-head">
+          <span class="lib-section-title">Documents</span>
+          <button type="button" class="lib-circle-arrow" title="All documents" onclick="StudioUI.renderLibrary('documents')">
+            <i data-lucide="chevron-right"></i>
+          </button>
+        </div>
 
-      <div id="library-body" class="page-scroll"></div>
+        <div class="lib-docs-stack">
+          ${docsHtml}
+        </div>
+
+        <div id="lib-media-section" class="lib-section-head" style="margin-top:26px">
+          <span class="lib-section-title">Media</span>
+          <button type="button" class="lib-circle-arrow" title="Create image" onclick="App.navigate('images')">
+            <i data-lucide="plus"></i>
+          </button>
+        </div>
+
+        <div id="lib-media-slot">
+          <div style="text-align:center;color:var(--text-secondary);padding:18px;font-size:13px">Loading media...</div>
+        </div>
+
+        ${stylesRowHtml}
+      </div>
     `;
 
-    const body = document.getElementById('library-body');
-    if (this.libTab === 'artifacts') this._renderLibArtifacts(body);
-    else if (this.libTab === 'styles') this._renderLibStyles(body);
-    else this._renderLibMedia(body);
+    App.refreshIcons();
+    this._fillLibMediaWall(scrollToMedia);
+  },
 
+  async _fillLibMediaWall(scrollToMedia = false) {
+    const slot = document.getElementById('lib-media-slot');
+    if (!slot) return;
+    const items = (await MediaDB.getAll('media')).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    if (items.length === 0) {
+      slot.innerHTML = `
+        <div class="lib-empty-card" onclick="App.navigate('images')">
+          <div class="lib-doc-icon-box"><i data-lucide="image"></i></div>
+          <div class="lib-doc-meta">
+            <div class="lib-doc-title">No media saved yet</div>
+            <div class="lib-doc-date">Create images in Images studio or upload photos in Chat</div>
+          </div>
+        </div>`;
+      App.refreshIcons();
+    } else {
+      slot.innerHTML = `
+        <div class="lib-media-wall">
+          ${items.map((m) => `
+            <button type="button" class="lib-media-tile" onclick="StudioUI.openLightbox('${m.id}', this.querySelector('img').src)">
+              <img src="${m.dataUrl}" alt="${MD.escapeHtml(m.name)}" loading="lazy" />
+            </button>
+          `).join('')}
+        </div>`;
+    }
+
+    if (scrollToMedia) {
+      setTimeout(() => {
+        document.getElementById('lib-media-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 60);
+    }
+  },
+
+  _renderLibAllDocuments(pane) {
+    const docs = [...(Store.state.artifacts || [])].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    pane.innerHTML = `
+      <header class="top-bar centered-bar">
+        <div class="top-bar-left">
+          <button type="button" class="icon-btn" onclick="StudioUI.renderLibrary('home')"><i data-lucide="arrow-left"></i></button>
+        </div>
+        <span class="top-bar-title centered-title">Documents</span>
+        <div class="top-bar-right">
+          <button type="button" class="icon-btn" title="New Canvas" onclick="App.navigate('canvas')"><i data-lucide="plus"></i></button>
+        </div>
+      </header>
+      <div class="page-scroll lib-scroll">
+        <div class="lib-docs-stack">
+          ${docs.length === 0
+            ? `<div class="lib-empty-card" onclick="App.navigate('canvas')">
+                 <div class="lib-doc-icon-box"><i data-lucide="code-2"></i></div>
+                 <div class="lib-doc-meta">
+                   <div class="lib-doc-title">No saved documents yet</div>
+                   <div class="lib-doc-date">Tap to open Canvas and create a document</div>
+                 </div>
+               </div>`
+            : docs.map((a) => `
+                <div class="lib-doc-card">
+                  <div class="lib-doc-main" onclick="StudioUI.openArtifactInCanvas('${a.id}')">
+                    <div class="lib-doc-icon-box"><i data-lucide="${a.type === 'markdown' ? 'file-text' : 'code-2'}"></i></div>
+                    <div class="lib-doc-meta">
+                      <div class="lib-doc-title">${MD.escapeHtml(a.title)}</div>
+                      <div class="lib-doc-date">${MD.escapeHtml(this._fmtLibDate(a.updatedAt))}</div>
+                    </div>
+                  </div>
+                  <button type="button" class="icon-btn sm" title="Options" onclick="StudioUI.openArtifactSheet('${a.id}')">
+                    <i data-lucide="more-vertical"></i>
+                  </button>
+                </div>
+              `).join('')}
+        </div>
+      </div>
+    `;
     App.refreshIcons();
   },
 
-  _renderLibArtifacts(body) {
-    const list = [...(Store.state.artifacts || [])].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
-    if (list.length === 0) {
-      body.innerHTML = `<div class="card" style="text-align:center;color:var(--text-secondary);padding:28px">No saved Canvas or Research artifacts yet.</div>`;
-      return;
-    }
-    body.innerHTML = list.map((a) => `
-      <div class="card" style="display:flex;align-items:center;justify-content:space-between;gap:10px">
-        <div style="min-width:0;flex:1;cursor:pointer" onclick="StudioUI.openArtifactInCanvas('${a.id}')">
-          <div style="font-size:15px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${MD.escapeHtml(a.title)}</div>
-          <div style="font-size:12px;color:var(--text-secondary);margin-top:2px">${(a.type || 'html').toUpperCase()} &bull; ${new Date(a.updatedAt).toLocaleDateString()}</div>
+  _renderLibAllStyles(pane) {
+    const styles = Store.state.styles || [];
+    pane.innerHTML = `
+      <header class="top-bar centered-bar">
+        <div class="top-bar-left">
+          <button type="button" class="icon-btn" onclick="StudioUI.renderLibrary('home')"><i data-lucide="arrow-left"></i></button>
         </div>
-        <button class="btn btn-secondary btn-sm" onclick="StudioUI.openArtifactInCanvas('${a.id}')">Open</button>
-        <button class="icon-btn sm" onclick="StudioUI.deleteArtifact('${a.id}')"><i data-lucide="trash-2" style="color:var(--danger)"></i></button>
+        <span class="top-bar-title centered-title">Styles</span>
+        <div class="top-bar-right">
+          <button type="button" class="icon-btn" title="New Style" onclick="StudioUI.openStyleModal()"><i data-lucide="plus"></i></button>
+        </div>
+      </header>
+      <div class="page-scroll">
+        ${styles.map((s) => `
+          <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+              <strong style="font-size:15px">${MD.escapeHtml(s.name)}</strong>
+              <div style="display:flex;gap:6px">
+                <button class="btn btn-primary btn-sm" onclick="StudioUI.applyStyleToChat('${s.id}')">Use</button>
+                <button class="icon-btn sm" onclick="StudioUI.deleteStyle('${s.id}')"><i data-lucide="trash-2" style="color:var(--danger)"></i></button>
+              </div>
+            </div>
+            <div style="font-size:13px;color:var(--text-secondary)">${MD.escapeHtml(s.prompt)}</div>
+          </div>
+        `).join('') || `<div class="card" style="text-align:center;color:var(--text-secondary)">No reusable styles yet.</div>`}
       </div>
-    `).join('');
+    `;
+    App.refreshIcons();
+  },
+
+  openLibraryAddSheet() {
+    App.openSheet(`
+      <div class="sheet-list">
+        <button class="sheet-row" onclick="App.closeAllSheets();App.navigate('canvas')">
+          <div class="sheet-row-left">
+            <i data-lucide="code-2" style="color:var(--accent)"></i>
+            <div>
+              <div class="sheet-row-title">New Canvas Document</div>
+              <div class="sheet-row-sub">Create live HTML preview or Markdown doc</div>
+            </div>
+          </div>
+        </button>
+        <button class="sheet-row" onclick="App.closeAllSheets();App.navigate('images')">
+          <div class="sheet-row-left">
+            <i data-lucide="image" style="color:#fbbc04"></i>
+            <div>
+              <div class="sheet-row-title">Create Image</div>
+              <div class="sheet-row-sub">Generate artwork in Images Studio</div>
+            </div>
+          </div>
+        </button>
+        <button class="sheet-row" onclick="App.closeAllSheets();StudioUI.openStyleModal()">
+          <div class="sheet-row-left">
+            <i data-lucide="sparkles" style="color:#c58af9"></i>
+            <div>
+              <div class="sheet-row-title">New Reusable Style</div>
+              <div class="sheet-row-sub">Save a formatting or tone preset for chats</div>
+            </div>
+          </div>
+        </button>
+      </div>
+    `);
+  },
+
+  openArtifactSheet(id) {
+    const a = Store.state.artifacts.find((x) => x.id === id);
+    if (!a) return;
+    App.openSheet(`
+      <div style="font-size:15px;font-weight:600;margin-bottom:4px">${MD.escapeHtml(a.title)}</div>
+      <div style="font-size:12px;color:var(--text-secondary);margin-bottom:12px">${MD.escapeHtml(this._fmtLibDate(a.updatedAt))}</div>
+      <div class="sheet-list">
+        <button class="sheet-row" onclick="App.closeAllSheets();StudioUI.openArtifactInCanvas('${a.id}')">
+          <div class="sheet-row-left"><i data-lucide="external-link" style="color:var(--accent)"></i><div class="sheet-row-title">Open in Canvas</div></div>
+        </button>
+        <button class="sheet-row danger" onclick="App.closeAllSheets();StudioUI.deleteArtifact('${a.id}')">
+          <div class="sheet-row-left"><i data-lucide="trash-2"></i><div class="sheet-row-title">Delete document</div></div>
+        </button>
+      </div>
+    `);
   },
 
   openArtifactInCanvas(id) {
@@ -387,23 +618,8 @@ const StudioUI = {
   deleteArtifact(id) {
     Store.state.artifacts = Store.state.artifacts.filter((x) => x.id !== id);
     Store.save();
-    this.renderLibrary('artifacts');
-  },
-
-  _renderLibStyles(body) {
-    const styles = Store.state.styles || [];
-    body.innerHTML = styles.map((s) => `
-      <div class="card">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
-          <strong style="font-size:15px">${MD.escapeHtml(s.name)}</strong>
-          <div style="display:flex;gap:6px">
-            <button class="btn btn-primary btn-sm" onclick="StudioUI.applyStyleToChat('${s.id}')">Use</button>
-            <button class="icon-btn sm" onclick="StudioUI.deleteStyle('${s.id}')"><i data-lucide="trash-2" style="color:var(--danger)"></i></button>
-          </div>
-        </div>
-        <div style="font-size:13px;color:var(--text-secondary)">${MD.escapeHtml(s.prompt)}</div>
-      </div>
-    `).join('') || `<div class="card" style="text-align:center;color:var(--text-secondary)">No reusable styles yet.</div>`;
+    this.renderLibrary(this.libView === 'documents' ? 'documents' : 'home');
+    App.toast('Document deleted');
   },
 
   openStyleModal() {
@@ -421,7 +637,7 @@ const StudioUI = {
     Store.state.styles.unshift({ id: Store.uid('style'), name, prompt });
     Store.save();
     App.closeModal();
-    this.renderLibrary('styles');
+    this.renderLibrary(this.libView);
   },
 
   applyStyleToChat(id) {
@@ -434,32 +650,14 @@ const StudioUI = {
   deleteStyle(id) {
     Store.state.styles = Store.state.styles.filter((x) => x.id !== id);
     Store.save();
-    this.renderLibrary('styles');
-  },
-
-  async _renderLibMedia(body) {
-    body.innerHTML = `<div style="text-align:center;color:var(--text-secondary);padding:20px">Loading media gallery...</div>`;
-    const items = (await MediaDB.getAll('media')).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
-    if (items.length === 0) {
-      body.innerHTML = `<div class="card" style="text-align:center;color:var(--text-secondary);padding:28px">No images in gallery yet. Generate one in Images or upload in Chat.</div>`;
-      return;
-    }
-    body.innerHTML = `
-      <div class="media-grid">
-        ${items.map((m) => `
-          <div class="media-tile" onclick="StudioUI.openLightbox('${m.id}', this.querySelector('img').src)">
-            <img src="${m.dataUrl}" alt="${MD.escapeHtml(m.name)}" loading="lazy" />
-          </div>
-        `).join('')}
-      </div>
-    `;
+    this.renderLibrary(this.libView);
   },
 
   openLightbox(mediaId, dataUrl) {
     App.openModal('Media Preview', `
       <img src="${dataUrl}" style="width:100%;border-radius:14px;display:block;margin-bottom:12px" />
       <div style="display:flex;gap:8px">
-        <a class="btn btn-primary" style="flex:1;text-decoration:none" href="${dataUrl}" download="gemini-media.png">Download</a>
+        <a class="btn btn-primary" style="flex:1;text-decoration:none" href="${dataUrl}" download="cherry-media.png">Download</a>
         ${mediaId ? `<button class="btn btn-danger" onclick="StudioUI.deleteMediaItem('${mediaId}')">Delete</button>` : ''}
       </div>
     `);
@@ -468,7 +666,7 @@ const StudioUI = {
   async deleteMediaItem(id) {
     await MediaDB.del('media', id);
     App.closeModal();
-    if (App.currentView === 'library') this.renderLibrary('media');
+    if (App.currentView === 'library') this.renderLibrary('home');
     App.toast('Image removed');
   },
 
