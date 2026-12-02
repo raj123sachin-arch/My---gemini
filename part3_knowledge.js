@@ -74,47 +74,98 @@ const KnowledgeUI = {
     App.refreshIcons();
   },
 
-  openNewNotebookModal() {
+  _newNbCategory: 'ideas',
+
+  openNewNotebookModal(defaultCat = null) {
     App.closeSidebar();
-    App.openModal('What are you working on?', `
-      <div class="field">
-        <label>Notebook name</label>
-        <input id="new-nb-title" class="input" placeholder="e.g. Spoken English, Hydroponics Notes, Exam Prep..." onkeydown="if(event.key==='Enter')KnowledgeUI.createNotebook()" />
+    this._newNbCategory = defaultCat || (App.currentView === 'students' ? 'study' : 'ideas');
+
+    App.openFullscreenModal(`
+      <div class="nb-create-screen" onclick="event.stopPropagation()">
+        <header class="nb-create-top">
+          <button type="button" class="nb-circle-btn" title="Back" onclick="App.closeModal()">
+            <i data-lucide="arrow-left"></i>
+          </button>
+        </header>
+
+        <div class="nb-create-body">
+          <div class="nb-create-icon"><i data-lucide="book-open"></i></div>
+          <div class="nb-create-heading">What are you working on?</div>
+          <input
+            id="new-nb-title"
+            class="nb-create-title-input"
+            type="text"
+            placeholder="New notebook"
+            autocomplete="off"
+            oninput="KnowledgeUI._syncNewNbBtn()"
+            onkeydown="if(event.key==='Enter')KnowledgeUI.createNotebook()"
+          />
+
+          <div class="nb-type-grid">
+            <button type="button" id="nb-type-ideas" class="nb-type-card ${this._newNbCategory === 'ideas' ? 'selected' : ''}" onclick="KnowledgeUI._selectNewNbType('ideas')">
+              <div class="nb-type-top">
+                <i data-lucide="lightbulb"></i>
+                <span class="nb-type-check"><i data-lucide="check"></i></span>
+              </div>
+              <div class="nb-type-copy">
+                <div class="nb-type-title">Organise your ideas</div>
+                <div class="nb-type-desc">Group chats by topic and ground on your sources.</div>
+              </div>
+            </button>
+
+            <button type="button" id="nb-type-study" class="nb-type-card ${this._newNbCategory === 'study' ? 'selected' : ''}" onclick="KnowledgeUI._selectNewNbType('study')">
+              <div class="nb-type-top">
+                <i data-lucide="graduation-cap"></i>
+                <span class="nb-type-check"><i data-lucide="check"></i></span>
+              </div>
+              <div class="nb-type-copy">
+                <div class="nb-type-title">Study and learn</div>
+                <div class="nb-type-desc">Turn notes &amp; PDFs into study guides, quizzes &amp; goals.</div>
+              </div>
+            </button>
+          </div>
+        </div>
+
+        <footer class="nb-create-footer">
+          <button type="button" id="btn-create-nb-submit" class="nb-create-submit" disabled onclick="KnowledgeUI.createNotebook()">
+            Create notebook
+          </button>
+        </footer>
       </div>
-      <div class="field">
-        <label>Optional initial source text</label>
-        <textarea id="new-nb-text" class="textarea" placeholder="Paste notes or leave blank to upload PDFs/files inside..."></textarea>
-      </div>
-      <button class="btn btn-primary btn-block" onclick="KnowledgeUI.createNotebook()">Create Notebook</button>
     `);
+
+    setTimeout(() => document.getElementById('new-nb-title')?.focus(), 70);
+  },
+
+  _selectNewNbType(cat) {
+    this._newNbCategory = cat === 'study' ? 'study' : 'ideas';
+    document.getElementById('nb-type-ideas')?.classList.toggle('selected', this._newNbCategory === 'ideas');
+    document.getElementById('nb-type-study')?.classList.toggle('selected', this._newNbCategory === 'study');
+  },
+
+  _syncNewNbBtn() {
+    const val = (document.getElementById('new-nb-title')?.value || '').trim();
+    const btn = document.getElementById('btn-create-nb-submit');
+    if (btn) {
+      btn.disabled = !val;
+      btn.classList.toggle('ready', Boolean(val));
+    }
   },
 
   async createNotebook() {
     const title = document.getElementById('new-nb-title')?.value.trim();
-    const initText = document.getElementById('new-nb-text')?.value.trim();
-    if (!title) return App.toast('Enter a notebook name');
+    if (!title) return App.toast('नोटबुकचं नाव लिहा.');
 
     const nb = {
       id: Store.uid('nb'),
       title,
+      category: this._newNbCategory || 'ideas',
+      studyGoal: '',
       updatedAt: Date.now(),
       sources: [],
       messages: [],
       studio: {}
     };
-
-    if (initText) {
-      const blobId = Store.uid('blob');
-      await MediaDB.put('blobs', { id: blobId, text: initText, mimeType: 'text/plain' });
-      nb.sources.push({
-        id: Store.uid('src'),
-        name: 'Initial Notes',
-        type: 'text',
-        preview: initText.slice(0, 120),
-        blobId,
-        selected: true
-      });
-    }
 
     Store.state.notebooks.unshift(nb);
     Store.state.activeNotebookId = nb.id;
@@ -672,7 +723,12 @@ const KnowledgeUI = {
     if (!pane) return;
     pane.classList.add('is-studio-glow');
 
-    const nbs = [...(Store.state.notebooks || [])].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    const nbs = [...(Store.state.notebooks || [])].sort((a, b) => {
+      const aStu = a.category === 'study' ? 1 : 0;
+      const bStu = b.category === 'study' ? 1 : 0;
+      if (bStu !== aStu) return bStu - aStu;
+      return (b.updatedAt || 0) - (a.updatedAt || 0);
+    });
     const nbRowsHtml = nbs.length === 0
       ? `<div class="stu-nb-empty">
            <div style="font-size:14.5px;font-weight:500;margin-bottom:4px">No study notebooks yet</div>
@@ -735,7 +791,7 @@ const KnowledgeUI = {
 
         <div class="stu-nb-header">
           <span class="stu-nb-heading">Your study notebooks</span>
-          <button type="button" class="stu-new-nb-pill" onclick="KnowledgeUI.openNewNotebookModal()">
+          <button type="button" class="stu-new-nb-pill" onclick="KnowledgeUI.openNewNotebookModal('study')">
             <i data-lucide="plus" style="width:16px;height:16px"></i>
             <span>New notebook</span>
           </button>

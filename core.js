@@ -3035,6 +3035,7 @@ const App = {
   openModal(title, bodyHtml) {
     const root = document.getElementById('modal-root');
     if (root.classList.contains('hidden')) this._pushHistory('modal');
+    root.classList.remove('fullscreen');
     root.innerHTML = `
       <div class="modal-card" onclick="event.stopPropagation()">
         <div class="modal-header">
@@ -3049,9 +3050,20 @@ const App = {
     this.refreshIcons();
   },
 
+  openFullscreenModal(bodyHtml) {
+    const root = document.getElementById('modal-root');
+    if (root.classList.contains('hidden')) this._pushHistory('modal');
+    root.classList.add('fullscreen');
+    root.innerHTML = bodyHtml;
+    root.onclick = null;
+    root.classList.remove('hidden');
+    this.refreshIcons();
+  },
+
   closeModal() {
     const root = document.getElementById('modal-root');
     if (typeof ChatUI !== 'undefined' && ChatUI.stopCameraStream) ChatUI.stopCameraStream();
+    root.classList.remove('fullscreen');
     root.classList.add('hidden');
     root.innerHTML = '';
   },

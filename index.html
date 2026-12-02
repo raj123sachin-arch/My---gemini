@@ -76,7 +76,10 @@
 
         <div class="sidebar-section">
           <div class="sidebar-section-header">
-            <span class="sidebar-section-label">All</span>
+            <button type="button" class="sidebar-all-toggle" id="btn-sidebar-all-toggle" aria-expanded="true" onclick="ChatUI.toggleSidebarChatsCollapse()">
+              <span>All</span>
+              <i id="sidebar-all-chevron" data-lucide="chevron-down"></i>
+            </button>
             <button class="icon-btn sm" id="btn-chat-filter" title="Filter chats" onclick="ChatUI.cycleChatFilter()">
               <i data-lucide="filter"></i>
             </button>

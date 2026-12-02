@@ -766,89 +766,317 @@ const StudioUI = {
   },
 
   /* =========================================================================
-     5. SCHEDULED TASKS (Run Now + Active-Tab 60s Runner)
+     5. SCHEDULED TASKS (Gemini Clean Layout + Suggested + Floating Task Bar)
      ========================================================================= */
+  schedFilter: 'all', // all | active | paused
+  schedRecording: false,
+  schedRecObj: null,
+
+  _suggestedTasks: [
+    {
+      id: 'sug_oxford',
+      title: 'Daily 5 Oxford Words',
+      desc: 'Get 5 everyday Oxford 3000 English words with Marathi meaning, memory hook & daily sentences.',
+      prompt: 'Give me 5 useful everyday Oxford 3000 English words with natural Marathi meaning, visual memory hook, and 1 daily-life conversational sentence each.',
+      intervalMin: 1440
+    },
+    {
+      id: 'sug_science',
+      title: 'Science & Tech Digest',
+      desc: 'Summarize 3 practical science, horticulture, or AI insights using live web search.',
+      prompt: 'Give me a crisp digest of 3 interesting, practical developments or first-principles insights across AI, science, and electronics in simple Marathi with key takeaways.',
+      intervalMin: 1440
+    },
+    {
+      id: 'sug_review',
+      title: 'Evening 3-Min Review',
+      desc: 'Reflect on today’s work with 3 sharp questions and lock in tomorrow’s top priority.',
+      prompt: 'Ask me 3 sharp reflective questions in Marathi to review today’s productivity and help me lock in tomorrow’s single highest-impact priority.',
+      intervalMin: 1440
+    },
+    {
+      id: 'sug_english_drill',
+      title: 'Daily English Speaking Drill',
+      desc: 'Practice 5 natural daily-life English sentences with Marathi equivalents and a quick quiz.',
+      prompt: 'Give me 5 natural everyday spoken English sentences (universal daily conversation), their natural Marathi equivalents, 1 grammar tip, and a 2-question quick practice drill.',
+      intervalMin: 1440
+    },
+    {
+      id: 'sug_garden',
+      title: 'Weekly Plant & Pond Check',
+      desc: 'Get a seasonal care reminder tailored for Nagpur climate, terrace plants, and outdoor pond.',
+      prompt: 'Give me a concise seasonal weekly care checklist for Nagpur weather covering Adeniums in cinder media, tropical waterlilies in a guppy pond, and terrace composting.',
+      intervalMin: 10080
+    }
+  ],
+
+  _fmtInterval(mins) {
+    if (mins >= 10080) return 'Weekly';
+    if (mins >= 1440) return 'Daily';
+    if (mins >= 60) return `Every ${Math.round(mins / 60)} hr(s)`;
+    return `Every ${mins} min`;
+  },
+
   renderScheduled() {
     const pane = document.getElementById('view-scheduled');
     if (!pane) return;
 
-    const tasks = Store.state.scheduled || [];
-    const starters = [
-      { title: 'Daily 5 Oxford Words', prompt: 'Give me 5 useful everyday Oxford 3000 English words with natural Marathi meaning, memory hook, and 1 daily-life sentence each.', intervalMin: 1440 },
-      { title: 'Evening 3-Min Review', prompt: 'Ask me 3 sharp reflective questions to review today’s productivity and plan tomorrow’s top 1 priority.', intervalMin: 1440 }
-    ];
+    const allTasks = Store.state.scheduled || [];
+    let tasks = [...allTasks];
+    if (this.schedFilter === 'active') tasks = tasks.filter((t) => t.enabled);
+    if (this.schedFilter === 'paused') tasks = tasks.filter((t) => !t.enabled);
+
+    const filterLabel = this.schedFilter === 'all' ? '' : `<div class="sched-filter-chip">Showing: ${this.schedFilter === 'active' ? 'Active' : 'Paused'} <button type="button" onclick="StudioUI.setSchedFilter('all')">&times;</button></div>`;
+
+    const myTasksHtml = tasks.length > 0
+      ? `<div class="sched-section-label">Your scheduled tasks (${tasks.length})</div>
+         <div class="sched-stack">
+           ${tasks.map((t) => `
+             <div class="sched-card">
+               <div class="sched-card-top">
+                 <div class="sched-card-title">${MD.escapeHtml(t.title)}</div>
+                 <button type="button" class="switch ${t.enabled ? 'on' : ''}" onclick="StudioUI.toggleTask('${t.id}')"></button>
+               </div>
+               <div class="sched-card-desc">${MD.escapeHtml(t.prompt)}</div>
+               <div class="sched-card-foot">
+                 <span class="sched-card-meta">${this._fmtInterval(t.intervalMin)} &bull; ${t.lastRunAt ? 'Last: ' + new Date(t.lastRunAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Ready'}</span>
+                 <div style="display:flex;align-items:center;gap:6px">
+                   <button type="button" class="btn btn-primary btn-sm" onclick="StudioUI.runTaskNow('${t.id}')">Run Now</button>
+                   <button type="button" class="icon-btn sm" title="Edit task" onclick="StudioUI.openEditTaskModal('${t.id}')"><i data-lucide="pencil"></i></button>
+                   <button type="button" class="icon-btn sm" title="Delete task" onclick="StudioUI.deleteTask('${t.id}')"><i data-lucide="trash-2" style="color:var(--danger)"></i></button>
+                 </div>
+               </div>
+             </div>
+           `).join('')}
+         </div>`
+      : (allTasks.length > 0
+          ? `<div class="sched-card" style="text-align:center;color:var(--text-secondary);margin-bottom:14px">No ${this.schedFilter} tasks right now.</div>`
+          : '');
 
     pane.innerHTML = `
-      <header class="top-bar">
+      <header class="top-bar centered-bar">
         <div class="top-bar-left">
-          <button class="icon-btn" onclick="App.openSidebar()"><i data-lucide="menu"></i></button>
-          <span class="top-bar-title">Scheduled</span>
+          <button type="button" class="icon-btn" onclick="App.openSidebar()"><i data-lucide="menu"></i></button>
+          <button type="button" class="icon-btn auto-back-btn" title="Back" onclick="App.goBack()"><i data-lucide="arrow-left"></i></button>
         </div>
+        <span class="top-bar-title centered-title">Scheduled</span>
         <div class="top-bar-right">
-          <button class="btn btn-primary btn-sm" onclick="StudioUI.openNewTaskModal()">+ New Task</button>
+          <button type="button" class="icon-btn" title="Filter &amp; Auto-run settings" onclick="StudioUI.openSchedFilterSheet()">
+            <i data-lucide="filter"></i>
+          </button>
         </div>
       </header>
-      <div class="page-scroll">
-        <div class="card" style="font-size:13px;color:var(--text-secondary)">
-          Auto-run is <strong>${Store.state.settings.tasks.autoRun ? 'ON' : 'OFF'}</strong> (runs automatically while this PWA is open, or tap <strong>Run Now</strong> anytime).
-        </div>
 
-        ${tasks.length === 0
-          ? `<div class="section-heading">Suggested Quick Tasks</div>
-             ${starters.map((s) => `
-               <div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:10px">
-                 <div>
-                   <div style="font-weight:600;font-size:15px">${MD.escapeHtml(s.title)}</div>
-                   <div style="font-size:12.5px;color:var(--text-secondary)">${MD.escapeHtml(s.prompt.slice(0, 80))}...</div>
-                 </div>
-                 <button class="btn btn-secondary btn-sm" onclick="StudioUI.addStarterTask('${MD.escapeHtml(s.title)}', decodeURIComponent('${encodeURIComponent(s.prompt)}'), ${s.intervalMin})">Add</button>
-               </div>
-             `).join('')}`
-          : tasks.map((t) => `
-              <div class="card">
-                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px">
-                  <div style="font-weight:600;font-size:15px">${MD.escapeHtml(t.title)}</div>
-                  <button class="switch ${t.enabled ? 'on' : ''}" onclick="StudioUI.toggleTask('${t.id}')"></button>
-                </div>
-                <div style="font-size:13px;color:var(--text-secondary);margin-bottom:10px">${MD.escapeHtml(t.prompt)}</div>
-                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
-                  <span style="font-size:12px;color:var(--text-muted)">Every ${t.intervalMin >= 60 ? (t.intervalMin / 60) + ' hr(s)' : t.intervalMin + ' min'} &bull; ${t.lastRunAt ? 'Last: ' + new Date(t.lastRunAt).toLocaleTimeString() : 'Never run'}</span>
-                  <div style="display:flex;gap:6px">
-                    <button class="btn btn-primary btn-sm" onclick="StudioUI.runTaskNow('${t.id}')">Run Now</button>
-                    <button class="icon-btn sm" onclick="StudioUI.deleteTask('${t.id}')"><i data-lucide="trash-2" style="color:var(--danger)"></i></button>
-                  </div>
-                </div>
-              </div>
-            `).join('')
-        }
+      <div class="page-scroll" style="padding-bottom:112px">
+        <p class="sched-intro">
+          Let Cherry handle routines, track updates and take action for you.
+          <button type="button" class="sched-learn-more" onclick="StudioUI.openSchedLearnMore()">Learn more</button>
+        </p>
+
+        ${filterLabel}
+        ${myTasksHtml}
+
+        <div class="sched-section-label">Suggested</div>
+        <div class="sched-stack">
+          ${this._suggestedTasks.map((s) => `
+            <button type="button" class="sched-card clickable" onclick="StudioUI.openSuggestedTaskModal('${s.id}')">
+              <div class="sched-card-title">${MD.escapeHtml(s.title)}</div>
+              <div class="sched-card-desc">${MD.escapeHtml(s.desc)}</div>
+            </button>
+          `).join('')}
+        </div>
+      </div>
+
+      <div class="sched-float-dock">
+        <div class="prompt-capsule studio-capsule sched-float-pill">
+          <input
+            id="sched-describe-input"
+            type="text"
+            class="prompt-textarea sched-float-input"
+            placeholder="Describe a task"
+            oninput="StudioUI.syncSchedPrimaryBtn(this)"
+            onkeydown="if(event.key==='Enter'){event.preventDefault();StudioUI.handleSchedPrimaryAction();}"
+          />
+          <button type="button" class="icon-btn sm mic-btn ${this.schedRecording ? 'recording' : ''}" id="btn-sched-mic" title="Voice input" onclick="StudioUI.toggleSchedMic()">
+            <i data-lucide="mic"></i>
+          </button>
+          <button type="button" class="prompt-send-btn live-idle" id="btn-sched-primary" data-mode="live" title="Describe with voice or create task" onclick="StudioUI.handleSchedPrimaryAction()">
+            <i data-lucide="audio-lines"></i>
+          </button>
+        </div>
       </div>
     `;
     App.refreshIcons();
   },
 
-  openNewTaskModal() {
-    App.openModal('New Scheduled Task', `
-      <div class="field"><label>Task title</label><input id="task-title" class="input" placeholder="e.g. Morning Vocab Drill" /></div>
-      <div class="field"><label>Prompt to run</label><textarea id="task-prompt" class="textarea" placeholder="Exact prompt Gemini should run..."></textarea></div>
-      <div class="field">
-        <label>Repeat interval</label>
-        <select id="task-interval" class="select">
-          <option value="15">Every 15 minutes (testing)</option>
-          <option value="60">Every 1 hour</option>
-          <option value="360">Every 6 hours</option>
-          <option value="1440" selected>Daily (24 hours)</option>
-        </select>
+  setSchedFilter(f) {
+    this.schedFilter = f;
+    App.closeAllSheets();
+    this.renderScheduled();
+  },
+
+  openSchedFilterSheet() {
+    const autoOn = Boolean(Store.state.settings.tasks.autoRun);
+    App.openSheet(`
+      <div style="font-size:15.5px;font-weight:600;margin-bottom:10px">Filter &amp; Automation</div>
+      <div class="sheet-list">
+        <button class="sheet-row" onclick="StudioUI.setSchedFilter('all')">
+          <div class="sheet-row-left"><i data-lucide="list"></i><div class="sheet-row-title">All tasks</div></div>
+          ${this.schedFilter === 'all' ? '<i data-lucide="check" style="color:var(--accent)"></i>' : ''}
+        </button>
+        <button class="sheet-row" onclick="StudioUI.setSchedFilter('active')">
+          <div class="sheet-row-left"><i data-lucide="play-circle"></i><div class="sheet-row-title">Active tasks</div></div>
+          ${this.schedFilter === 'active' ? '<i data-lucide="check" style="color:var(--accent)"></i>' : ''}
+        </button>
+        <button class="sheet-row" onclick="StudioUI.setSchedFilter('paused')">
+          <div class="sheet-row-left"><i data-lucide="pause-circle"></i><div class="sheet-row-title">Paused tasks</div></div>
+          ${this.schedFilter === 'paused' ? '<i data-lucide="check" style="color:var(--accent)"></i>' : ''}
+        </button>
+        <div class="sheet-row" style="cursor:default;border-top:1px solid var(--border-subtle);margin-top:6px;padding-top:14px">
+          <div class="sheet-row-left">
+            <i data-lucide="clock" style="color:var(--accent)"></i>
+            <div>
+              <div class="sheet-row-title">Auto-run while app is open</div>
+              <div class="sheet-row-sub">Checks due tasks every 60s automatically</div>
+            </div>
+          </div>
+          <button class="switch ${autoOn ? 'on' : ''}" onclick="StudioUI.toggleSchedAutoRun(this)"></button>
+        </div>
       </div>
-      <button class="btn btn-primary btn-block" onclick="StudioUI.saveNewTask()">Create Task</button>
     `);
   },
 
-  saveNewTask() {
+  toggleSchedAutoRun(btn) {
+    Store.state.settings.tasks.autoRun = !Store.state.settings.tasks.autoRun;
+    Store.save();
+    if (btn) btn.classList.toggle('on', Store.state.settings.tasks.autoRun);
+    App.toast(Store.state.settings.tasks.autoRun ? 'Auto-run ON' : 'Auto-run OFF');
+  },
+
+  openSchedLearnMore() {
+    const autoOn = Boolean(Store.state.settings.tasks.autoRun);
+    App.openModal('How Scheduled Tasks Work', `
+      <div style="font-size:13.5px;color:var(--text-secondary);line-height:1.6;display:flex;flex-direction:column;gap:10px">
+        <p><strong>1. वन-टॅप रूटीन (Run Now):</strong> कोणत्याही टास्कवरील <strong>Run Now</strong> दाबताच Cherry लगेच नवीन चॅटमध्ये ताजं उत्तर तयार करून देईल.</p>
+        <p><strong>2. Auto-Run (${autoOn ? 'ON' : 'OFF'}):</strong> ॲप उघडं असताना ठरलेल्या वेळेनुसार (दर तासाला / दररोज / आठवड्यातून एकदा) टास्क आपोआप चालतो.</p>
+        <p><strong>3. खाजगी आणि सुरक्षित:</strong> सर्व रूटीन्स फक्त तुझ्या फोनवर सेव्ह राहतात.</p>
+      </div>
+    `);
+  },
+
+  openSuggestedTaskModal(sugId) {
+    const s = this._suggestedTasks.find((x) => x.id === sugId);
+    if (!s) return;
+    this.openNewTaskModal(s.title, s.prompt, s.intervalMin);
+  },
+
+  openEditTaskModal(taskId) {
+    const t = Store.state.scheduled.find((x) => x.id === taskId);
+    if (!t) return;
+    this.openNewTaskModal(t.title, t.prompt, t.intervalMin, t.id);
+  },
+
+  openNewTaskModal(prefillTitle = '', prefillPrompt = '', prefillInterval = 1440, editId = null) {
+    App.openModal(editId ? 'Edit Scheduled Task' : 'Create Scheduled Task', `
+      <div class="field"><label>Task title</label><input id="task-title" class="input" value="${MD.escapeHtml(prefillTitle)}" placeholder="e.g. Morning Vocab Drill" /></div>
+      <div class="field"><label>Prompt to run</label><textarea id="task-prompt" class="textarea" placeholder="Exact prompt Cherry should run...">${MD.escapeHtml(prefillPrompt)}</textarea></div>
+      <div class="field">
+        <label>Repeat interval</label>
+        <select id="task-interval" class="select">
+          <option value="15" ${prefillInterval === 15 ? 'selected' : ''}>Every 15 minutes (testing)</option>
+          <option value="60" ${prefillInterval === 60 ? 'selected' : ''}>Every 1 hour</option>
+          <option value="360" ${prefillInterval === 360 ? 'selected' : ''}>Every 6 hours</option>
+          <option value="1440" ${prefillInterval === 1440 ? 'selected' : ''}>Daily (24 hours)</option>
+          <option value="10080" ${prefillInterval === 10080 ? 'selected' : ''}>Weekly (7 days)</option>
+        </select>
+      </div>
+      <button class="btn btn-primary btn-block" onclick="StudioUI.saveNewTask('${editId || ''}')">${editId ? 'Save Changes' : 'Add Task'}</button>
+    `);
+    setTimeout(() => document.getElementById('task-title')?.focus(), 50);
+  },
+
+  syncSchedPrimaryBtn(el) {
+    const btn = document.getElementById('btn-sched-primary');
+    if (!btn) return;
+    const hasText = Boolean((el?.value || '').trim());
+    const nextMode = hasText ? 'send' : 'live';
+    if (btn.dataset.mode === nextMode) return;
+    btn.dataset.mode = nextMode;
+    if (hasText) {
+      btn.className = 'prompt-send-btn';
+      btn.innerHTML = '<i data-lucide="arrow-up"></i>';
+    } else {
+      btn.className = 'prompt-send-btn live-idle';
+      btn.innerHTML = '<i data-lucide="audio-lines"></i>';
+    }
+    App.refreshIcons();
+  },
+
+  handleSchedPrimaryAction() {
+    const inp = document.getElementById('sched-describe-input');
+    const text = (inp?.value || '').trim();
+    if (text) {
+      const autoTitle = text.length > 36 ? text.slice(0, 36).trim() + '...' : text;
+      inp.value = '';
+      this.syncSchedPrimaryBtn(inp);
+      this.openNewTaskModal(autoTitle, text, 1440);
+    } else if (typeof LiveVoice !== 'undefined') {
+      LiveVoice.open();
+    }
+  },
+
+  toggleSchedMic() {
+    if (this.schedRecording && this.schedRecObj) {
+      try { this.schedRecObj.stop(); } catch (_) {}
+      return;
+    }
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) return App.toast('Voice input या ब्राउझरमध्ये उपलब्ध नाही.');
+    const rec = new SR();
+    rec.lang = Store.state.settings.voice.sttLang || 'mr-IN';
+    rec.interimResults = false;
+    rec.onstart = () => {
+      this.schedRecording = true;
+      document.getElementById('btn-sched-mic')?.classList.add('recording');
+      App.toast('टास्क सांगा (Listening)...');
+    };
+    rec.onresult = (ev) => {
+      const text = ev.results?.[0]?.[0]?.transcript || '';
+      const inp = document.getElementById('sched-describe-input');
+      if (inp && text) {
+        inp.value = (inp.value ? inp.value + ' ' : '') + text;
+        this.syncSchedPrimaryBtn(inp);
+      }
+    };
+    rec.onerror = () => App.toast('माईक एरर — परवानगी तपासा.');
+    rec.onend = () => {
+      this.schedRecording = false;
+      this.schedRecObj = null;
+      document.getElementById('btn-sched-mic')?.classList.remove('recording');
+    };
+    this.schedRecObj = rec;
+    try { rec.start(); } catch (_) {}
+  },
+
+  saveNewTask(editId = '') {
     const title = document.getElementById('task-title')?.value.trim();
     const prompt = document.getElementById('task-prompt')?.value.trim();
     const intervalMin = Number(document.getElementById('task-interval')?.value) || 1440;
-    if (!title || !prompt) return App.toast('Fill title and prompt.');
-    this.addStarterTask(title, prompt, intervalMin);
+    if (!title || !prompt) return App.toast('टास्कचं नाव आणि प्रॉम्प्ट दोन्ही भरा.');
+    if (editId) {
+      const ex = Store.state.scheduled.find((x) => x.id === editId);
+      if (ex) {
+        ex.title = title;
+        ex.prompt = prompt;
+        ex.intervalMin = intervalMin;
+        ex.nextRunAt = Date.now() + intervalMin * 60000;
+      }
+      Store.save();
+      this.renderScheduled();
+      App.toast('टास्क अपडेट झाला');
+    } else {
+      this.addStarterTask(title, prompt, intervalMin);
+    }
     App.closeModal();
   },
 

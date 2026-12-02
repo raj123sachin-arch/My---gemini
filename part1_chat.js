@@ -77,16 +77,32 @@ const ChatUI = {
     const wrap = document.getElementById('sidebar-search-wrap');
     const inp = document.getElementById('sidebar-search-input');
     wrap.classList.toggle('hidden');
-    if (!wrap.classList.contains('hidden')) inp.focus();
-    else {
+    if (!wrap.classList.contains('hidden')) {
+      if (Store.state.settings.sidebarChatsCollapsed) {
+        Store.state.settings.sidebarChatsCollapsed = false;
+        Store.save();
+        this.renderSidebarChats();
+      }
+      inp.focus();
+    } else {
       inp.value = '';
       this.renderSidebarChats();
     }
   },
 
+  toggleSidebarChatsCollapse() {
+    Store.state.settings.sidebarChatsCollapsed = !Store.state.settings.sidebarChatsCollapsed;
+    Store.save();
+    this.renderSidebarChats();
+  },
+
   cycleChatFilter() {
     const order = ['all', 'pinned', 'unread'];
     this.chatFilter = order[(order.indexOf(this.chatFilter) + 1) % order.length];
+    if (Store.state.settings.sidebarChatsCollapsed) {
+      Store.state.settings.sidebarChatsCollapsed = false;
+      Store.save();
+    }
     const badge = document.getElementById('sidebar-filter-badge');
     if (this.chatFilter === 'all') {
       badge.classList.add('hidden');
@@ -101,6 +117,22 @@ const ChatUI = {
     const list = document.getElementById('sidebar-chats-list');
     if (!list) return;
     const query = (document.getElementById('sidebar-search-input')?.value || '').trim().toLowerCase();
+    const isCollapsed = Boolean(Store.state.settings.sidebarChatsCollapsed) && !query;
+    const toggleBtn = document.getElementById('btn-sidebar-all-toggle');
+    const badge = document.getElementById('sidebar-filter-badge');
+
+    if (toggleBtn) {
+      toggleBtn.setAttribute('aria-expanded', isCollapsed ? 'false' : 'true');
+      toggleBtn.innerHTML = `<span>All</span><i data-lucide="${isCollapsed ? 'chevron-right' : 'chevron-down'}"></i>`;
+    }
+    if (isCollapsed) {
+      list.classList.add('hidden');
+      if (badge) badge.classList.add('hidden');
+      App.refreshIcons();
+      return;
+    }
+    list.classList.remove('hidden');
+    if (badge && this.chatFilter !== 'all') badge.classList.remove('hidden');
 
     let chats = [...Store.state.chats];
     if (this.chatFilter === 'pinned') chats = chats.filter((c) => c.pinned);
