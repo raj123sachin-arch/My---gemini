@@ -1264,63 +1264,98 @@ const GeminiAPI = {
     throw lastErr || new Error('File upload failed');
   },
 
-  async generateImage(prompt) {
+  async generateImage(prompt, refImage = null) {
     const keys = this.getOrderedKeys();
     if (keys.length === 0) throw new Error('NO_API_KEY');
+
+    const userParts = [];
+    if (refImage && refImage.base64) {
+      userParts.push({
+        inlineData: {
+          mimeType: refImage.mimeType || 'image/jpeg',
+          data: refImage.base64
+        }
+      });
+    }
+    userParts.push({ text: prompt });
+
+    const nativeModels = [
+      'gemini-2.5-flash-image-preview',
+      'gemini-2.0-flash-preview-image-generation',
+      'gemini-2.0-flash-exp-image-generation'
+    ];
 
     let lastErr = null;
     for (let i = 0; i < keys.length; i++) {
       const { slot, key } = keys[i];
-      // Try Gemini native image generation endpoint first, then Imagen 3
-      const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash-exp-image-generation:generateContent?key=${encodeURIComponent(key)}`;
+      let hitRateLimit = false;
       try {
-        const res = await fetch(geminiUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            contents: [{ role: 'user', parts: [{ text: prompt }] }],
-            generationConfig: { responseModalities: ['TEXT', 'IMAGE'] }
-          })
-        });
-        const data = await res.json();
-        if (res.ok) {
-          const parts = data?.candidates?.[0]?.content?.parts || [];
-          const imgPart = parts.find((p) => p.inlineData && p.inlineData.data);
-          if (imgPart) {
-            Store.trackUsage();
-            return {
-              mimeType: imgPart.inlineData.mimeType || 'image/png',
-              dataUrl: `data:${imgPart.inlineData.mimeType || 'image/png'};base64,${imgPart.inlineData.data}`,
-              caption: parts.filter((p) => p.text).map((p) => p.text).join(' ').trim()
-            };
+        for (const modelName of nativeModels) {
+          const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${encodeURIComponent(key)}`;
+          const res = await fetch(geminiUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [{ role: 'user', parts: userParts }],
+              generationConfig: { responseModalities: ['TEXT', 'IMAGE'] }
+            })
+          });
+          const data = await res.json();
+          if (res.ok) {
+            const parts = data?.candidates?.[0]?.content?.parts || [];
+            const imgPart = parts.find((p) => p.inlineData && p.inlineData.data);
+            if (imgPart) {
+              Store.trackUsage();
+              return {
+                mimeType: imgPart.inlineData.mimeType || 'image/png',
+                dataUrl: `data:${imgPart.inlineData.mimeType || 'image/png'};base64,${imgPart.inlineData.data}`,
+                caption: parts.filter((p) => p.text).map((p) => p.text).join(' ').trim()
+              };
+            }
+          } else {
+            const msg = data?.error?.message || `HTTP ${res.status}`;
+            if (res.status === 429) {
+              hitRateLimit = true;
+              lastErr = new Error(msg);
+              break;
+            }
+            lastErr = new Error(msg);
           }
         }
-        // Fallback to Imagen 3 predict endpoint
-        const imagenUrl = `https://generativelanguage.googleapis.com/v1beta/models/imagen-3.0-generate-002:predict?key=${encodeURIComponent(key)}`;
-        const res2 = await fetch(imagenUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            instances: [{ prompt }],
-            parameters: { sampleCount: 1 }
-          })
-        });
-        const data2 = await res2.json();
-        if (res2.ok && data2?.predictions?.[0]?.bytesBase64Encoded) {
-          Store.trackUsage();
-          const mime = data2.predictions[0].mimeType || 'image/png';
-          return {
-            mimeType: mime,
-            dataUrl: `data:${mime};base64,${data2.predictions[0].bytesBase64Encoded}`,
-            caption: prompt
-          };
-        }
-        const errMsg = data2?.error?.message || data?.error?.message || `HTTP ${res.status}`;
-        if ((res.status === 429 || res2.status === 429) && i + 1 < keys.length) {
+
+        if (hitRateLimit && i + 1 < keys.length) {
           App.toast(`${slot} key limit reached — trying Backup key...`);
           continue;
         }
-        lastErr = new Error(errMsg);
+
+        // Fallback to Imagen 3 predict endpoint when no reference photo is attached
+        if (!refImage) {
+          const imagenUrl = `https://generativelanguage.googleapis.com/v1beta/models/imagen-3.0-generate-002:predict?key=${encodeURIComponent(key)}`;
+          const res2 = await fetch(imagenUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              instances: [{ prompt }],
+              parameters: { sampleCount: 1 }
+            })
+          });
+          const data2 = await res2.json();
+          if (res2.ok && data2?.predictions?.[0]?.bytesBase64Encoded) {
+            Store.trackUsage();
+            const mime = data2.predictions[0].mimeType || 'image/png';
+            return {
+              mimeType: mime,
+              dataUrl: `data:${mime};base64,${data2.predictions[0].bytesBase64Encoded}`,
+              caption: prompt
+            };
+          }
+          const errMsg = data2?.error?.message || lastErr?.message || `HTTP ${res2.status}`;
+          if (res2.status === 429 && i + 1 < keys.length) {
+            App.toast(`${slot} key limit reached — trying Backup key...`);
+            continue;
+          }
+          lastErr = new Error(errMsg);
+        }
       } catch (err) {
         lastErr = err;
       }
