@@ -478,6 +478,7 @@ const ChatUI = {
       <div class="prompt-dock">
         ${bannerHtml}
         <div id="voice-rec-slot"></div>
+        <div id="at-mention-menu" class="at-mention-menu hidden"></div>
         ${attStrip}
         ${homeTabsHtml}
         <div class="prompt-capsule">
@@ -539,9 +540,16 @@ const ChatUI = {
       ? `<img class="ai-generated-img" src="${m.imageDataUrl}" alt="Generated image" onclick="StudioUI.openLightbox('${m.mediaId || ''}', this.src)">`
       : '';
 
+    const toolBadgesHtml = (!isStreamingThis && Array.isArray(m.toolsUsed) && m.toolsUsed.length > 0)
+      ? `<div class="ai-tools-used">${m.toolsUsed.map((t) => `<span class="ai-tool-chip">${MD.escapeHtml(t)}</span>`).join('')}</div>`
+      : '';
+    const toolCardsHtml = (!isStreamingThis && Array.isArray(m.toolCards) && m.toolCards.length > 0 && typeof ConnectorsEngine !== 'undefined')
+      ? ConnectorsEngine.renderToolCardsHtml(m.toolCards)
+      : '';
+
     const bodyContent = isStreamingThis
       ? (m.text ? `${MD.render(m.text)}<span class="stream-cursor"></span>` : `<div class="typing-dots"><span></span><span></span><span></span></div>`)
-      : `${MD.render(m.text || '')}${imgHtml}`;
+      : `${toolBadgesHtml}${toolCardsHtml}${MD.render(m.text || '')}${imgHtml}`;
 
     const actionsHtml = isStreamingThis
       ? ''
@@ -840,6 +848,9 @@ const ChatUI = {
     el.style.height = 'auto';
     el.style.height = Math.min(el.scrollHeight, 132) + 'px';
     this.syncSendButton();
+    if (typeof ConnectorsUI !== 'undefined' && el && el.id === 'chat-input') {
+      ConnectorsUI.updateAtMentionMenu(el);
+    }
   },
 
   handleKeydown(e) {
@@ -1123,6 +1134,23 @@ const ChatUI = {
           </div>
         </button>
       </div>
+
+      ${typeof ConnectorsStore !== 'undefined' ? `
+        <div class="tools-connectors-box">
+          <div class="tools-connectors-head">
+            <span>Active Connectors (@)</span>
+            <button type="button" class="tools-conn-manage" onclick="App.closeAllSheets();KnowledgeUI.setGemTab('connectors');App.navigate('gems')">Manage &rarr;</button>
+          </div>
+          <div class="tools-connectors-strip">
+            ${ConnectorsStore.getActiveDefs().map((d) => `
+              <button type="button" class="tools-conn-chip" onclick="App.closeAllSheets();ConnectorsUI.insertMention('${d.handle}')">
+                <span class="tools-conn-dot" style="background:${d.color}"></span>
+                <span>${MD.escapeHtml(d.handle)}</span>
+              </button>
+            `).join('') || `<span style="font-size:12px;color:var(--text-muted)">No connectors active — tap Manage to turn ON</span>`}
+          </div>
+        </div>
+      ` : ''}
 
       <div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border-subtle);display:flex;align-items:center;justify-content:space-between;gap:12px">
         <div>
@@ -1861,18 +1889,43 @@ const ChatUI = {
           }
         };
 
-        const useStream = typeof GeminiAPI.streamGenerateContent === 'function';
-        const reply = useStream
-          ? await GeminiAPI.streamGenerateContent({
-              contents: history,
-              systemInstruction: extraSystem,
-              onChunk,
-              signal: this.abortController.signal
-            })
-          : await GeminiAPI.generateContent({
-              contents: history,
-              systemInstruction: extraSystem
-            });
+        const toolPlan = (!isOR && typeof ConnectorsEngine !== 'undefined')
+          ? ConnectorsEngine.resolveToolPlan(text)
+          : { mode: 'search', declarations: [] };
+
+        let reply = '';
+        if (toolPlan.mode === 'functions' && toolPlan.declarations.length > 0) {
+          const toolRes = await ConnectorsEngine.runGeminiWithTools({
+            contents: history,
+            systemInstruction: extraSystem,
+            declarations: toolPlan.declarations,
+            signal: this.abortController.signal,
+            onStatus: (statusTxt) => {
+              const bodyEl = document.getElementById(`stream-body-${aiMsg.id}`);
+              if (bodyEl) {
+                bodyEl.innerHTML = `<div class="tool-running-pill"><span class="voice-rec-dot" style="background:var(--accent)"></span><span>${MD.escapeHtml(statusTxt)}</span></div>`;
+              }
+            }
+          });
+          reply = toolRes.text;
+          if (toolRes.toolCards?.length) aiMsg.toolCards = toolRes.toolCards;
+          if (toolRes.toolsUsed?.length) aiMsg.toolsUsed = toolRes.toolsUsed;
+        } else {
+          const useStream = typeof GeminiAPI.streamGenerateContent === 'function';
+          reply = useStream
+            ? await GeminiAPI.streamGenerateContent({
+                contents: history,
+                systemInstruction: extraSystem,
+                useSearch: toolPlan.forced?.includes('search') ? true : null,
+                onChunk,
+                signal: this.abortController.signal
+              })
+            : await GeminiAPI.generateContent({
+                contents: history,
+                systemInstruction: extraSystem,
+                useSearch: toolPlan.forced?.includes('search') ? true : null
+              });
+        }
 
         if (pendingTimer) { clearTimeout(pendingTimer); pendingTimer = null; }
         aiMsg.text = reply;

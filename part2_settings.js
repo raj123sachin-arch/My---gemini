@@ -30,6 +30,7 @@ const SettingsUI = {
       personal: () => this._renderPersonal(),
       instructions: () => this._renderInstructions(),
       memory_summary: () => this._renderMemorySummary(),
+      connectors: () => this._renderConnectorsSettings(),
       tasks: () => this._renderTaskSettings(),
       voice: () => this._renderVoice(),
       notebook_settings: () => this._renderNotebookSettings(),
@@ -110,8 +111,18 @@ const SettingsUI = {
             <div class="settings-row-left"><i data-lucide="calendar-clock"></i><span class="settings-label">Task settings</span></div>
             <i data-lucide="chevron-right" style="width:18px;height:18px;color:var(--text-secondary)"></i>
           </button>
+          <button class="settings-row clickable" onclick="SettingsUI.render('connectors')">
+            <div class="settings-row-left">
+              <i data-lucide="plug-zap"></i>
+              <div>
+                <div class="settings-label">Connectors &amp; Extensions</div>
+                <div class="settings-desc">${typeof ConnectorsStore !== 'undefined' ? `${ConnectorsStore.getActiveCount()} active • YouTube, Workspace, Maps, Weather` : 'Connect apps & tools'}</div>
+              </div>
+            </div>
+            <i data-lucide="chevron-right" style="width:18px;height:18px;color:var(--text-secondary)"></i>
+          </button>
           <button class="settings-row clickable" onclick="App.navigate('gems')">
-            <div class="settings-row-left"><i data-lucide="gem"></i><span class="settings-label">Gem manager</span></div>
+            <div class="settings-row-left"><i data-lucide="gem"></i><span class="settings-label">Customise &amp; Skills</span></div>
             <i data-lucide="chevron-right" style="width:18px;height:18px;color:var(--text-secondary)"></i>
           </button>
           <button class="settings-row clickable" onclick="SettingsUI.cycleTheme()">
@@ -598,6 +609,16 @@ const SettingsUI = {
     Store.state.settings.memoryItems = Store.state.settings.memoryItems.filter((m) => m.id !== id);
     Store.save();
     this.render('memory_summary');
+  },
+
+  /* ---------- 4B. CONNECTORS & EXTENSIONS SETTINGS ---------- */
+  _renderConnectorsSettings() {
+    return `
+      ${this._topBar('Connectors & Extensions')}
+      <div class="page-scroll">
+        ${typeof ConnectorsUI !== 'undefined' ? ConnectorsUI.renderPanelHtml('') : '<div class="card">Connectors module not loaded.</div>'}
+      </div>
+    `;
   },
 
   /* ---------- 5. TASK SETTINGS ---------- */

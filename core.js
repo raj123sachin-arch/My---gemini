@@ -143,6 +143,29 @@ function createDefaultState() {
         includeKeys: false,
         lastSyncAt: null,
         lastStatus: ''
+      },
+      connectors: {
+        enabled: {
+          search: true,
+          youtube: false,
+          maps: true,
+          gmail: false,
+          drive: false,
+          calendar: false,
+          docs: false,
+          weather: true,
+          github: false,
+          notion: false
+        },
+        keys: {
+          youtubeApiKey: '',
+          mapsApiKey: '',
+          weatherApiKey: '',
+          githubToken: '',
+          notionToken: '',
+          notionProxyUrl: '',
+          googleOAuthClientId: ''
+        }
       }
     },
     usage: {
@@ -218,7 +241,11 @@ const Store = {
             tasks: { ...def.settings.tasks, ...(parsed.settings?.tasks || {}) },
             voice: { ...def.settings.voice, ...(parsed.settings?.voice || {}) },
             notebook: { ...def.settings.notebook, ...(parsed.settings?.notebook || {}) },
-            cloudSync: { ...def.settings.cloudSync, ...(parsed.settings?.cloudSync || {}) }
+            cloudSync: { ...def.settings.cloudSync, ...(parsed.settings?.cloudSync || {}) },
+            connectors: {
+              enabled: { ...def.settings.connectors.enabled, ...(parsed.settings?.connectors?.enabled || {}) },
+              keys: { ...def.settings.connectors.keys, ...(parsed.settings?.connectors?.keys || {}) }
+            }
           },
           usage: { ...def.usage, ...(parsed.usage || {}) }
         };

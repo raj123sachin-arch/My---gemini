@@ -891,6 +891,9 @@ const KnowledgeUI = {
   },
 
   _renderCustomiseConnectors() {
+    if (typeof ConnectorsUI !== 'undefined') {
+      return ConnectorsUI.renderPanelHtml(this.customiseSearchQuery || '');
+    }
     const q = (this.customiseSearchQuery || '').trim().toLowerCase();
     let items = this._getConnectorItems();
     if (q) {
