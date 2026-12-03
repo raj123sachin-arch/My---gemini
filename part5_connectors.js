@@ -1,5 +1,5 @@
 /* ============================================================================
-   PART 5: Connectors & Extensions Engine (v24)
+   PART 5: Connectors & Extensions Engine (v25 — + NotebookLM & OAuth Session Persistence)
    - Dedicated Connectors UI (Cards, Brand Logos, Toggle Switches, Key/OAuth Setup)
    - Google OAuth 2.0 (Google Identity Services) for Gmail, Drive, Calendar, Docs
    - Google Earth & Agri Insights (@Earth / @Agri):
@@ -35,6 +35,18 @@ const CONNECTOR_DEFS = [
     badge: 'Free Mode',
     color: '#22c55e',
     logoSvg: `<svg viewBox="0 0 24 24" width="22" height="22"><circle cx="12" cy="12" r="9.5" fill="#1a73e8"/><path fill="#34A853" d="M7.5 6.2c1.8-.8 3.7-.3 4.6.9.7 1-.2 2.4-1.3 2.8-1 .4-1.6 1.5-1.1 2.4.6 1 2.5.7 3.2 1.8.6 1-.3 2.6-1.6 3.5-2.6-.4-5.1-2-6.2-4.6-.7-1.6-.5-4.8 2.4-6.8z"/><path fill="#81C995" d="M15.8 7.5c1.5 1 2.7 2.8 2.6 5-.1 1.6-.9 3.1-2 4.1-.5-1.3-.1-2.8-.9-3.9-.8-1-2.2-1.1-2.2-2.2 0-1.2 1.4-2.1 2.5-3z"/><circle cx="12" cy="12" r="9.5" fill="none" stroke="#8AB4F8" stroke-width="1.1"/></svg>`
+  },
+  {
+    id: 'notebooklm',
+    handle: '@NotebookLM',
+    aliases: ['@Notebook', '@NB'],
+    name: 'NotebookLM (Cherry)',
+    group: 'google',
+    desc: 'Query your Cherry Notebooks (PDFs, notes, web links & YouTube sources) with @NotebookLM, plus quick access to official Google NotebookLM.',
+    needs: 'none',
+    badge: 'Ready',
+    color: '#a8c7fa',
+    logoSvg: `<svg viewBox="0 0 24 24" width="22" height="22"><rect x="3" y="3" width="18" height="18" rx="4" fill="#1b2848" stroke="#8AB4F8" stroke-width="1.4"/><path d="M7 16c0-4.2 2.4-7 5-7s5 2.8 5 7" fill="none" stroke="#A8C7FA" stroke-width="1.8" stroke-linecap="round"/><path d="M9.5 16c0-2.5 1.1-4.2 2.5-4.2s2.5 1.7 2.5 4.2" fill="none" stroke="#81C995" stroke-width="1.6" stroke-linecap="round"/><circle cx="12" cy="16" r="1.3" fill="#FDD663"/></svg>`
   },
   {
     id: 'youtube',
@@ -152,6 +164,7 @@ function createDefaultConnectorsState() {
     enabled: {
       search: true,
       earth: true,
+      notebooklm: true,
       youtube: false,
       maps: true,
       gmail: false,
@@ -227,8 +240,40 @@ const GoogleAuth = {
   _token: null,
   _expiresAt: 0,
   _gisLoading: null,
+  _storageKey: 'cherry_google_oauth_session_v1',
+
+  _restoreSession() {
+    if (this._token && Date.now() < this._expiresAt - 15000) return;
+    try {
+      const raw = localStorage.getItem(this._storageKey);
+      if (!raw) return;
+      const saved = JSON.parse(raw);
+      if (saved && saved.token && saved.expiresAt && Date.now() < saved.expiresAt - 15000) {
+        this._token = saved.token;
+        this._expiresAt = saved.expiresAt;
+      } else {
+        localStorage.removeItem(this._storageKey);
+        this._token = null;
+        this._expiresAt = 0;
+      }
+    } catch (_) {}
+  },
+
+  _persistSession() {
+    try {
+      if (this._token && this._expiresAt) {
+        localStorage.setItem(this._storageKey, JSON.stringify({
+          token: this._token,
+          expiresAt: this._expiresAt
+        }));
+      } else {
+        localStorage.removeItem(this._storageKey);
+      }
+    } catch (_) {}
+  },
 
   isSignedIn() {
+    this._restoreSession();
     return Boolean(this._token && Date.now() < this._expiresAt - 15000);
   },
 
@@ -287,6 +332,7 @@ const GoogleAuth = {
             if (resp && resp.access_token) {
               this._token = resp.access_token;
               this._expiresAt = Date.now() + (Number(resp.expires_in) || 3500) * 1000;
+              this._persistSession();
               resolve(this._token);
             } else {
               reject(new Error(resp?.error_description || resp?.error || 'Google लॉगिन रद्द झाले किंवा अयशस्वी झाले.'));
@@ -304,9 +350,11 @@ const GoogleAuth = {
   },
 
   signOut() {
+    this._restoreSession();
     const tok = this._token;
     this._token = null;
     this._expiresAt = 0;
+    this._persistSession();
     try {
       if (tok && window.google?.accounts?.oauth2?.revoke) {
         window.google.accounts.oauth2.revoke(tok, () => {});
@@ -481,6 +529,24 @@ const EarthMapWidget = {
         text-decoration: none;
         margin-left: 6px;
       }
+      .tc-nb-card {
+        background: var(--bg-card, #181a20);
+        border: 1px solid rgba(138,180,248,0.28);
+        border-radius: 14px;
+        padding: 11px 12px;
+        margin-top: 6px;
+        color: var(--text-primary, #e8eaed);
+      }
+      .tc-nb-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .tc-nb-title { font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 6px; color: #a8c7fa; }
+      .tc-nb-sources { font-size: 12px; color: var(--text-secondary, #9aa0a6); margin-top: 5px; line-height: 1.45; }
+      .tc-nb-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 9px; }
     `;
     document.head.appendChild(style);
   },
@@ -909,6 +975,42 @@ const EarthMapWidget = {
 /* ---------- Gemini Function Calling Declarations & Live Tool Executors ---------- */
 const ConnectorsEngine = {
   _declarationsMap: {
+    notebooklm: [
+      {
+        name: 'list_cherry_notebooks',
+        description: 'List all notebooks stored in the user Cherry AI Notebooks workspace along with source counts and source names. Use when the user asks what notebooks they have or uses @NotebookLM without specifying a notebook.',
+        parameters: {
+          type: 'OBJECT',
+          properties: {}
+        }
+      },
+      {
+        name: 'query_cherry_notebook',
+        description: 'Search and retrieve grounded content from the user Cherry Notebooks (text notes, web links, YouTube notes, and PDFs) to answer a question strictly from notebook sources. Use whenever the user uses @NotebookLM, @Notebook, or @NB to ask a question from their notebooks.',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            query: { type: 'STRING', description: 'The question or keywords to search inside notebook sources' },
+            notebookName: { type: 'STRING', description: 'Optional notebook title to restrict search to a specific notebook (leave empty to search all notebooks)' }
+          },
+          required: ['query']
+        }
+      },
+      {
+        name: 'create_or_add_notebook_note',
+        description: 'Create a new Cherry Notebook or add a text/web/YouTube source note into an existing Cherry Notebook when the user explicitly asks to create a notebook or save a note via @NotebookLM.',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            notebookTitle: { type: 'STRING', description: 'Title of the notebook to create or add the source into' },
+            sourceTitle: { type: 'STRING', description: 'Optional title of the note/source to add' },
+            sourceContent: { type: 'STRING', description: 'Optional text content or URL to save inside the notebook' },
+            category: { type: 'STRING', description: 'Either "ideas" or "study" (default "ideas")' }
+          },
+          required: ['notebookTitle']
+        }
+      }
+    ],
     earth: [
       {
         name: 'get_earth_agri_insights',
@@ -1041,6 +1143,9 @@ const ConnectorsEngine = {
   },
 
   _fnToConnectorId: {
+    list_cherry_notebooks: 'notebooklm',
+    query_cherry_notebook: 'notebooklm',
+    create_or_add_notebook_note: 'notebooklm',
     get_earth_agri_insights: 'earth',
     get_apmc_mandi_rates: 'earth',
     search_youtube: 'youtube',
@@ -1055,6 +1160,7 @@ const ConnectorsEngine = {
   },
 
   _intentPatterns: {
+    notebooklm: /\b(notebooklm|my\s+notebooks?|cherry\s+notebook)\b|(नोटबुकएलएम|नोटबुकमधून|नोटबुकमध्ये|माझ्या\s*नोटबुक|माझे\s*नोटबुक)/i,
     earth: /\b(google\s*earth|satellite|soil\s*moisture|apmc|mandi|bajarbhav|mahabhulekh|bhunaksha|7\/12|slope|elevation|spray\s*weather|acre|hectare|guntha)\b|(गुगल\s*अर्थ|सॅटेलाईट|उपग्रह|शेत\s*मोज|महाभूलेख|भू-नकाशा|बाजारभाव|बाजार\s*समिती|मातीतील\s*ओलावा|फवारणी|एकर|गुंठे)/i,
     youtube: /\b(youtube|yt|video|videos|watch|tutorial|song)\b|(युट्यूब|यूट्यूब|व्हिडिओ|गाणं|गाणे)/i,
     gmail: /\b(gmail|email|emails|inbox|mail|mails)\b|(जीमेल|ईमेल|मेल)/i,
@@ -1138,6 +1244,9 @@ const ConnectorsEngine = {
 
   async executeTool(fnName, args = {}) {
     try {
+      if (fnName === 'list_cherry_notebooks') return await this._execNotebookList();
+      if (fnName === 'query_cherry_notebook') return await this._execNotebookQuery(args);
+      if (fnName === 'create_or_add_notebook_note') return await this._execNotebookCreateOrAdd(args);
       if (fnName === 'get_earth_agri_insights') return await this._execEarthAgri(args);
       if (fnName === 'get_apmc_mandi_rates') return await this._execApmcMandiRates(args);
       if (fnName === 'search_youtube') return await this._execYouTube(args);
@@ -1153,6 +1262,248 @@ const ConnectorsEngine = {
     } catch (err) {
       return { data: { error: err?.message || String(err) }, cards: [] };
     }
+  },
+
+  /* --- 0N. NotebookLM (Cherry Local Notebooks — List, Search/PDF Grounded Query, Create/Add) --- */
+  async _execNotebookList() {
+    const nbs = Array.isArray(Store?.state?.notebooks) ? Store.state.notebooks : [];
+    const list = nbs.map((nb) => ({
+      id: nb.id,
+      title: nb.title,
+      category: nb.category || 'ideas',
+      sourceCount: (nb.sources || []).length,
+      selectedSources: (nb.sources || []).filter((s) => s.selected).length,
+      sources: (nb.sources || []).map((s) => ({ name: s.name, type: s.type, url: s.url || '' }))
+    }));
+
+    const cards = list.slice(0, 4).map((nb) => ({
+      type: 'notebook_ref',
+      nbId: nb.id,
+      title: nb.title,
+      sourceCount: nb.sourceCount,
+      sourceNames: nb.sources.map((s) => s.name).slice(0, 5)
+    }));
+
+    return {
+      data: {
+        count: list.length,
+        notebooks: list,
+        officialUrl: 'https://notebooklm.google.com/',
+        note: list.length === 0 ? 'सध्या Cherry मध्ये एकही नोटबुक तयार केलेलं नाही. डाव्या साईडबारमधील Notebooks मधून नवीन नोटबुक तयार करा.' : 'Found user notebooks.'
+      },
+      cards
+    };
+  },
+
+  async _execNotebookQuery({ query = '', notebookName = '' }) {
+    const nbs = Array.isArray(Store?.state?.notebooks) ? Store.state.notebooks : [];
+    if (nbs.length === 0) {
+      return {
+        data: { error: 'सध्या एकही नोटबुक नाही. डाव्या साईडबारमधील Notebooks → New notebook मध्ये जाऊन नोटबुक तयार करा आणि सोर्स जोडा.' },
+        cards: []
+      };
+    }
+
+    const qName = String(notebookName || '').trim().toLowerCase();
+    let targets = nbs;
+    if (qName) {
+      const matched = nbs.filter((n) => (n.title || '').toLowerCase().includes(qName));
+      if (matched.length > 0) targets = matched;
+    }
+
+    const qTokens = String(query || '')
+      .toLowerCase()
+      .split(/[\s,?.!;:()"'\/\\-]+/)
+      .filter((w) => w.length >= 2);
+
+    const passages = [];
+    const pdfQueue = [];
+    const touchedNotebooks = new Map();
+
+    for (const nb of targets) {
+      const sources = (nb.sources || []).filter((s) => s.selected !== false);
+      for (const s of sources) {
+        const blob = await MediaDB.get('blobs', s.blobId);
+        if (!blob) continue;
+
+        if (!touchedNotebooks.has(nb.id)) {
+          touchedNotebooks.set(nb.id, { nbId: nb.id, title: nb.title, sourceCount: (nb.sources || []).length, sourceNames: [] });
+        }
+
+        if (s.type === 'pdf' && blob.base64) {
+          touchedNotebooks.get(nb.id).sourceNames.push(`${s.name} (PDF)`);
+          if (pdfQueue.length < 2 && blob.base64.length < 7500000) {
+            pdfQueue.push({ nbTitle: nb.title, name: s.name, base64: blob.base64 });
+          }
+          continue;
+        }
+
+        const rawText = String(blob.text || '');
+        if (!rawText) continue;
+        touchedNotebooks.get(nb.id).sourceNames.push(s.name);
+
+        // Split into chunks (~1000 chars) and score relevance
+        const chunks = [];
+        for (let pos = 0; pos < rawText.length; pos += 950) {
+          chunks.push(rawText.slice(pos, pos + 1150));
+        }
+        chunks.forEach((ch, idx) => {
+          const low = ch.toLowerCase();
+          let score = 0;
+          for (const tk of qTokens) {
+            if (low.includes(tk)) score += 2;
+          }
+          if (qName && (nb.title || '').toLowerCase().includes(qName)) score += 2;
+          if ((s.name || '').toLowerCase().includes(String(query || '').toLowerCase())) score += 3;
+          passages.push({
+            notebook: nb.title,
+            source: s.name,
+            type: s.type || 'text',
+            url: s.url || '',
+            chunkIndex: idx + 1,
+            score,
+            excerpt: ch.trim()
+          });
+        });
+      }
+    }
+
+    // Sort best chunks first and cap total context so it stays fast
+    passages.sort((a, b) => b.score - a.score);
+    const topPassages = passages.slice(0, 8);
+
+    // If matching PDFs exist, run a quick grounded PDF extraction via Gemini inlineData
+    let pdfAnswer = '';
+    if (pdfQueue.length > 0) {
+      try {
+        const keys = GeminiAPI.getOrderedKeys();
+        if (keys.length > 0) {
+          const model = GeminiAPI.resolveModel();
+          const pdfParts = [];
+          for (const pf of pdfQueue) {
+            pdfParts.push({ text: `[NOTEBOOK: ${pf.nbTitle} | PDF: ${pf.name}]` });
+            pdfParts.push({ inlineData: { mimeType: 'application/pdf', data: pf.base64 } });
+          }
+          pdfParts.push({ text: `Strictly using ONLY the attached PDF(s) above, extract the exact facts, numbers, and answer for: "${query}". Cite the PDF filename in square brackets. If the PDF does not mention it, say so clearly.` });
+          const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(keys[0].key)}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [{ role: 'user', parts: pdfParts }],
+              generationConfig: { temperature: 0.2 }
+            })
+          });
+          const j = await res.json();
+          if (res.ok) {
+            Store.trackUsage();
+            pdfAnswer = (j?.candidates?.[0]?.content?.parts || [])
+              .filter((p) => typeof p.text === 'string' && !p.thought)
+              .map((p) => p.text)
+              .join('\n')
+              .trim();
+          }
+        }
+      } catch (_) {}
+    }
+
+    if (topPassages.length === 0 && !pdfAnswer) {
+      return {
+        data: {
+          error: 'निवडलेल्या नोटबुकमध्ये कोणताही सोर्स सापडला नाही. आधी त्या नोटबुकमध्ये PDF, नोट्स, वेब लिंक किंवा YouTube सोर्स जोडा.',
+          availableNotebooks: nbs.map((n) => ({ title: n.title, sources: (n.sources || []).length }))
+        },
+        cards: Array.from(touchedNotebooks.values()).slice(0, 2).map((x) => ({ type: 'notebook_ref', ...x }))
+      };
+    }
+
+    const cards = Array.from(touchedNotebooks.values()).slice(0, 3).map((x) => ({
+      type: 'notebook_ref',
+      nbId: x.nbId,
+      title: x.title,
+      sourceCount: x.sourceCount,
+      sourceNames: [...new Set(x.sourceNames)].slice(0, 5)
+    }));
+
+    return {
+      data: {
+        query,
+        matchedNotebooks: cards.map((c) => c.title),
+        textPassages: topPassages,
+        pdfGroundedExtract: pdfAnswer || null,
+        instruction: 'Answer STRICTLY using only the returned notebook passages and PDF extract. Cite exact [Notebook / Source Name]. If the answer is not in these sources, clearly state that it is not found in the user notebooks.'
+      },
+      cards
+    };
+  },
+
+  async _execNotebookCreateOrAdd({ notebookTitle = '', sourceTitle = '', sourceContent = '', category = 'ideas' }) {
+    const title = String(notebookTitle || '').trim();
+    if (!title) return { data: { error: 'नोटबुकचं नाव आवश्यक आहे.' }, cards: [] };
+
+    if (!Array.isArray(Store.state.notebooks)) Store.state.notebooks = [];
+    let nb = Store.state.notebooks.find((n) => (n.title || '').toLowerCase() === title.toLowerCase());
+    let created = false;
+    if (!nb) {
+      nb = {
+        id: Store.uid('nb'),
+        title,
+        category: category === 'study' ? 'study' : 'ideas',
+        studyGoal: '',
+        updatedAt: Date.now(),
+        sources: [],
+        messages: [],
+        studio: {}
+      };
+      Store.state.notebooks.unshift(nb);
+      created = true;
+    }
+
+    let addedSourceName = '';
+    const content = String(sourceContent || '').trim();
+    if (content) {
+      const isUrl = /^https?:\/\/\S+$/i.test(content);
+      const ytId = isUrl && typeof KnowledgeUI !== 'undefined' && KnowledgeUI._extractYouTubeId
+        ? KnowledgeUI._extractYouTubeId(content)
+        : null;
+      const srcType = ytId ? 'youtube' : (isUrl ? 'web' : 'text');
+      const sName = String(sourceTitle || '').trim() || (ytId ? `YouTube (${ytId})` : (isUrl ? content.slice(0, 50) : 'Chat Note'));
+      const blobId = Store.uid('blob');
+      await MediaDB.put('blobs', { id: blobId, text: content, url: isUrl ? content : '', mimeType: 'text/plain' });
+      nb.sources.push({
+        id: Store.uid('src'),
+        name: sName,
+        type: srcType,
+        url: isUrl ? content : '',
+        preview: content.replace(/\s+/g, ' ').slice(0, 110),
+        blobId,
+        selected: true,
+        addedAt: Date.now()
+      });
+      addedSourceName = sName;
+    }
+
+    nb.updatedAt = Date.now();
+    Store.save();
+    if (typeof KnowledgeUI !== 'undefined' && KnowledgeUI.renderSidebarNotebooks) {
+      KnowledgeUI.renderSidebarNotebooks();
+    }
+
+    return {
+      data: {
+        status: created ? 'created_notebook' : 'updated_notebook',
+        notebookId: nb.id,
+        notebookTitle: nb.title,
+        addedSource: addedSourceName || null,
+        totalSources: nb.sources.length
+      },
+      cards: [{
+        type: 'notebook_ref',
+        nbId: nb.id,
+        title: nb.title,
+        sourceCount: nb.sources.length,
+        sourceNames: nb.sources.map((s) => s.name).slice(0, 5)
+      }]
+    };
   },
 
   /* --- Helper: Geocode village/city (OpenStreetMap Nominatim + Open-Meteo fallback) --- */
@@ -1831,7 +2182,7 @@ Return the latest available dates, APMC market names, variety (if available), Mi
     const model = GeminiAPI.resolveModel();
     const fullSystem = GeminiAPI.buildSystemPrompt(
       (systemInstruction ? systemInstruction + '\n\n' : '') +
-      'CONNECTORS MODE: You have real external tools attached. When a tool can answer the user request (e.g. @Earth, @Agri, @YouTube, @Weather, @Maps, @Gmail, @Drive, @Calendar, @Docs, @GitHub, @Notion), call the appropriate function(s) first, then summarize ONLY the real returned data cleanly and concisely in the user language. For APMC mandi rates, format a clean Markdown table.'
+      'CONNECTORS MODE: You have real external tools attached. When a tool can answer the user request (e.g. @NotebookLM, @Earth, @Agri, @YouTube, @Weather, @Maps, @Gmail, @Drive, @Calendar, @Docs, @GitHub, @Notion), call the appropriate function(s) first, then summarize ONLY the real returned data cleanly and concisely in the user language. For APMC mandi rates, format a clean Markdown table.'
     );
 
     const workingContents = JSON.parse(JSON.stringify(contents || []));
@@ -1926,12 +2277,35 @@ Return the latest available dates, APMC market names, variety (if available), Mi
     if (!Array.isArray(cards) || cards.length === 0) return '';
     EarthMapWidget.injectStyles();
 
+    const nbCards = cards.filter((c) => c.type === 'notebook_ref');
     const earthCards = cards.filter((c) => c.type === 'earth_agri');
     const ytCards = cards.filter((c) => c.type === 'youtube');
     const wxCards = cards.filter((c) => c.type === 'weather');
     const linkCards = cards.filter((c) => c.type === 'link');
 
     let out = '<div class="tool-cards-wrap">';
+
+    if (nbCards.length > 0) {
+      out += nbCards.map((nc) => `
+        <div class="tc-nb-card">
+          <div class="tc-nb-head">
+            <div class="tc-nb-title">📓 ${MD.escapeHtml(nc.title)}</div>
+            <span style="font-size:11.5px;color:var(--text-secondary)">${nc.sourceCount} source(s)</span>
+          </div>
+          ${Array.isArray(nc.sourceNames) && nc.sourceNames.length > 0 ? `
+            <div class="tc-nb-sources">सोर्सेस: ${nc.sourceNames.map((n) => MD.escapeHtml(n)).join(' &bull; ')}</div>
+          ` : ''}
+          <div class="tc-nb-actions">
+            <button type="button" class="tc-earth-btn primary" onclick="KnowledgeUI.openNotebook('${MD.escapeHtml(nc.nbId)}')">
+              📖 Open Notebook
+            </button>
+            <a class="tc-earth-btn" href="https://notebooklm.google.com/" target="_blank" rel="noopener noreferrer">
+              Official NotebookLM ↗
+            </a>
+          </div>
+        </div>
+      `).join('');
+    }
 
     if (earthCards.length > 0) {
       out += earthCards.map((ec, idx) => {
@@ -2157,7 +2531,12 @@ const ConnectorsUI = {
                 <i data-lucide="${d.needs === 'oauth' ? 'key-round' : 'sliders-horizontal'}" style="width:14px;height:14px"></i>
                 <span>${d.needs === 'oauth' ? 'Workspace OAuth' : 'Setup Key'}</span>
               </button>
-            ` : `<span style="font-size:12px;color:var(--text-muted)">${d.id === 'earth' ? 'Zero-Key Free Satellite & Agri' : 'Works with Gemini API Key'}</span>`}
+            ` : (d.id === 'notebooklm' ? `
+              <div style="display:flex;gap:6px;flex-wrap:wrap">
+                <button type="button" class="btn btn-secondary btn-sm" onclick="App.navigate('notebooks')">Open Notebooks</button>
+                <a class="btn btn-secondary btn-sm" href="https://notebooklm.google.com/" target="_blank" rel="noopener noreferrer" style="text-decoration:none">Official ↗</a>
+              </div>
+            ` : `<span style="font-size:12px;color:var(--text-muted)">${d.id === 'earth' ? 'Zero-Key Free Satellite & Agri' : 'Works with Gemini API Key'}</span>`)}
             <button type="button" class="conn-try-btn" onclick="ConnectorsUI.tryInChat('${d.handle}')">
               Use ${MD.escapeHtml(d.handle)} &rarr;
             </button>
@@ -2169,7 +2548,7 @@ const ConnectorsUI = {
     return `
       <div class="cust-page-head" style="padding-bottom:12px">
         <h1 class="cust-page-title">Connectors &amp; Extensions</h1>
-        <div class="cust-page-sub">Turn tools ON/OFF and call them in chat using <code>@Earth</code>, <code>@Agri</code>, <code>@YouTube</code>, <code>@Gmail</code> &amp; more</div>
+        <div class="cust-page-sub">Turn tools ON/OFF and call them in chat using <code>@NotebookLM</code>, <code>@Earth</code>, <code>@Agri</code>, <code>@YouTube</code>, <code>@Gmail</code> &amp; more</div>
       </div>
 
       ${gCore.length > 0 ? `
@@ -2454,4 +2833,5 @@ NOTION_CORS_PROXY_URL=https://your-cloudflare-worker.workers.dev
 };
 
 // Auto-mount interactive satellite maps whenever chat cards are rendered or reloaded
+GoogleAuth._restoreSession();
 EarthMapWidget.startObserver();

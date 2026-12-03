@@ -311,8 +311,11 @@ const KnowledgeUI = {
           </div>
         </header>
         <div class="page-scroll" style="text-align:center;padding-top:48px">
-          <p style="color:var(--text-secondary)">Create a notebook to chat strictly from your PDFs and notes.</p>
-          <button class="btn btn-primary" onclick="KnowledgeUI.openNewNotebookModal()">+ New Notebook</button>
+          <p style="color:var(--text-secondary)">Create a notebook to chat strictly from your PDFs, notes, web links &amp; YouTube videos.</p>
+          <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:14px">
+            <button class="btn btn-primary" onclick="KnowledgeUI.openNewNotebookModal()">+ New Notebook</button>
+            <a class="btn btn-secondary" href="https://notebooklm.google.com/" target="_blank" rel="noopener noreferrer" style="text-decoration:none">Official NotebookLM ↗</a>
+          </div>
         </div>`;
       App.refreshIcons();
       return;
@@ -329,7 +332,10 @@ const KnowledgeUI = {
           <button class="icon-btn" onclick="App.openSidebar()"><i data-lucide="menu"></i></button>
           <span class="top-bar-title">${MD.escapeHtml(nb.title)}</span>
         </div>
-        <div class="top-bar-right">
+        <div class="top-bar-right" style="display:flex;align-items:center;gap:4px">
+          <a class="icon-btn" href="https://notebooklm.google.com/" target="_blank" rel="noopener noreferrer" title="Open Official Google NotebookLM">
+            <i data-lucide="external-link" style="color:var(--accent)"></i>
+          </a>
           <button class="icon-btn" title="Delete notebook" onclick="KnowledgeUI.deleteNotebook('${nb.id}')">
             <i data-lucide="trash-2" style="color:var(--danger)"></i>
           </button>
@@ -368,31 +374,58 @@ const KnowledgeUI = {
   },
 
   _renderNbSources(nb) {
+    const typeMeta = (type) => {
+      if (type === 'pdf') return { icon: 'file-text', color: '#f28b82', label: 'PDF' };
+      if (type === 'web') return { icon: 'globe', color: '#8ab4f8', label: 'WEB' };
+      if (type === 'youtube') return { icon: 'play-circle', color: '#ff5252', label: 'YOUTUBE' };
+      return { icon: 'sticky-note', color: '#81c995', label: 'NOTE' };
+    };
+
     const srcList = nb.sources.length === 0
-      ? `<div class="card" style="text-align:center;color:var(--text-secondary);padding:28px 16px">
-           No sources yet. Upload PDF/TXT/CSV files or paste notes below.
+      ? `<div class="card" style="text-align:center;color:var(--text-secondary);padding:26px 16px">
+           अजून कोणताही सोर्स नाही. वरच्या बटणांवरून PDF/TXT, मजकूर, वेब लिंक किंवा YouTube व्हिडिओ जोडा.
          </div>`
-      : nb.sources.map((s) => `
+      : nb.sources.map((s) => {
+          const tm = typeMeta(s.type);
+          return `
           <div class="card" style="display:flex;align-items:flex-start;gap:10px">
             <input type="checkbox" ${s.selected ? 'checked' : ''} onchange="KnowledgeUI.toggleNbSource('${s.id}')" style="margin-top:4px;accent-color:var(--accent);width:17px;height:17px" />
-            <div style="flex:1;min-width:0">
-              <div style="font-size:14.5px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${MD.escapeHtml(s.name)}</div>
-              <div style="font-size:12px;color:var(--text-secondary);margin-top:2px">${s.type.toUpperCase()} &bull; ${MD.escapeHtml(s.preview || 'Document stored in IndexedDB')}</div>
+            <div style="flex:1;min-width:0" onclick="KnowledgeUI.viewNbSource('${s.id}')" title="Tap to view source">
+              <div style="display:flex;align-items:center;gap:6px">
+                <i data-lucide="${tm.icon}" style="width:15px;height:15px;color:${tm.color};flex-shrink:0"></i>
+                <div style="font-size:14.5px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${MD.escapeHtml(s.name)}</div>
+              </div>
+              <div style="font-size:12px;color:var(--text-secondary);margin-top:3px;line-height:1.4">${tm.label} &bull; ${MD.escapeHtml(s.preview || 'Document stored in IndexedDB')}</div>
             </div>
-            <button class="icon-btn sm" onclick="KnowledgeUI.removeNbSource('${s.id}')"><i data-lucide="trash-2" style="color:var(--danger)"></i></button>
-          </div>
-        `).join('');
+            <div style="display:flex;align-items:center;gap:2px;flex-shrink:0">
+              ${s.url ? `<a class="icon-btn sm" href="${MD.escapeHtml(s.url)}" target="_blank" rel="noopener noreferrer" title="Open original link" onclick="event.stopPropagation()"><i data-lucide="external-link" style="color:var(--accent)"></i></a>` : ''}
+              <button class="icon-btn sm" title="Remove source" onclick="KnowledgeUI.removeNbSource('${s.id}')"><i data-lucide="trash-2" style="color:var(--danger)"></i></button>
+            </div>
+          </div>`;
+        }).join('');
 
     return `
       <div class="page-scroll">
-        <div style="display:flex;gap:8px;margin-bottom:14px">
-          <button class="btn btn-primary btn-sm" style="flex:1" onclick="KnowledgeUI.triggerNbFileUpload()">
-            <i data-lucide="upload" style="width:15px;height:15px"></i> Upload PDF / Text
+        <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-bottom:12px">
+          <button class="btn btn-primary btn-sm" onclick="KnowledgeUI.triggerNbFileUpload()">
+            <i data-lucide="upload" style="width:15px;height:15px"></i> PDF / Text
           </button>
-          <button class="btn btn-secondary btn-sm" style="flex:1" onclick="KnowledgeUI.openPasteSourceModal()">
+          <button class="btn btn-secondary btn-sm" onclick="KnowledgeUI.openPasteSourceModal()">
             <i data-lucide="file-plus" style="width:15px;height:15px"></i> Paste Notes
           </button>
+          <button class="btn btn-secondary btn-sm" onclick="KnowledgeUI.openWebLinkSourceModal()">
+            <i data-lucide="globe" style="width:15px;height:15px;color:#8ab4f8"></i> Web Link
+          </button>
+          <button class="btn btn-secondary btn-sm" onclick="KnowledgeUI.openYouTubeSourceModal()">
+            <i data-lucide="play-circle" style="width:15px;height:15px;color:#ff5252"></i> YouTube
+          </button>
         </div>
+
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 11px;margin-bottom:12px;border-radius:12px;background:rgba(138,180,248,0.08);border:1px solid rgba(138,180,248,0.18);font-size:12px;color:var(--text-secondary);flex-wrap:wrap">
+          <span>चॅटमध्ये <code>@NotebookLM</code> वापरूनही प्रश्न विचारू शकता.</span>
+          <a href="https://notebooklm.google.com/" target="_blank" rel="noopener noreferrer" style="color:var(--accent);font-weight:500;text-decoration:none;white-space:nowrap">Official NotebookLM ↗</a>
+        </div>
+
         <input type="file" id="nb-source-file-input" class="hidden" accept=".pdf,.txt,.md,.csv,.json,application/pdf,text/plain" multiple onchange="KnowledgeUI.handleNbFiles(this.files, this)" />
         ${srcList}
       </div>
@@ -411,6 +444,9 @@ const KnowledgeUI = {
       const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
       const reader = new FileReader();
       if (isPdf) {
+        if (file.size > 5 * 1024 * 1024) {
+          App.toast('टीप: मोठी PDF आहे (5MB+) — मोठ्या पुस्तकांसाठी Official NotebookLM वापरणं उत्तम राहील.', 4200);
+        }
         reader.onload = async () => {
           const base64 = reader.result.split(',')[1];
           const blobId = Store.uid('blob');
@@ -421,7 +457,8 @@ const KnowledgeUI = {
             type: 'pdf',
             preview: `${(file.size / 1024).toFixed(1)} KB PDF document`,
             blobId,
-            selected: true
+            selected: true,
+            addedAt: Date.now()
           });
           nb.updatedAt = Date.now();
           Store.save();
@@ -440,7 +477,8 @@ const KnowledgeUI = {
             type: 'text',
             preview: text.slice(0, 110),
             blobId,
-            selected: true
+            selected: true,
+            addedAt: Date.now()
           });
           nb.updatedAt = Date.now();
           Store.save();
@@ -451,6 +489,243 @@ const KnowledgeUI = {
       }
     });
     if (inputEl) inputEl.value = '';
+  },
+
+  async _fetchGroundedExtract(promptText) {
+    const keys = typeof GeminiAPI !== 'undefined' && GeminiAPI.getOrderedKeys ? GeminiAPI.getOrderedKeys() : [];
+    if (!keys.length) return '';
+    const model = GeminiAPI.resolveModel();
+    const payload = {
+      contents: [{ role: 'user', parts: [{ text: promptText }] }],
+      tools: [{ google_search: {} }],
+      generationConfig: { temperature: 0.2 }
+    };
+    for (let i = 0; i < keys.length; i++) {
+      try {
+        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(keys[i].key)}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (!res.ok) continue;
+        Store.trackUsage();
+        const text = (data?.candidates?.[0]?.content?.parts || [])
+          .filter((p) => typeof p.text === 'string' && !p.thought)
+          .map((p) => p.text)
+          .join('\n')
+          .trim();
+        if (text) return text;
+      } catch (_) {}
+    }
+    return '';
+  },
+
+  openWebLinkSourceModal() {
+    App.openModal('Add Web Link Source', `
+      <div style="font-size:12.5px;color:var(--text-secondary);margin-bottom:10px;line-height:1.45">
+        कोणत्याही लेखाची किंवा वेबसाईटची लिंक टाका — Cherry सर्चद्वारे त्यातील महत्त्वाची माहिती काढून नोटबुकमध्ये सोर्स म्हणून सेव्ह करेल.
+      </div>
+      <div class="field">
+        <label>Website URL</label>
+        <input id="nb-web-url" class="input" type="url" placeholder="https://example.com/article" />
+      </div>
+      <div class="field">
+        <label>Title (ऐच्छिक — रिकामे ठेवल्यास आपोआप नाव येईल)</label>
+        <input id="nb-web-title" class="input" placeholder="e.g. Hydroponics EC & pH Guide" />
+      </div>
+      <div class="field">
+        <label>Extra Notes / Excerpt (ऐच्छिक)</label>
+        <textarea id="nb-web-notes" class="textarea" style="min-height:80px" placeholder="हवं असल्यास वेबपेजमधला खास भाग इथे पेस्ट करू शकता..."></textarea>
+      </div>
+      <div id="nb-web-status" style="font-size:12.5px;color:var(--accent);min-height:18px;margin-bottom:8px"></div>
+      <button type="button" id="btn-nb-web-save" class="btn btn-primary btn-block" onclick="KnowledgeUI.saveWebLinkSource()">Fetch &amp; Add Web Source</button>
+    `);
+    setTimeout(() => document.getElementById('nb-web-url')?.focus(), 50);
+  },
+
+  async saveWebLinkSource() {
+    const nb = Store.state.notebooks.find((n) => n.id === Store.state.activeNotebookId);
+    let url = (document.getElementById('nb-web-url')?.value || '').trim();
+    const customTitle = (document.getElementById('nb-web-title')?.value || '').trim();
+    const extraNotes = (document.getElementById('nb-web-notes')?.value || '').trim();
+    const statusEl = document.getElementById('nb-web-status');
+    const btn = document.getElementById('btn-nb-web-save');
+
+    if (!nb || !url) return App.toast('आधी वेबसाईटची लिंक टाका.');
+    if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
+
+    let hostLabel = url;
+    try { hostLabel = new URL(url).hostname.replace(/^www\./, ''); } catch (_) {}
+
+    if (btn) btn.disabled = true;
+    if (statusEl) statusEl.textContent = 'वेबपेजमधील माहिती काढत आहे...';
+
+    let extracted = '';
+    try {
+      extracted = await this._fetchGroundedExtract(
+        `Extract the key factual content, main headings, core data, and takeaways from this webpage URL: ${url}\nFormat cleanly as study reference notes. Do not invent facts that are not verifiable from search results about this page.`
+      );
+    } catch (_) {}
+
+    const combinedText = [
+      `URL: ${url}`,
+      extracted ? `\n--- Extracted Web Summary ---\n${extracted}` : '',
+      extraNotes ? `\n--- User Notes ---\n${extraNotes}` : ''
+    ].filter(Boolean).join('\n').trim();
+
+    if (!extracted && !extraNotes) {
+      if (statusEl) statusEl.textContent = 'वेबपेज थेट वाचता आलं नाही — लिंक सेव्ह केली आहे (पुढे मजकूर जोडू शकता).';
+    }
+
+    const title = customTitle || (extracted.match(/^#+\s*(.+)$/m)?.[1]?.slice(0, 70)) || hostLabel;
+    const blobId = Store.uid('blob');
+    await MediaDB.put('blobs', { id: blobId, text: combinedText, url, mimeType: 'text/plain' });
+
+    nb.sources.push({
+      id: Store.uid('src'),
+      name: title,
+      type: 'web',
+      url,
+      preview: (extracted || extraNotes || url).replace(/\s+/g, ' ').slice(0, 110),
+      blobId,
+      selected: true,
+      addedAt: Date.now()
+    });
+    nb.updatedAt = Date.now();
+    Store.save();
+    App.closeModal();
+    this.renderNotebook();
+    App.toast(`✓ Web source जोडला: ${title}`);
+  },
+
+  _extractYouTubeId(urlStr) {
+    const s = String(urlStr || '').trim();
+    const m = s.match(/(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/|live\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/);
+    return m ? m[1] : null;
+  },
+
+  openYouTubeSourceModal() {
+    App.openModal('Add YouTube Video Source', `
+      <div style="font-size:12.5px;color:var(--text-secondary);margin-bottom:10px;line-height:1.45">
+        कोणत्याही YouTube व्हिडिओची लिंक पेस्ट करा — Cherry व्हिडिओचं नाव, चॅनेल, वर्णन आणि मुख्य मुद्दे काढून नोटबुकमध्ये सेव्ह करेल.
+      </div>
+      <div class="field">
+        <label>YouTube Video URL</label>
+        <input id="nb-yt-url" class="input" type="url" placeholder="https://www.youtube.com/watch?v=... किंवा https://youtu.be/..." />
+      </div>
+      <div class="field">
+        <label>Your Notes / Key Timestamps (ऐच्छिक)</label>
+        <textarea id="nb-yt-notes" class="textarea" style="min-height:80px" placeholder="व्हिडिओमधील खास मुद्दे किंवा वेळेची नोंद..."></textarea>
+      </div>
+      <div id="nb-yt-status" style="font-size:12.5px;color:var(--accent);min-height:18px;margin-bottom:8px"></div>
+      <button type="button" id="btn-nb-yt-save" class="btn btn-primary btn-block" onclick="KnowledgeUI.saveYouTubeSource()">Fetch &amp; Add YouTube Source</button>
+    `);
+    setTimeout(() => document.getElementById('nb-yt-url')?.focus(), 50);
+  },
+
+  async saveYouTubeSource() {
+    const nb = Store.state.notebooks.find((n) => n.id === Store.state.activeNotebookId);
+    const rawUrl = (document.getElementById('nb-yt-url')?.value || '').trim();
+    const extraNotes = (document.getElementById('nb-yt-notes')?.value || '').trim();
+    const statusEl = document.getElementById('nb-yt-status');
+    const btn = document.getElementById('btn-nb-yt-save');
+
+    if (!nb || !rawUrl) return App.toast('आधी YouTube व्हिडिओची लिंक टाका.');
+    const videoId = this._extractYouTubeId(rawUrl);
+    if (!videoId) return App.toast('योग्य YouTube लिंक टाका (उदा. youtube.com/watch?v=... किंवा youtu.be/...)');
+
+    const canonicalUrl = `https://www.youtube.com/watch?v=${videoId}`;
+    if (btn) btn.disabled = true;
+    if (statusEl) statusEl.textContent = 'YouTube व्हिडिओची माहिती आणत आहे...';
+
+    let title = `YouTube Video (${videoId})`;
+    let channel = '';
+    let publishedAt = '';
+    let description = '';
+
+    // 1. Try YouTube Data API v3 if key is configured
+    const ytKey = typeof ConnectorsStore !== 'undefined' ? ConnectorsStore.getKey('youtubeApiKey') : '';
+    if (ytKey) {
+      try {
+        const res = await fetch(`https://www.googleapis.com/youtube/v3/videos?part=snippet&id=${encodeURIComponent(videoId)}&key=${encodeURIComponent(ytKey)}`);
+        const json = await res.json();
+        const sn = json?.items?.[0]?.snippet;
+        if (sn) {
+          title = sn.title || title;
+          channel = sn.channelTitle || '';
+          publishedAt = (sn.publishedAt || '').slice(0, 10);
+          description = (sn.description || '').slice(0, 4500);
+        }
+      } catch (_) {}
+    }
+
+    // 2. Free zero-key oEmbed fallback if title still generic
+    if (title === `YouTube Video (${videoId})`) {
+      try {
+        const oRes = await fetch(`https://www.youtube.com/oembed?url=${encodeURIComponent(canonicalUrl)}&format=json`);
+        if (oRes.ok) {
+          const oJson = await oRes.json();
+          if (oJson.title) title = oJson.title;
+          if (oJson.author_name) channel = oJson.author_name;
+        }
+      } catch (_) {}
+    }
+
+    // 3. Optional grounded topic overview via Gemini Search
+    if (statusEl) statusEl.textContent = 'व्हिडिओचे मुख्य मुद्दे तयार करत आहे...';
+    let aiOverview = '';
+    try {
+      aiOverview = await this._fetchGroundedExtract(
+        `Find factual details and key concepts covered in the YouTube video titled "${title}"${channel ? ' by channel "' + channel + '"' : ''} (${canonicalUrl}).\n${description ? 'Video description:\n' + description.slice(0, 1500) + '\n' : ''}Summarize the real key topics cleanly as study notes without inventing claims.`
+      );
+    } catch (_) {}
+
+    const fullText = [
+      `YouTube Title: ${title}`,
+      channel ? `Channel: ${channel}` : '',
+      publishedAt ? `Published: ${publishedAt}` : '',
+      `URL: ${canonicalUrl}`,
+      description ? `\n--- Video Description ---\n${description}` : '',
+      aiOverview ? `\n--- Key Topics Overview ---\n${aiOverview}` : '',
+      extraNotes ? `\n--- User Notes ---\n${extraNotes}` : ''
+    ].filter(Boolean).join('\n').trim();
+
+    const blobId = Store.uid('blob');
+    await MediaDB.put('blobs', { id: blobId, text: fullText, url: canonicalUrl, videoId, mimeType: 'text/plain' });
+
+    nb.sources.push({
+      id: Store.uid('src'),
+      name: title,
+      type: 'youtube',
+      url: canonicalUrl,
+      videoId,
+      preview: `${channel ? channel + ' • ' : ''}${(aiOverview || description || extraNotes || canonicalUrl).replace(/\s+/g, ' ').slice(0, 95)}`,
+      blobId,
+      selected: true,
+      addedAt: Date.now()
+    });
+    nb.updatedAt = Date.now();
+    Store.save();
+    App.closeModal();
+    this.renderNotebook();
+    App.toast(`✓ YouTube सोर्स जोडला: ${title}`);
+  },
+
+  async viewNbSource(srcId) {
+    const nb = Store.state.notebooks.find((n) => n.id === Store.state.activeNotebookId);
+    const s = nb?.sources.find((x) => x.id === srcId);
+    if (!s) return;
+    const blob = await MediaDB.get('blobs', s.blobId);
+    const body = s.type === 'pdf'
+      ? `<div style="font-size:13.5px;color:var(--text-secondary);line-height:1.55">
+           हा PDF सोर्स (${MD.escapeHtml(s.preview || s.name)}) ब्राउझरच्या IndexedDB मध्ये सुरक्षित सेव्ह आहे. Notebook Chat आणि <code>@NotebookLM</code> मध्ये यातील माहिती थेट वापरली जाते.
+         </div>`
+      : `<div style="max-height:52vh;overflow-y:auto;white-space:pre-wrap;font-size:13px;line-height:1.55;padding:10px;border-radius:10px;background:var(--bg-card);color:var(--text-primary)">${MD.escapeHtml((blob?.text || s.preview || '').slice(0, 8000))}</div>`;
+    App.openModal(s.name, `
+      ${s.url ? `<div style="margin-bottom:10px"><a class="btn btn-secondary btn-sm" href="${MD.escapeHtml(s.url)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">Open Original Link ↗</a></div>` : ''}
+      ${body}
+    `);
   },
 
   openPasteSourceModal() {
@@ -553,7 +828,9 @@ const KnowledgeUI = {
         parts.push({ text: `[SOURCE PDF: ${s.name}]` });
         parts.push({ inlineData: { mimeType: 'application/pdf', data: blob.base64 } });
       } else if (blob.text) {
-        parts.push({ text: `[SOURCE DOCUMENT: ${s.name}]\n${blob.text}` });
+        const tag = (s.type || 'document').toUpperCase();
+        const urlPart = s.url ? ` (${s.url})` : '';
+        parts.push({ text: `[SOURCE ${tag}: ${s.name}${urlPart}]\n${blob.text}` });
       }
     }
     return parts;
