@@ -1644,10 +1644,14 @@ const ChatUI = {
         : 'Listen carefully to the user audio (which may be in Marathi, Hindi, English, or mixed) and answer directly and helpfully in the same language.';
 
       const gemAudioFiles = chat.gemId ? await this._collectGemFileParts(chat.gemId) : [];
+      const camParts = opts.cameraBase64
+        ? [{ inlineData: { mimeType: 'image/jpeg', data: opts.cameraBase64 } }]
+        : [];
       history.push({
         role: 'user',
         parts: [
           ...gemAudioFiles,
+          ...camParts,
           { inlineData: { mimeType: cleanMime, data: base64 } },
           { text: audioPrompt }
         ]
@@ -2098,13 +2102,41 @@ USER MESSAGE: ${userText}`;
 
 
 /* ============================================================================
-   LIVE VOICE ENGINE: Hands-Free Conversation Loop (Direct Audio VAD + Auto-TTS)
+   LIVE VOICE ENGINE (STAGE 2): Real-Time Gemini Multimodal Live WebSockets
+   (16kHz PCM Mic Stream + 24kHz Audio Output + Barge-In Interrupt + Live Camera)
    ============================================================================ */
 const LiveVoice = {
   isOpen: false,
-  state: 'idle', // idle | listening | thinking | speaking
-  engine: 'direct', // 'direct' (Gemini Audio) | 'stt' (Browser SpeechRecognition)
+  state: 'idle', // idle | connecting | live | listening | thinking | speaking
+  engine: 'ws', // 'ws' (Real-Time Gemini Live WebSocket) | 'direct' (VAD Audio) | 'stt' (Browser Speech)
   autoLoop: true,
+
+  // Real-Time WebSocket State
+  ws: null,
+  wsReady: false,
+  wsModelIdx: 0,
+  wsModels: [
+    'models/gemini-2.5-flash-native-audio-preview-09-2025',
+    'models/gemini-2.0-flash-exp'
+  ],
+  micStream: null,
+  inAudioCtx: null,
+  scriptNode: null,
+  playbackCtx: null,
+  nextPlayTime: 0,
+  activeSources: [],
+  isAiSpeaking: false,
+  _bargeFrames: 0,
+  userTranscript: '',
+  aiTranscript: '',
+
+  // Live Camera Vision Feed State
+  camActive: false,
+  camStream: null,
+  camFacing: 'environment',
+  camTimer: null,
+
+  // Fallback VAD / STT State
   stream: null,
   audioCtx: null,
   analyser: null,
@@ -2125,20 +2157,40 @@ const LiveVoice = {
     if (typeof App !== 'undefined' && App._pushHistory) App._pushHistory('livevoice');
     this.isOpen = true;
     this.state = 'idle';
+    this._cancelled = false;
     this.autoLoop = Store.state.settings.voice.liveAutoLoop !== false;
-    const isOR = Store.state.api.provider === 'openrouter';
-    const hasMR = typeof MediaRecorder !== 'undefined' && navigator.mediaDevices && navigator.mediaDevices.getUserMedia;
-    this.engine = (!isOR && hasMR) ? 'direct' : 'stt';
-    this.captionText = '';
 
+    const isOR = Store.state.api.provider === 'openrouter';
+    const hasKeys = typeof GeminiAPI !== 'undefined' && GeminiAPI.getOrderedKeys().length > 0;
+    const hasMR = typeof MediaRecorder !== 'undefined' && navigator.mediaDevices && navigator.mediaDevices.getUserMedia;
+    const wsEnabled = Store.state.settings.voice.liveWebSocket !== false;
+
+    if (!isOR && hasKeys && wsEnabled && typeof WebSocket !== 'undefined' && navigator.mediaDevices?.getUserMedia) {
+      this.engine = 'ws';
+    } else if (!isOR && hasKeys && hasMR) {
+      this.engine = 'direct';
+    } else {
+      this.engine = 'stt';
+    }
+
+    this.captionText = '';
+    this.userTranscript = '';
+    this.aiTranscript = '';
     this._mountOverlay();
-    this._updateUI('बोलण्यासाठी गोल बटणावर टॅप कर', isOR ? 'OpenRouter चालू आहे — Browser Speech मोड वापरत आहे' : 'मराठी, हिंदी किंवा इंग्रजीमध्ये थेट बोल');
+
+    if (this.engine === 'ws') {
+      this._updateUI('गोल बटणावर टॅप कर — Live सुरू होईल', 'Real-Time WebSocket • मध्येच बोलून थांबवता येईल + कॅमेरा');
+    } else {
+      this._updateUI('बोलण्यासाठी गोल बटणावर टॅप कर', isOR ? 'OpenRouter चालू आहे — Browser Speech मोड वापरत आहे' : 'मराठी, हिंदी किंवा इंग्रजीमध्ये थेट बोल');
+    }
   },
 
   close() {
     this.isOpen = false;
     this._cancelled = true;
     if (this.loopTimer) { clearTimeout(this.loopTimer); this.loopTimer = null; }
+    this._stopCamera();
+    this._closeLiveWS();
     this._stopListening(true);
     Voice.stop();
     if (ChatUI.abortController) {
@@ -2158,10 +2210,13 @@ const LiveVoice = {
     wrap.innerHTML = `
       <div class="lv-header">
         <button type="button" id="lv-engine-btn" class="lv-pill" onclick="LiveVoice.toggleEngine()"></button>
+        <button type="button" id="lv-voice-btn" class="lv-pill" onclick="LiveVoice.cycleLiveVoice()"></button>
         <button type="button" id="lv-loop-btn" class="lv-pill" onclick="LiveVoice.toggleAutoLoop()"></button>
       </div>
 
       <div class="lv-center">
+        <div id="lv-cam-slot"></div>
+
         <div class="lv-orb-wrap">
           <div id="lv-orb-ring" class="lv-orb-ring"></div>
           <button type="button" id="lv-orb" class="lv-orb" onclick="LiveVoice.onOrbTap()">
@@ -2169,15 +2224,22 @@ const LiveVoice = {
             <span id="lv-orb-label">Tap to Talk</span>
           </button>
         </div>
+
         <div id="lv-status" class="lv-status">Live Voice</div>
         <div id="lv-sub" class="lv-sub"></div>
         <div id="lv-caption" class="lv-caption-box" style="display:none"></div>
       </div>
 
       <div class="lv-footer">
+        <button type="button" id="lv-cam-btn" class="lv-pill" onclick="LiveVoice.toggleCamera()">
+          <i data-lucide="camera" style="width:15px;height:15px"></i><span>Camera</span>
+        </button>
+        <button type="button" id="lv-barge-btn" class="lv-barge-btn hidden" onclick="LiveVoice.interruptPlayback()">
+          <i data-lucide="hand" style="width:15px;height:15px"></i><span>थांबव (Interrupt)</span>
+        </button>
         <button type="button" id="lv-lang-btn" class="lv-pill" onclick="LiveVoice.cycleLang()"></button>
         <button type="button" class="lv-end-btn" onclick="LiveVoice.close()">
-          <i data-lucide="phone-off" style="width:16px;height:16px"></i><span>बंद कर (End)</span>
+          <i data-lucide="phone-off" style="width:16px;height:16px"></i><span>End</span>
         </button>
       </div>
     `;
@@ -2188,37 +2250,78 @@ const LiveVoice = {
 
   _syncHeaderPills() {
     const engBtn = document.getElementById('lv-engine-btn');
+    const voiceBtn = document.getElementById('lv-voice-btn');
     const loopBtn = document.getElementById('lv-loop-btn');
     const langBtn = document.getElementById('lv-lang-btn');
+    const camBtn = document.getElementById('lv-cam-btn');
 
     if (engBtn) {
-      engBtn.textContent = this.engine === 'direct' ? '✦ Direct Audio (मराठी Best)' : '🎙 Browser Speech (STT)';
+      if (this.engine === 'ws') {
+        engBtn.className = 'lv-pill on';
+        engBtn.textContent = '⚡ Live WS (Real-Time)';
+      } else if (this.engine === 'direct') {
+        engBtn.className = 'lv-pill';
+        engBtn.textContent = '✦ Direct Audio (VAD)';
+      } else {
+        engBtn.className = 'lv-pill';
+        engBtn.textContent = '🎙 Browser Speech';
+      }
+    }
+    if (voiceBtn) {
+      if (this.engine === 'ws') {
+        voiceBtn.style.display = 'inline-flex';
+        voiceBtn.textContent = `🗣 ${Store.state.settings.voice.liveVoiceName || 'Aoede'}`;
+      } else {
+        voiceBtn.style.display = 'none';
+      }
     }
     if (loopBtn) {
+      loopBtn.style.display = this.engine === 'ws' ? 'none' : 'inline-flex';
       loopBtn.className = 'lv-pill' + (this.autoLoop ? ' on' : '');
       loopBtn.textContent = this.autoLoop ? '🔁 Auto-Loop: ON' : '🔁 Auto-Loop: OFF';
     }
     if (langBtn) {
       const l = Store.state.settings.voice.sttLang || 'mr-IN';
-      const map = { 'mr-IN': 'भाषा: मराठी (mr-IN)', 'hi-IN': 'भाषा: हिंदी (hi-IN)', 'en-IN': 'Lang: English (en-IN)', 'en-US': 'Lang: English (US)' };
-      langBtn.textContent = map[l] || `Lang: ${l}`;
+      const map = { 'mr-IN': 'मराठी', 'hi-IN': 'हिंदी', 'en-IN': 'English (IN)', 'en-US': 'English (US)' };
+      langBtn.textContent = map[l] || l;
+    }
+    if (camBtn) {
+      camBtn.className = 'lv-pill' + (this.camActive ? ' on' : '');
     }
   },
 
   toggleEngine() {
+    this._closeLiveWS();
     if (this.state !== 'idle') this._stopListening(true);
-    if (this.engine === 'direct') {
-      this.engine = 'stt';
-      App.toast('Browser Speech (STT) मोड सुरू');
-    } else {
-      if (Store.state.api.provider === 'openrouter') {
-        App.toast('OpenRouter वर Direct Audio चालत नाही — Gemini API निवडा.');
-        return;
-      }
-      this.engine = 'direct';
-      App.toast('Gemini Direct Audio मोड सुरू (अचूक मराठी)');
-    }
+    Voice.stop();
+    this.state = 'idle';
+
+    const isOR = Store.state.api.provider === 'openrouter';
+    const order = isOR ? ['stt'] : ['ws', 'direct', 'stt'];
+    const next = order[(order.indexOf(this.engine) + 1) % order.length];
+    this.engine = next;
     this._syncHeaderPills();
+    const names = {
+      ws: 'Real-Time Gemini Live WebSocket सुरू',
+      direct: 'Direct Audio (VAD) मोड सुरू',
+      stt: 'Browser Speech (STT) मोड सुरू'
+    };
+    App.toast(names[next] || next);
+    this._updateUI('बोलण्यासाठी गोल बटणावर टॅप कर', names[next] || '');
+  },
+
+  cycleLiveVoice() {
+    const voices = ['Aoede', 'Puck', 'Kore', 'Charon', 'Fenrir', 'Zephyr'];
+    const cur = Store.state.settings.voice.liveVoiceName || 'Aoede';
+    const next = voices[(voices.indexOf(cur) + 1) % voices.length];
+    Store.state.settings.voice.liveVoiceName = next;
+    Store.save();
+    this._syncHeaderPills();
+    App.toast(`Live Voice: ${next}`);
+    if (this.ws && this.wsReady) {
+      this._closeLiveWS();
+      this.startLiveWS();
+    }
   },
 
   toggleAutoLoop() {
@@ -2243,21 +2346,34 @@ const LiveVoice = {
     const st = document.getElementById('lv-status');
     const sub = document.getElementById('lv-sub');
     const ring = document.getElementById('lv-orb-ring');
+    const bargeBtn = document.getElementById('lv-barge-btn');
 
     if (orb) {
-      orb.className = 'lv-orb' + (this.state !== 'idle' ? ` ${this.state}` : '');
+      const visualClass = (this.state === 'live' || this.state === 'listening')
+        ? 'listening'
+        : (this.state === 'connecting' ? 'thinking' : this.state);
+      orb.className = 'lv-orb' + (visualClass !== 'idle' ? ` ${visualClass}` : '');
     }
-    if (ring && this.state !== 'listening') {
+    if (ring && this.state !== 'listening' && this.state !== 'live') {
       ring.style.setProperty('--lv-scale', '1');
     }
     if (lbl) {
       const labels = {
         idle: 'बोल (Tap)',
+        connecting: 'जोडत आहे...',
+        live: 'LIVE ऐकत आहे',
         listening: 'ऐकत आहे...',
         thinking: 'विचार सुरू...',
         speaking: 'बोलत आहे...'
       };
       lbl.textContent = labels[this.state] || 'Tap';
+    }
+    if (bargeBtn) {
+      if (this.isAiSpeaking || this.state === 'speaking') {
+        bargeBtn.classList.remove('hidden');
+      } else {
+        bargeBtn.classList.add('hidden');
+      }
     }
     if (st && statusText) st.textContent = statusText;
     if (sub && subText !== null) sub.textContent = subText;
@@ -2280,13 +2396,27 @@ const LiveVoice = {
     Voice.unlock();
     if (this.loopTimer) { clearTimeout(this.loopTimer); this.loopTimer = null; }
 
+    if (this.engine === 'ws') {
+      if (this.state === 'idle') {
+        this.wsModelIdx = 0;
+        this.startLiveWS();
+      } else if (this.isAiSpeaking || this.state === 'speaking') {
+        // Instant Barge-In!
+        this.interruptPlayback();
+      } else {
+        // Pause Live WS session
+        this._closeLiveWS();
+        this.state = 'idle';
+        this._updateUI('Live थांबवले', 'पुन्हा सुरू करण्यासाठी गोल बटण दाब');
+      }
+      return;
+    }
+
     if (this.state === 'idle') {
       this.startListening();
     } else if (this.state === 'listening') {
-      // User tapped to send immediately
       this._stopListening(false);
     } else if (this.state === 'speaking') {
-      // Barge-in: stop AI speaking and start listening right away
       Voice.stop();
       this.state = 'idle';
       this.startListening();
@@ -2299,6 +2429,545 @@ const LiveVoice = {
     }
   },
 
+  /* =========================================================================
+     A. REAL-TIME GEMINI MULTIMODAL LIVE WEBSOCKET (BidiGenerateContent)
+     ========================================================================= */
+  async startLiveWS() {
+    if (!this.isOpen) return;
+    const keys = typeof GeminiAPI !== 'undefined' ? GeminiAPI.getOrderedKeys() : [];
+    if (!keys.length) {
+      this._updateUI('API Key नाही', 'Settings -> Manage account मधून Gemini API Key जोडा.');
+      return;
+    }
+
+    this._closeLiveWS();
+    this._cancelled = false;
+    this.state = 'connecting';
+    this.wsReady = false;
+    this._updateUI('Gemini Live शी जोडत आहे...', 'कृपया १-२ सेकंद थांबा');
+
+    // Prepare Playback AudioContext (24kHz) on user gesture
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      this.playbackCtx = new AudioCtx({ sampleRate: 24000 });
+      if (this.playbackCtx.state === 'suspended') await this.playbackCtx.resume();
+      this.nextPlayTime = this.playbackCtx.currentTime;
+    } catch (_) {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      this.playbackCtx = new AudioCtx();
+      this.nextPlayTime = this.playbackCtx.currentTime;
+    }
+
+    // Request Mic permission before opening WebSocket
+    try {
+      this.micStream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          channelCount: 1,
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true
+        }
+      });
+    } catch (err) {
+      this.state = 'idle';
+      this._updateUI('माईक परवानगी नाही', 'Chrome च्या Site Settings मध्ये Microphone Allow कर.');
+      return;
+    }
+
+    const apiKey = keys[0].key;
+    const modelId = this.wsModels[this.wsModelIdx] || this.wsModels[0];
+    const wsUrl = `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${encodeURIComponent(apiKey)}`;
+
+    try {
+      const ws = new WebSocket(wsUrl);
+      this.ws = ws;
+
+      ws.onopen = () => {
+        if (!this.isOpen || this.ws !== ws) return;
+        const activeChat = ChatUI.getActiveChat();
+        let extraSys = 'You are Cherry AI in a real-time hands-free voice conversation. Listen to the user (Marathi, Hindi, English, or mixed) and reply naturally, warmly, and concisely in the exact same language. Do not output raw markdown symbols or tables.';
+        const gemId = activeChat?.gemId || ChatUI._pendingGemId;
+        if (gemId) {
+          const gem = (Store.state.gems || []).find((g) => g.id === gemId);
+          if (gem) extraSys += `\n\nACTIVE GEM (${gem.name}):\n${gem.instructions}`;
+        }
+        const sysPrompt = typeof GeminiAPI !== 'undefined' ? GeminiAPI.buildSystemPrompt(extraSys) : extraSys;
+        const voiceName = Store.state.settings.voice.liveVoiceName || 'Aoede';
+
+        const setupMsg = {
+          setup: {
+            model: modelId,
+            generationConfig: {
+              responseModalities: ['AUDIO'],
+              speechConfig: {
+                voiceConfig: {
+                  prebuiltVoiceConfig: { voiceName }
+                }
+              }
+            },
+            systemInstruction: {
+              parts: [{ text: sysPrompt }]
+            },
+            inputAudioTranscription: {},
+            outputAudioTranscription: {}
+          }
+        };
+        ws.send(JSON.stringify(setupMsg));
+      };
+
+      ws.onmessage = async (ev) => {
+        if (!this.isOpen || this.ws !== ws) return;
+        try {
+          const rawStr = typeof ev.data === 'string'
+            ? ev.data
+            : (ev.data instanceof Blob ? await ev.data.text() : '');
+          if (!rawStr) return;
+          const msg = JSON.parse(rawStr);
+          this._handleLiveWSMessage(msg);
+        } catch (_) {}
+      };
+
+      ws.onerror = () => {
+        // Handled cleanly in onclose
+      };
+
+      ws.onclose = (ev) => {
+        if (!this.isOpen || this.ws !== ws) return;
+        const wasReady = this.wsReady;
+        this._cleanupLiveWSAudioOnly();
+        this.ws = null;
+        this.wsReady = false;
+
+        if (this._cancelled) return;
+
+        // If setup failed on preview model, automatically try next model candidate once
+        if (!wasReady && this.wsModelIdx + 1 < this.wsModels.length) {
+          this.wsModelIdx += 1;
+          this.startLiveWS();
+          return;
+        }
+
+        // If WebSocket failed completely, fall back seamlessly to Direct Audio (VAD)
+        if (!wasReady) {
+          App.toast('WebSocket उपलब्ध नाही — Direct Audio (VAD) मोड सुरू केला आहे.');
+          this.engine = 'direct';
+          this._syncHeaderPills();
+          this.state = 'idle';
+          this.startListening();
+          return;
+        }
+
+        this.state = 'idle';
+        this._updateUI('Live कनेक्शन बंद झाले', `Code ${ev.code || ''} • पुन्हा सुरू करण्यासाठी गोल बटण दाब`);
+      };
+    } catch (err) {
+      this._closeLiveWS();
+      this.engine = 'direct';
+      this._syncHeaderPills();
+      this.state = 'idle';
+      this.startListening();
+    }
+  },
+
+  _handleLiveWSMessage(msg) {
+    if (msg.setupComplete) {
+      this.wsReady = true;
+      this.state = 'live';
+      this._updateUI('● LIVE — थेट बोला (मराठी / हिंदी / English)', 'AI बोलत असतानाही तू मध्येच बोलून थांबवू शकतोस');
+      this._startLiveMicStreaming();
+      if (this.camActive) this._startCameraFrameLoop();
+      return;
+    }
+
+    const sc = msg.serverContent;
+    if (!sc) return;
+
+    // Server confirmed user interrupted Gemini!
+    if (sc.interrupted) {
+      this.interruptPlayback(true);
+      return;
+    }
+
+    // Live transcription of user speech
+    if (sc.inputTranscription && sc.inputTranscription.text) {
+      this.userTranscript += sc.inputTranscription.text;
+      this._renderLiveTranscript();
+    }
+
+    // Live transcription of AI speech
+    if (sc.outputTranscription && sc.outputTranscription.text) {
+      this.aiTranscript += sc.outputTranscription.text;
+      this._renderLiveTranscript();
+    }
+
+    // Model audio & text parts
+    const parts = sc.modelTurn?.parts || [];
+    for (const part of parts) {
+      if (part.text && !sc.outputTranscription) {
+        this.aiTranscript += part.text;
+        this._renderLiveTranscript();
+      }
+      if (part.inlineData && part.inlineData.data && String(part.inlineData.mimeType || '').startsWith('audio/pcm')) {
+        const rateMatch = String(part.inlineData.mimeType).match(/rate=(\d+)/);
+        const sampleRate = rateMatch ? Number(rateMatch[1]) : 24000;
+        this._enqueuePcm24kAudio(part.inlineData.data, sampleRate);
+      }
+    }
+
+    // Turn finished -> save conversation turn to active chat
+    if (sc.turnComplete) {
+      this._commitLiveTurnToChat();
+    }
+  },
+
+  _renderLiveTranscript() {
+    const lines = [];
+    if (this.userTranscript.trim()) lines.push(`तुम्ही: ${this.userTranscript.trim()}`);
+    if (this.aiTranscript.trim()) lines.push(`Cherry: ${this.aiTranscript.trim()}`);
+    this._setCaption(lines.join('\n\n'));
+  },
+
+  _startLiveMicStreaming() {
+    if (!this.micStream || !this.ws || !this.wsReady) return;
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      const ctx = new AudioCtx({ sampleRate: 16000 });
+      if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+      this.inAudioCtx = ctx;
+
+      const source = ctx.createMediaStreamSource(this.micStream);
+      const processor = ctx.createScriptProcessor(2048, 1, 1);
+      const muteGain = ctx.createGain();
+      muteGain.gain.value = 0;
+
+      const inRate = ctx.sampleRate || 16000;
+      const targetRate = 16000;
+
+      processor.onaudioprocess = (ev) => {
+        if (!this.isOpen || !this.ws || this.ws.readyState !== WebSocket.OPEN || !this.wsReady) return;
+        const input = ev.inputBuffer.getChannelData(0);
+
+        // Compute RMS for live ring animation + local barge-in detection
+        let sumSq = 0;
+        for (let i = 0; i < input.length; i++) sumSq += input[i] * input[i];
+        const rms = Math.sqrt(sumSq / input.length);
+
+        const ring = document.getElementById('lv-orb-ring');
+        if (ring) {
+          const sc = Math.min(1.42, 1 + rms * 2.8);
+          ring.style.setProperty('--lv-scale', sc.toFixed(3));
+        }
+
+        // Instant local barge-in if user speaks clearly while AI audio is playing
+        if (this.isAiSpeaking && rms > 0.05) {
+          this._bargeFrames += 1;
+          if (this._bargeFrames >= 2) {
+            this._bargeFrames = 0;
+            this.interruptPlayback();
+          }
+        } else {
+          this._bargeFrames = 0;
+        }
+
+        // Resample if hardware sampleRate != 16000
+        let samples = input;
+        if (inRate !== targetRate) {
+          const ratio = inRate / targetRate;
+          const outLen = Math.floor(input.length / ratio);
+          samples = new Float32Array(outLen);
+          for (let i = 0; i < outLen; i++) {
+            const pos = i * ratio;
+            const idx = Math.floor(pos);
+            const frac = pos - idx;
+            const s0 = input[idx] || 0;
+            const s1 = input[idx + 1] !== undefined ? input[idx + 1] : s0;
+            samples[i] = s0 + (s1 - s0) * frac;
+          }
+        }
+
+        // Convert Float32 [-1, 1] -> Int16 PCM -> Base64
+        const pcm16 = new Int16Array(samples.length);
+        for (let i = 0; i < samples.length; i++) {
+          const s = Math.max(-1, Math.min(1, samples[i]));
+          pcm16[i] = s < 0 ? s * 0x8000 : s * 0x7FFF;
+        }
+        const bytes = new Uint8Array(pcm16.buffer);
+        let bin = '';
+        for (let i = 0; i < bytes.length; i += 0x8000) {
+          bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+        }
+        const b64 = btoa(bin);
+
+        try {
+          this.ws.send(JSON.stringify({
+            realtimeInput: {
+              mediaChunks: [{
+                mimeType: 'audio/pcm;rate=16000',
+                data: b64
+              }]
+            }
+          }));
+        } catch (_) {}
+      };
+
+      source.connect(processor);
+      processor.connect(muteGain);
+      muteGain.connect(ctx.destination);
+      this.scriptNode = processor;
+    } catch (err) {
+      App.toast('Audio stream setup error: ' + err.message);
+    }
+  },
+
+  _enqueuePcm24kAudio(base64Pcm, sampleRate = 24000) {
+    if (!this.playbackCtx) return;
+    if (this.playbackCtx.state === 'suspended') {
+      this.playbackCtx.resume().catch(() => {});
+    }
+
+    const binStr = atob(base64Pcm);
+    const len = binStr.length;
+    const bytes = new Uint8Array(len);
+    for (let i = 0; i < len; i++) bytes[i] = binStr.charCodeAt(i);
+
+    const sampleCount = Math.floor(bytes.byteLength / 2);
+    if (sampleCount === 0) return;
+
+    const pcm16 = new Int16Array(bytes.buffer, 0, sampleCount);
+    const float32 = new Float32Array(sampleCount);
+    for (let i = 0; i < sampleCount; i++) {
+      float32[i] = pcm16[i] / 32768.0;
+    }
+
+    const audioBuf = this.playbackCtx.createBuffer(1, sampleCount, sampleRate);
+    audioBuf.getChannelData(0).set(float32);
+
+    const src = this.playbackCtx.createBufferSource();
+    src.buffer = audioBuf;
+    src.connect(this.playbackCtx.destination);
+
+    const now = this.playbackCtx.currentTime;
+    if (this.nextPlayTime < now) this.nextPlayTime = now;
+    src.start(this.nextPlayTime);
+    this.nextPlayTime += audioBuf.duration;
+
+    this.activeSources.push(src);
+    if (!this.isAiSpeaking) {
+      this.isAiSpeaking = true;
+      this.state = 'speaking';
+      this._updateUI('Cherry बोलत आहे...', 'मध्येच बोलायचे असल्यास सरळ बोल किंवा Interrupt दाब');
+    }
+
+    src.onended = () => {
+      this.activeSources = this.activeSources.filter((s) => s !== src);
+      if (this.activeSources.length === 0 && this.isOpen) {
+        this.isAiSpeaking = false;
+        if (this.wsReady) {
+          this.state = 'live';
+          this._updateUI('● LIVE — ऐकत आहे...', 'पुढचा प्रश्न विचार...');
+        }
+      }
+    };
+  },
+
+  interruptPlayback(fromServer = false) {
+    for (const src of this.activeSources) {
+      try { src.stop(); } catch (_) {}
+    }
+    this.activeSources = [];
+    if (this.playbackCtx) {
+      this.nextPlayTime = this.playbackCtx.currentTime;
+    }
+    this.isAiSpeaking = false;
+    if (this.engine === 'ws' && this.wsReady) {
+      this.state = 'live';
+      this._updateUI('● LIVE — ऐकत आहे (थांबवले)', 'बोल, मी ऐकतोय...');
+    } else {
+      Voice.stop();
+      this.state = 'idle';
+      this.startListening();
+    }
+    if (!fromServer) {
+      this._commitLiveTurnToChat();
+    }
+  },
+
+  _commitLiveTurnToChat() {
+    const uTxt = this.userTranscript.trim();
+    const aTxt = this.aiTranscript.trim();
+    this.userTranscript = '';
+    this.aiTranscript = '';
+    if (!uTxt && !aTxt) return;
+
+    let chat = ChatUI.getActiveChat();
+    if (!chat) {
+      chat = {
+        id: Store.uid('chat'),
+        title: (uTxt || aTxt || 'Gemini Live').slice(0, 42),
+        pinned: false,
+        unread: false,
+        updatedAt: Date.now(),
+        gemId: ChatUI._pendingGemId || null,
+        mode: null,
+        messages: []
+      };
+      if (Store.state.settings.autoSaveChats) {
+        Store.state.chats.unshift(chat);
+      }
+      Store.state.activeChatId = chat.id;
+    }
+    if (uTxt) {
+      chat.messages.push({ id: Store.uid('m'), role: 'user', text: `🎙 ${uTxt}`, attachments: [], ts: Date.now() });
+    }
+    if (aTxt) {
+      chat.messages.push({ id: Store.uid('m'), role: 'model', text: aTxt, modelLabel: 'Gemini Live ⚡', ts: Date.now() });
+    }
+    chat.updatedAt = Date.now();
+    Store.save();
+    ChatUI.renderSidebarChats();
+    if (App.currentView === 'chat') ChatUI.render();
+  },
+
+  _cleanupLiveWSAudioOnly() {
+    this.interruptPlayback(true);
+    if (this.scriptNode) {
+      try { this.scriptNode.disconnect(); } catch (_) {}
+      this.scriptNode = null;
+    }
+    if (this.inAudioCtx) {
+      try { this.inAudioCtx.close(); } catch (_) {}
+      this.inAudioCtx = null;
+    }
+    if (this.playbackCtx) {
+      try { this.playbackCtx.close(); } catch (_) {}
+      this.playbackCtx = null;
+    }
+    if (this.micStream) {
+      this.micStream.getTracks().forEach((t) => t.stop());
+      this.micStream = null;
+    }
+  },
+
+  _closeLiveWS() {
+    this._commitLiveTurnToChat();
+    if (this.camTimer) { clearInterval(this.camTimer); this.camTimer = null; }
+    this._cleanupLiveWSAudioOnly();
+    if (this.ws) {
+      const oldWs = this.ws;
+      this.ws = null;
+      this.wsReady = false;
+      try { oldWs.close(); } catch (_) {}
+    }
+  },
+
+  /* =========================================================================
+     B. LIVE CAMERA VISION FEED (Works with Real-Time WS & Direct Audio)
+     ========================================================================= */
+  async toggleCamera() {
+    if (this.camActive) {
+      this._stopCamera();
+    } else {
+      await this._startCamera();
+    }
+    this._syncHeaderPills();
+  },
+
+  async _startCamera() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      App.toast('या डिव्हाइसवर Live Camera उपलब्ध नाही.');
+      return;
+    }
+    try {
+      this._stopCamera();
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: this.camFacing, width: { ideal: 640 }, height: { ideal: 480 } },
+        audio: false
+      });
+      if (!this.isOpen) { stream.getTracks().forEach((t) => t.stop()); return; }
+
+      this.camStream = stream;
+      this.camActive = true;
+
+      const slot = document.getElementById('lv-cam-slot');
+      if (slot) {
+        slot.innerHTML = `
+          <div class="lv-cam-box">
+            <video id="lv-cam-video" autoplay playsinline muted></video>
+            <div class="lv-cam-controls">
+              <button type="button" class="lv-cam-mini-btn" onclick="LiveVoice.flipCamera()">Flip</button>
+              <button type="button" class="lv-cam-mini-btn" onclick="LiveVoice.toggleCamera()">Hide</button>
+            </div>
+          </div>
+        `;
+        const vid = document.getElementById('lv-cam-video');
+        if (vid) vid.srcObject = stream;
+      }
+
+      if (this.engine === 'ws' && this.wsReady) {
+        this._startCameraFrameLoop();
+      }
+      App.toast('📷 Live Camera सुरू — जेमिनी समोरचं दृश्य पाहू शकतो!');
+    } catch (err) {
+      this.camActive = false;
+      App.toast('कॅमेरा परवानगी नाही — Chrome Settings मध्ये Camera Allow कर.');
+    }
+  },
+
+  async flipCamera() {
+    this.camFacing = this.camFacing === 'environment' ? 'user' : 'environment';
+    if (this.camActive) {
+      await this._startCamera();
+    }
+  },
+
+  _captureCameraJpegBase64() {
+    const vid = document.getElementById('lv-cam-video');
+    if (!vid || !vid.videoWidth || !vid.videoHeight) return null;
+    const maxW = 512;
+    const scale = Math.min(1, maxW / vid.videoWidth);
+    const w = Math.round(vid.videoWidth * scale);
+    const h = Math.round(vid.videoHeight * scale);
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    canvas.getContext('2d').drawImage(vid, 0, 0, w, h);
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.65);
+    return dataUrl.split(',')[1] || null;
+  },
+
+  _startCameraFrameLoop() {
+    if (this.camTimer) clearInterval(this.camTimer);
+    this.camTimer = setInterval(() => {
+      if (!this.isOpen || !this.camActive || !this.ws || this.ws.readyState !== WebSocket.OPEN || !this.wsReady) return;
+      const b64 = this._captureCameraJpegBase64();
+      if (!b64) return;
+      try {
+        this.ws.send(JSON.stringify({
+          realtimeInput: {
+            mediaChunks: [{
+              mimeType: 'image/jpeg',
+              data: b64
+            }]
+          }
+        }));
+      } catch (_) {}
+    }, 1200);
+  },
+
+  _stopCamera() {
+    if (this.camTimer) { clearInterval(this.camTimer); this.camTimer = null; }
+    if (this.camStream) {
+      this.camStream.getTracks().forEach((t) => t.stop());
+      this.camStream = null;
+    }
+    this.camActive = false;
+    const slot = document.getElementById('lv-cam-slot');
+    if (slot) slot.innerHTML = '';
+  },
+
+  /* =========================================================================
+     C. FALLBACK MODES: DIRECT AUDIO (VAD) & BROWSER SPEECH (STT)
+     ========================================================================= */
   async startListening() {
     if (!this.isOpen) return;
     Voice.stop();
@@ -2348,7 +3017,6 @@ const LiveVoice = {
       rec.start();
       this._updateUI('ऐकत आहे... बोलून झाल्यावर थांब', 'शांत राहिल्यावर आपोआप जाईल (किंवा गोल बटण दाब)');
 
-      // Setup AudioContext Analyser for Live Ring + Auto-Silence Detection (VAD)
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (AudioCtx) {
         const ctx = new AudioCtx();
@@ -2386,19 +3054,16 @@ const LiveVoice = {
             lastSoundAt = now;
           }
 
-          // Auto-stop 1.8s after user finishes speaking
           if (speechDetected && (now - lastSoundAt > 1800) && (now - startedAt > 1200)) {
             this._stopListening(false);
             return;
           }
-          // Timeout if complete silence for 9 seconds
           if (!speechDetected && (now - startedAt > 9000)) {
             this._stopListening(true);
             this.state = 'idle';
             this._updateUI('कोणताही आवाज आला नाही', 'पुन्हा बोलण्यासाठी टॅप कर');
             return;
           }
-          // Max clip length 45s
           if (now - startedAt > 45000) {
             this._stopListening(false);
             return;
@@ -2498,8 +3163,10 @@ const LiveVoice = {
     this._updateUI('जेमिनी विचार करतोय...', 'तुझा आवाज ऐकून उत्तर तयार होत आहे');
     this._setCaption('');
 
+    const camSnap = this.camActive ? this._captureCameraJpegBase64() : null;
     const reply = await ChatUI.sendAudioMessage(blob, durSec, {
       isLiveVoice: true,
+      cameraBase64: camSnap,
       onStream: (txt) => {
         if (this.isOpen) this._setCaption(txt);
       },

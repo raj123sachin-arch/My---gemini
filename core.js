@@ -126,6 +126,8 @@ function createDefaultState() {
       },
       voice: {
         voiceName: '',
+        liveVoiceName: 'Aoede',
+        liveWebSocket: true,
         rate: 1.0,
         pitch: 1.0,
         sttLang: 'mr-IN',
@@ -2431,6 +2433,36 @@ const App = {
           padding: 10px 20px; border-radius: 999px; border: none; cursor: pointer;
           background: #ea4335; color: #fff; font-weight: 600; font-size: 13.5px;
           display: inline-flex; align-items: center; gap: 6px;
+        }
+        .lv-barge-btn {
+          padding: 9px 15px; border-radius: 999px; border: 1px solid rgba(251,188,4,0.55);
+          background: rgba(251,188,4,0.18); color: #fdd663; font-weight: 600; font-size: 13px;
+          display: inline-flex; align-items: center; gap: 6px; cursor: pointer;
+        }
+        [data-theme="light"] .lv-barge-btn { color: #b06000; }
+        .lv-cam-box {
+          position: relative; width: 176px; height: 224px; border-radius: 20px;
+          overflow: hidden; background: #111318; border: 2px solid rgba(138,180,248,0.45);
+          box-shadow: 0 12px 32px rgba(0,0,0,0.55); flex-shrink: 0;
+        }
+        .lv-cam-box video {
+          width: 100%; height: 100%; object-fit: cover; display: block;
+        }
+        .lv-cam-controls {
+          position: absolute; left: 8px; right: 8px; bottom: 8px;
+          display: flex; align-items: center; justify-content: space-between; gap: 6px;
+        }
+        .lv-cam-mini-btn {
+          padding: 5px 10px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.25);
+          background: rgba(0,0,0,0.65); color: #fff; font-size: 11.5px; font-weight: 600;
+          backdrop-filter: blur(6px); cursor: pointer;
+        }
+        .lv-live-badge {
+          display: inline-flex; align-items: center; gap: 5px;
+          font-size: 11px; font-weight: 700; letter-spacing: 0.04em;
+          padding: 3px 9px; border-radius: 999px;
+          background: rgba(52,168,83,0.22); color: #81c995;
+          border: 1px solid rgba(52,168,83,0.45);
         }
 
         /* Ensure sheets, popovers & modals always appear cleanly above sidebar */

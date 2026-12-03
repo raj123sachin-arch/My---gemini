@@ -730,10 +730,33 @@ const SettingsUI = {
   /* ---------- 6. VOICE SETTINGS ---------- */
   _renderVoice() {
     const v = Store.state.settings.voice;
+    const liveVoices = ['Aoede', 'Puck', 'Kore', 'Charon', 'Fenrir', 'Zephyr'];
+    const curLiveV = v.liveVoiceName || 'Aoede';
+    const wsOn = v.liveWebSocket !== false;
     return `
       ${this._topBar('Voice')}
       <div class="page-scroll">
         <div class="card">
+          <div style="font-size:15px;font-weight:600;margin-bottom:10px">Gemini Live (Real-Time WebSocket)</div>
+          <div class="settings-row" style="padding:8px 0 14px;border-bottom:1px solid var(--border-subtle);margin-bottom:12px">
+            <div class="settings-row-left">
+              <div>
+                <div class="settings-label">Real-Time Live WebSocket</div>
+                <div class="settings-desc">Bidirectional streaming audio, instant barge-in interrupt &amp; live camera feed</div>
+              </div>
+            </div>
+            <button type="button" class="switch ${wsOn ? 'on' : ''}" onclick="SettingsUI.toggleLiveWs(this)"></button>
+          </div>
+          <div class="field" style="margin-bottom:4px">
+            <label>Gemini Live AI Voice</label>
+            <select id="live-voice-select" class="select" onchange="SettingsUI.saveVoice()">
+              ${liveVoices.map((nm) => `<option value="${nm}" ${curLiveV === nm ? 'selected' : ''}>${nm}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+
+        <div class="card">
+          <div style="font-size:15px;font-weight:600;margin-bottom:10px">Read Aloud &amp; Fallback Speech</div>
           <div class="field">
             <label>Read Aloud voice (TTS)</label>
             <select id="voice-select" class="select" onchange="SettingsUI.saveVoice()"></select>
@@ -761,6 +784,12 @@ const SettingsUI = {
     `;
   },
 
+  toggleLiveWs(btn) {
+    Store.state.settings.voice.liveWebSocket = !(Store.state.settings.voice.liveWebSocket !== false);
+    Store.save();
+    if (btn) btn.classList.toggle('on', Store.state.settings.voice.liveWebSocket);
+  },
+
   _populateVoicesList() {
     const sel = document.getElementById('voice-select');
     if (!sel || !('speechSynthesis' in window)) return;
@@ -779,6 +808,8 @@ const SettingsUI = {
   },
 
   saveVoice() {
+    const lvSel = document.getElementById('live-voice-select');
+    if (lvSel) Store.state.settings.voice.liveVoiceName = lvSel.value || 'Aoede';
     Store.state.settings.voice.voiceName = document.getElementById('voice-select')?.value || '';
     Store.state.settings.voice.rate = Number(document.getElementById('voice-rate')?.value) || 1.0;
     Store.state.settings.voice.pitch = Number(document.getElementById('voice-pitch')?.value) || 1.0;
