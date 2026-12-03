@@ -295,6 +295,657 @@ const KnowledgeUI = {
     `);
   },
 
+  /* ---------- NOTEBOOKLM 3-TAB WORKSPACE + HYBRID AUDIO OVERVIEW ---------- */
+  _audioPlayer: {
+    nbId: null,
+    playing: false,
+    paused: false,
+    speed: 1,
+    currentIdx: 0,
+    totalLines: 0,
+    audioEl: null,
+    blobUrl: null,
+    _sessionToken: 0,
+    _stylesInjected: false
+  },
+
+  _injectAudioOverviewStyles() {
+    if (this._audioPlayer._stylesInjected || document.getElementById('cherry-nb-audio-styles')) return;
+    this._audioPlayer._stylesInjected = true;
+    const style = document.createElement('style');
+    style.id = 'cherry-nb-audio-styles';
+    style.textContent = `
+      .nb-top-audio-wrap {
+        padding: 8px 12px 2px;
+      }
+      .nb-gen-audio-btn {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        padding: 10px 14px;
+        border-radius: 14px;
+        border: 1px solid rgba(138,180,248,0.35);
+        background: linear-gradient(135deg, rgba(66,133,244,0.22), rgba(52,168,83,0.16));
+        color: var(--text-primary, #f1f3f4);
+        font-size: 13.5px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .nb-gen-audio-btn:disabled { opacity: 0.65; cursor: not-allowed; }
+      .nb-mini-player {
+        margin: 8px 12px 4px;
+        padding: 11px 12px;
+        border-radius: 16px;
+        background: var(--bg-card, #181a20);
+        border: 1px solid rgba(138,180,248,0.32);
+        box-shadow: 0 4px 16px rgba(0,0,0,0.25);
+      }
+      .nb-mp-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-bottom: 8px;
+      }
+      .nb-mp-badge {
+        font-size: 12px;
+        font-weight: 600;
+        color: #a8c7fa;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .nb-mp-mode-pill {
+        font-size: 10.5px;
+        padding: 2px 7px;
+        border-radius: 999px;
+        background: rgba(255,255,255,0.08);
+        color: var(--text-secondary, #9aa0a6);
+      }
+      .nb-mp-controls {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .nb-mp-play-btn {
+        width: 36px;
+        height: 36px;
+        border-radius: 50%;
+        border: none;
+        background: var(--accent, #4c8df6);
+        color: #fff;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        flex-shrink: 0;
+      }
+      .nb-mp-seek-wrap {
+        flex: 1;
+        min-width: 0;
+      }
+      .nb-mp-seek {
+        width: 100%;
+        accent-color: var(--accent, #4c8df6);
+        cursor: pointer;
+        margin: 0;
+      }
+      .nb-mp-meta {
+        display: flex;
+        justify-content: space-between;
+        font-size: 11px;
+        color: var(--text-secondary, #9aa0a6);
+        margin-top: 2px;
+      }
+      .nb-mp-foot {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        flex-wrap: wrap;
+        margin-top: 9px;
+        padding-top: 8px;
+        border-top: 1px solid rgba(255,255,255,0.07);
+      }
+      .nb-mp-speeds { display: flex; gap: 4px; }
+      .nb-mp-speed-btn {
+        padding: 3px 8px;
+        border-radius: 8px;
+        border: 1px solid rgba(255,255,255,0.12);
+        background: rgba(255,255,255,0.05);
+        color: var(--text-secondary, #b0b7c3);
+        font-size: 11.5px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .nb-mp-speed-btn.active {
+        background: rgba(76,141,246,0.24);
+        border-color: #8ab4f8;
+        color: #fff;
+      }
+      .nb-mp-line-preview {
+        margin-top: 7px;
+        font-size: 12px;
+        line-height: 1.45;
+        color: var(--text-secondary, #c4c9d4);
+        background: rgba(255,255,255,0.03);
+        padding: 6px 9px;
+        border-radius: 10px;
+      }
+    `;
+    document.head.appendChild(style);
+  },
+
+  _stopAudioOverview(resetIdx = false) {
+    const ap = this._audioPlayer;
+    ap._sessionToken += 1;
+    ap.playing = false;
+    ap.paused = false;
+    if (resetIdx) ap.currentIdx = 0;
+    try {
+      if (ap.audioEl) {
+        ap.audioEl.pause();
+        ap.audioEl.currentTime = 0;
+      }
+    } catch (_) {}
+    try {
+      if (window.speechSynthesis) window.speechSynthesis.cancel();
+    } catch (_) {}
+  },
+
+  _getCloudTtsKey() {
+    const cKey = typeof ConnectorsStore !== 'undefined' ? ConnectorsStore.getKey('googleCloudTtsKey') : '';
+    if (cKey) return cKey;
+    const sKey = (Store?.state?.settings?.notebook?.cloudTtsKey || '').trim();
+    return sKey;
+  },
+
+  _getNotebookAudioOverview(nb) {
+    const ao = nb?.studio?.audio_overview;
+    if (ao && Array.isArray(ao.script) && ao.script.length > 0) return ao;
+    return null;
+  },
+
+  _renderNbAudioSection(nb) {
+    this._injectAudioOverviewStyles();
+    const ao = this._getNotebookAudioOverview(nb);
+    const ap = this._audioPlayer;
+    const isThisNb = ap.nbId === nb.id;
+    const total = ao ? ao.script.length : 0;
+    const curIdx = isThisNb ? Math.min(ap.currentIdx, Math.max(0, total - 1)) : 0;
+    const curTurn = ao && ao.script[curIdx] ? ao.script[curIdx] : null;
+    const isPlayingNow = isThisNb && ap.playing && !ap.paused;
+    const hasMp3 = Boolean(ao && ao.audioBlobId);
+    const curSpeed = isThisNb ? (ap.speed || 1) : 1;
+
+    let progressPct = 0;
+    let timeText = `${total > 0 ? curIdx + 1 : 0} / ${total} संवाद`;
+    if (hasMp3 && ap.audioEl && ap.audioEl.duration && isFinite(ap.audioEl.duration)) {
+      progressPct = Math.min(100, Math.round((ap.audioEl.currentTime / ap.audioEl.duration) * 100));
+      const fmt = (sec) => {
+        const s = Math.max(0, Math.floor(sec || 0));
+        return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+      };
+      timeText = `${fmt(ap.audioEl.currentTime)} / ${fmt(ap.audioEl.duration)}`;
+    } else if (total > 0) {
+      progressPct = Math.min(100, Math.round(((curIdx + (isPlayingNow ? 0.5 : 0)) / total) * 100));
+    }
+
+    const genBtnHtml = `
+      <div class="nb-top-audio-wrap">
+        <button type="button" class="nb-gen-audio-btn" ${this.nbGenerating ? 'disabled' : ''} onclick="KnowledgeUI.generateAudioOverview()">
+          <i data-lucide="headphones" style="width:17px;height:17px;color:#8ab4f8"></i>
+          <span>${this.nbGenerating ? 'Audio Overview तयार होत आहे...' : (ao ? 'Regenerate Audio Overview' : 'Generate Audio Overview')}</span>
+        </button>
+      </div>
+    `;
+
+    if (!ao) return genBtnHtml;
+
+    const playerHtml = `
+      <div class="nb-mini-player" id="nb-mini-audio-player">
+        <div class="nb-mp-top">
+          <div class="nb-mp-badge">
+            <span>🎙️ Audio Overview</span>
+            <span class="nb-mp-mode-pill">${hasMp3 ? 'MP3/WAV Ready' : '2-Host Voice'}</span>
+          </div>
+          <span style="font-size:11px;color:var(--text-secondary)">${MD.escapeHtml(ao.lang || 'Marathi')}</span>
+        </div>
+
+        <div class="nb-mp-controls">
+          <button type="button" class="nb-mp-play-btn" title="${isPlayingNow ? 'Pause' : 'Play'}" onclick="KnowledgeUI.togglePlayAudioOverview()">
+            <i data-lucide="${isPlayingNow ? 'pause' : 'play'}" style="width:16px;height:16px"></i>
+          </button>
+          <div class="nb-mp-seek-wrap">
+            <input
+              type="range"
+              class="nb-mp-seek"
+              min="0"
+              max="${hasMp3 ? 100 : Math.max(0, total - 1)}"
+              value="${hasMp3 ? progressPct : curIdx}"
+              oninput="KnowledgeUI.seekAudioOverview(this.value)"
+            />
+            <div class="nb-mp-meta">
+              <span>${timeText}</span>
+              <span>${curTurn ? MD.escapeHtml(curTurn.speaker) : ''}</span>
+            </div>
+          </div>
+        </div>
+
+        ${curTurn ? `
+          <div class="nb-mp-line-preview">
+            <strong>${MD.escapeHtml(curTurn.speaker)}:</strong> ${MD.escapeHtml(curTurn.text)}
+          </div>
+        ` : ''}
+
+        <div class="nb-mp-foot">
+          <div class="nb-mp-speeds">
+            ${[1, 1.5, 2].map((sp) => `
+              <button type="button" class="nb-mp-speed-btn ${curSpeed === sp ? 'active' : ''}" onclick="KnowledgeUI.setAudioOverviewSpeed(${sp})">${sp}x</button>
+            `).join('')}
+          </div>
+          <div style="display:flex;gap:6px">
+            <button type="button" class="btn btn-secondary btn-sm" onclick="KnowledgeUI.setNbTab('studio')">Script</button>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="KnowledgeUI.downloadAudioOverview()">
+              <i data-lucide="download" style="width:13px;height:13px"></i> ${hasMp3 ? 'Audio' : 'Script'}
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    return genBtnHtml + playerHtml;
+  },
+
+  _parsePodcastJsonScript(rawReply) {
+    const clean = String(rawReply || '').replace(/```json\s*/gi, '').replace(/```/g, '').trim();
+    const match = clean.match(/\[[\s\S]*\]/);
+    if (match) {
+      try {
+        const arr = JSON.parse(match[0]);
+        if (Array.isArray(arr) && arr.length > 0) {
+          const normalized = arr
+            .map((item, idx) => {
+              const rawSpk = String(item?.speaker || (idx % 2 === 0 ? 'Host 1' : 'Host 2')).trim();
+              const spk = /2|b|female|स्त्री/i.test(rawSpk) ? 'Host 2' : 'Host 1';
+              const txt = String(item?.text || item?.line || item?.dialogue || '').trim();
+              return txt ? { speaker: spk, text: txt } : null;
+            })
+            .filter(Boolean);
+          if (normalized.length > 0) return normalized;
+        }
+      } catch (_) {}
+    }
+
+    // Fallback parser if model returns lines like "Host 1: ..." or "Host 2: ..."
+    const lines = clean.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    const parsed = [];
+    for (const ln of lines) {
+      const m = ln.match(/^(?:Host\s*[12AB]|होस्ट\s*[१२12]|Speaker\s*[12])\s*[:\-–]\s*(.+)$/i);
+      if (m) {
+        const isTwo = /(?:2|B|२)/i.test(ln.slice(0, 12));
+        parsed.push({ speaker: isTwo ? 'Host 2' : 'Host 1', text: m[1].trim() });
+      }
+    }
+    if (parsed.length > 0) return parsed;
+    return [{ speaker: 'Host 1', text: clean.slice(0, 1500) }];
+  },
+
+  _buildWavFromPcmChunks(pcmChunks, sampleRate = 24000) {
+    const totalBytes = pcmChunks.reduce((acc, u8) => acc + u8.byteLength, 0);
+    const buffer = new ArrayBuffer(44 + totalBytes);
+    const view = new DataView(buffer);
+    const writeStr = (off, str) => {
+      for (let i = 0; i < str.length; i++) view.setUint8(off + i, str.charCodeAt(i));
+    };
+    writeStr(0, 'RIFF');
+    view.setUint32(4, 36 + totalBytes, true);
+    writeStr(8, 'WAVE');
+    writeStr(12, 'fmt ');
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true); // PCM
+    view.setUint16(22, 1, true); // Mono
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate * 2, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    writeStr(36, 'data');
+    view.setUint32(40, totalBytes, true);
+
+    const out = new Uint8Array(buffer, 44);
+    let offset = 0;
+    for (const chunk of pcmChunks) {
+      out.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return new Blob([buffer], { type: 'audio/wav' });
+  },
+
+  async _synthesizeCloudTtsMergedAudio(scriptLines, lang, ttsKey, onProgress = null) {
+    const isMarathi = /marathi|mr/i.test(lang || '');
+    const voiceHost1 = isMarathi ? { languageCode: 'mr-IN', name: 'mr-IN-Wavenet-B' } : { languageCode: 'en-US', name: 'en-US-Studio-O' };
+    const voiceHost2 = isMarathi ? { languageCode: 'mr-IN', name: 'mr-IN-Wavenet-A' } : { languageCode: 'en-US', name: 'en-US-Studio-Q' };
+
+    const audioChunks = [];
+    for (let i = 0; i < scriptLines.length; i++) {
+      const turn = scriptLines[i];
+      if (typeof onProgress === 'function') {
+        onProgress(`आवाज तयार करत आहे (${i + 1}/${scriptLines.length})...`);
+      }
+      const chosenVoice = turn.speaker === 'Host 2' ? voiceHost2 : voiceHost1;
+      const res = await fetch(`https://texttospeech.googleapis.com/v1/text:synthesize?key=${encodeURIComponent(ttsKey)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          input: { text: turn.text },
+          voice: chosenVoice,
+          audioConfig: { audioEncoding: 'LINEAR16', sampleRateHertz: 24000 }
+        })
+      });
+      const json = await res.json();
+      if (!res.ok || !json.audioContent) {
+        throw new Error(json?.error?.message || 'Cloud TTS synthesis failed');
+      }
+      const rawBin = atob(json.audioContent);
+      // Strip 44-byte WAV header if present to concatenate raw PCM samples cleanly
+      const startOff = (rawBin.length > 44 && rawBin.slice(0, 4) === 'RIFF') ? 44 : 0;
+      const pcm = new Uint8Array(rawBin.length - startOff);
+      for (let j = startOff; j < rawBin.length; j++) {
+        pcm[j - startOff] = rawBin.charCodeAt(j);
+      }
+      audioChunks.push(pcm);
+    }
+
+    if (audioChunks.length === 0) return null;
+    return this._buildWavFromPcmChunks(audioChunks, 24000);
+  },
+
+  async generateAudioOverview() {
+    if (this.nbGenerating) return;
+    const nb = Store.state.notebooks.find((n) => n.id === Store.state.activeNotebookId);
+    if (!nb) return;
+    const srcParts = await this._collectSelectedSourceParts(nb);
+    if (srcParts.length === 0) {
+      return App.toast('आधी Sources टॅबमधून किमान एक सोर्स (PDF, Note, Web Link किंवा YouTube) निवडा.');
+    }
+
+    this._stopAudioOverview(true);
+    const lang = Store.state.settings?.notebook?.defaultLang || 'Marathi';
+    const prompt = `Analyze the attached notebook sources and create an engaging, natural, conversational 2-host podcast script between "Host 1" and "Host 2" in ${lang}.
+Keep explanations clear, insightful, and natural for spoken audio.
+Return ONLY a valid JSON array of objects with exact keys "speaker" ("Host 1" or "Host 2") and "text" (spoken dialogue string, no stage directions). Example:
+[{"speaker":"Host 1","text":"नमस्कार! आज आपण या नोटबुकमधील महत्त्वाच्या मुद्द्यांवर बोलूया."},{"speaker":"Host 2","text":"नक्कीच! पहिला मुद्दा खूपच रंजक आहे..."}]`;
+
+    this.nbGenerating = true;
+    this.renderNotebook();
+    App.toast('पॉडकास्ट स्क्रिप्ट तयार करत आहे...');
+
+    try {
+      const rawReply = await GeminiAPI.generateContent({
+        contents: [{ role: 'user', parts: [...srcParts, { text: prompt }] }],
+        systemInstruction: 'Output ONLY valid JSON array with {"speaker","text"} items grounded strictly in the provided sources. Never wrap in markdown code fences.'
+      });
+
+      const script = this._parsePodcastJsonScript(rawReply);
+      let audioBlobId = null;
+
+      const ttsKey = this._getCloudTtsKey();
+      if (ttsKey) {
+        try {
+          const wavBlob = await this._synthesizeCloudTtsMergedAudio(script, lang, ttsKey, (msg) => App.toast(msg, 2200));
+          if (wavBlob) {
+            const reader = new FileReader();
+            const dataUrl = await new Promise((resolve, reject) => {
+              reader.onload = () => resolve(reader.result);
+              reader.onerror = reject;
+              reader.readAsDataURL(wavBlob);
+            });
+            audioBlobId = Store.uid('audio');
+            await MediaDB.put('blobs', { id: audioBlobId, base64: String(dataUrl).split(',')[1], mimeType: 'audio/wav' });
+          }
+        } catch (ttsErr) {
+          App.toast(`Cloud TTS fallback to Dual-Voice Speech: ${ttsErr.message}`, 3500);
+        }
+      }
+
+      if (!nb.studio) nb.studio = {};
+      nb.studio.audio_overview = {
+        title: 'Audio Overview',
+        lang,
+        script,
+        audioBlobId,
+        updatedAt: Date.now()
+      };
+      Store.save();
+      App.toast('✓ Audio Overview तयार झालं!');
+    } catch (err) {
+      App.toast(`Audio Overview एरर: ${err.message}`, 4500);
+    } finally {
+      this.nbGenerating = false;
+      this.renderNotebook();
+    }
+  },
+
+  async togglePlayAudioOverview() {
+    const nb = Store.state.notebooks.find((n) => n.id === Store.state.activeNotebookId);
+    const ao = this._getNotebookAudioOverview(nb);
+    if (!nb || !ao) return;
+    const ap = this._audioPlayer;
+
+    if (ap.nbId === nb.id && ap.playing && !ap.paused) {
+      ap.paused = true;
+      try { if (ap.audioEl) ap.audioEl.pause(); } catch (_) {}
+      try { if (window.speechSynthesis) window.speechSynthesis.pause(); } catch (_) {}
+      this.renderNotebook();
+      return;
+    }
+
+    if (ap.nbId === nb.id && ap.playing && ap.paused) {
+      ap.paused = false;
+      try {
+        if (ap.audioEl && ap.audioEl.src) {
+          await ap.audioEl.play();
+          this.renderNotebook();
+          return;
+        }
+      } catch (_) {}
+      try {
+        if (window.speechSynthesis && window.speechSynthesis.paused) {
+          window.speechSynthesis.resume();
+          this.renderNotebook();
+          return;
+        }
+      } catch (_) {}
+      // Re-speak from currentIdx if browser speech paused queue was cleared
+      this._playBrowserScriptFrom(nb.id, ao, ap.currentIdx);
+      return;
+    }
+
+    // Start fresh playback
+    this._stopAudioOverview(false);
+    ap.nbId = nb.id;
+    ap.playing = true;
+    ap.paused = false;
+
+    if (ao.audioBlobId) {
+      try {
+        const blobRec = await MediaDB.get('blobs', ao.audioBlobId);
+        if (blobRec?.base64) {
+          const bin = atob(blobRec.base64);
+          const u8 = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+          const blob = new Blob([u8], { type: blobRec.mimeType || 'audio/wav' });
+          if (ap.blobUrl) URL.revokeObjectURL(ap.blobUrl);
+          ap.blobUrl = URL.createObjectURL(blob);
+          const el = new Audio(ap.blobUrl);
+          el.playbackRate = ap.speed || 1;
+          el.onended = () => {
+            ap.playing = false;
+            ap.paused = false;
+            ap.currentIdx = 0;
+            this.renderNotebook();
+          };
+          ap.audioEl = el;
+          await el.play();
+          this.renderNotebook();
+          return;
+        }
+      } catch (_) {}
+    }
+
+    this._playBrowserScriptFrom(nb.id, ao, ap.currentIdx || 0);
+  },
+
+  _pickTwoDistinctVoices(lang) {
+    const voices = window.speechSynthesis ? window.speechSynthesis.getVoices() : [];
+    const isMarathi = /marathi|mr/i.test(lang || '');
+    const langTag = isMarathi ? 'mr' : 'en';
+    const matching = voices.filter((v) => (v.lang || '').toLowerCase().startsWith(langTag));
+    const pool = matching.length > 0 ? matching : voices;
+    const v1 = pool[0] || null;
+    const v2 = pool.find((v) => v !== v1) || v1;
+    return { v1, v2 };
+  },
+
+  _playBrowserScriptFrom(nbId, ao, startIdx = 0) {
+    const ap = this._audioPlayer;
+    if (!window.speechSynthesis || typeof SpeechSynthesisUtterance === 'undefined') {
+      ap.playing = false;
+      App.toast('या ब्राउझरमध्ये Speech Synthesis उपलब्ध नाही.');
+      this.renderNotebook();
+      return;
+    }
+
+    const token = ++ap._sessionToken;
+    ap.nbId = nbId;
+    ap.playing = true;
+    ap.paused = false;
+    window.speechSynthesis.cancel();
+
+    const { v1, v2 } = this._pickTwoDistinctVoices(ao.lang);
+    const speakTurn = (idx) => {
+      if (token !== ap._sessionToken || !ap.playing) return;
+      if (idx >= ao.script.length) {
+        ap.playing = false;
+        ap.paused = false;
+        ap.currentIdx = 0;
+        this.renderNotebook();
+        return;
+      }
+      ap.currentIdx = idx;
+      this.renderNotebook();
+
+      const turn = ao.script[idx];
+      const utter = new SpeechSynthesisUtterance(turn.text);
+      const isHost2 = turn.speaker === 'Host 2';
+      if (isHost2 && v2) utter.voice = v2;
+      else if (v1) utter.voice = v1;
+
+      utter.lang = /marathi|mr/i.test(ao.lang || '') ? 'mr-IN' : 'en-US';
+      utter.rate = ap.speed || 1;
+      // Distinct pitch & slight rate variation so Host 1 and Host 2 sound noticeably different
+      utter.pitch = isHost2 ? 1.18 : 0.92;
+
+      utter.onend = () => {
+        if (token === ap._sessionToken && ap.playing) {
+          speakTurn(idx + 1);
+        }
+      };
+      utter.onerror = () => {
+        if (token === ap._sessionToken && ap.playing) {
+          speakTurn(idx + 1);
+        }
+      };
+
+      try {
+        window.speechSynthesis.speak(utter);
+      } catch (_) {
+        ap.playing = false;
+        this.renderNotebook();
+      }
+    };
+
+    speakTurn(Math.max(0, Math.min(startIdx, ao.script.length - 1)));
+  },
+
+  seekAudioOverview(rawVal) {
+    const nb = Store.state.notebooks.find((n) => n.id === Store.state.activeNotebookId);
+    const ao = this._getNotebookAudioOverview(nb);
+    if (!nb || !ao) return;
+    const ap = this._audioPlayer;
+    const val = Number(rawVal) || 0;
+
+    if (ao.audioBlobId && ap.nbId === nb.id && ap.audioEl && isFinite(ap.audioEl.duration)) {
+      ap.audioEl.currentTime = (val / 100) * ap.audioEl.duration;
+      this.renderNotebook();
+      return;
+    }
+
+    const targetIdx = Math.max(0, Math.min(ao.script.length - 1, Math.round(val)));
+    ap.currentIdx = targetIdx;
+    if (ap.nbId === nb.id && ap.playing) {
+      ap.paused = false;
+      this._playBrowserScriptFrom(nb.id, ao, targetIdx);
+    } else {
+      this.renderNotebook();
+    }
+  },
+
+  setAudioOverviewSpeed(spd) {
+    const nextSpeed = Number(spd) || 1;
+    const ap = this._audioPlayer;
+    ap.speed = nextSpeed;
+    if (ap.audioEl) {
+      try { ap.audioEl.playbackRate = nextSpeed; } catch (_) {}
+    }
+    const nb = Store.state.notebooks.find((n) => n.id === Store.state.activeNotebookId);
+    const ao = this._getNotebookAudioOverview(nb);
+    if (nb && ao && ap.nbId === nb.id && ap.playing && !ao.audioBlobId) {
+      ap.paused = false;
+      this._playBrowserScriptFrom(nb.id, ao, ap.currentIdx);
+    } else {
+      this.renderNotebook();
+    }
+  },
+
+  async downloadAudioOverview() {
+    const nb = Store.state.notebooks.find((n) => n.id === Store.state.activeNotebookId);
+    const ao = this._getNotebookAudioOverview(nb);
+    if (!nb || !ao) return;
+
+    const safeBase = (nb.title || 'notebook').replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 32) || 'notebook';
+
+    if (ao.audioBlobId) {
+      try {
+        const blobRec = await MediaDB.get('blobs', ao.audioBlobId);
+        if (blobRec?.base64) {
+          const bin = atob(blobRec.base64);
+          const u8 = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+          const blob = new Blob([u8], { type: blobRec.mimeType || 'audio/wav' });
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(blob);
+          a.download = `${safeBase}-audio-overview.wav`;
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+          App.toast('✓ Audio फाईल डाऊनलोड झाली');
+          return;
+        }
+      } catch (_) {}
+    }
+
+    const scriptTxt = JSON.stringify(ao.script, null, 2);
+    const blob = new Blob([scriptTxt], { type: 'application/json;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `${safeBase}-podcast-script.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+    App.toast('पॉडकास्ट JSON स्क्रिप्ट डाऊनलोड झाली');
+  },
+
   /* ---------- NOTEBOOKLM 3-TAB WORKSPACE ---------- */
   renderNotebook(nbId = null) {
     if (nbId) Store.state.activeNotebookId = nbId;
@@ -342,6 +993,8 @@ const KnowledgeUI = {
         </div>
       </header>
 
+      ${this._renderNbAudioSection(nb)}
+
       <div class="tab-bar">
         <button class="tab-btn ${this.nbTab === 'sources' ? 'active' : ''}" onclick="KnowledgeUI.setNbTab('sources')">Sources (${nb.sources.length})</button>
         <button class="tab-btn ${this.nbTab === 'chat' ? 'active' : ''}" onclick="KnowledgeUI.setNbTab('chat')">Chat</button>
@@ -365,6 +1018,7 @@ const KnowledgeUI = {
 
   deleteNotebook(id) {
     if (!confirm('Delete this notebook and its sources?')) return;
+    if (this._audioPlayer.nbId === id) this._stopAudioOverview(true);
     Store.state.notebooks = Store.state.notebooks.filter((n) => n.id !== id);
     Store.state.activeNotebookId = Store.state.notebooks[0]?.id || null;
     Store.save();
@@ -644,7 +1298,6 @@ const KnowledgeUI = {
     let publishedAt = '';
     let description = '';
 
-    // 1. Try YouTube Data API v3 if key is configured
     const ytKey = typeof ConnectorsStore !== 'undefined' ? ConnectorsStore.getKey('youtubeApiKey') : '';
     if (ytKey) {
       try {
@@ -660,7 +1313,6 @@ const KnowledgeUI = {
       } catch (_) {}
     }
 
-    // 2. Free zero-key oEmbed fallback if title still generic
     if (title === `YouTube Video (${videoId})`) {
       try {
         const oRes = await fetch(`https://www.youtube.com/oembed?url=${encodeURIComponent(canonicalUrl)}&format=json`);
@@ -672,7 +1324,6 @@ const KnowledgeUI = {
       } catch (_) {}
     }
 
-    // 3. Optional grounded topic overview via Gemini Search
     if (statusEl) statusEl.textContent = 'व्हिडिओचे मुख्य मुद्दे तयार करत आहे...';
     let aiOverview = '';
     try {
@@ -877,7 +1528,30 @@ const KnowledgeUI = {
       { id: 'audio', title: 'Audio Overview', desc: '2-host podcast script with voice playback', icon: 'headphones' }
     ];
 
-    const outputs = Object.entries(nb.studio || {}).map(([key, item]) => `
+    const ao = this._getNotebookAudioOverview(nb);
+    const aoCardHtml = ao ? `
+      <div class="card">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">
+          <div style="font-size:15px;font-weight:600;color:var(--accent)">🎙️ Audio Overview Script (JSON)</div>
+          <div style="display:flex;gap:6px">
+            <button class="btn btn-primary btn-sm" onclick="KnowledgeUI.togglePlayAudioOverview()">Play / Pause</button>
+            <button class="btn btn-secondary btn-sm" onclick="KnowledgeUI.downloadAudioOverview()">Download</button>
+          </div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:8px">
+          ${ao.script.map((turn, idx) => `
+            <div style="padding:8px 10px;border-radius:10px;background:rgba(255,255,255,0.04);font-size:13px;line-height:1.45">
+              <strong style="color:${turn.speaker === 'Host 2' ? '#81c995' : '#8ab4f8'}">${idx + 1}. ${MD.escapeHtml(turn.speaker)}:</strong>
+              <span>${MD.escapeHtml(turn.text)}</span>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    ` : '';
+
+    const outputs = Object.entries(nb.studio || {})
+      .filter(([key]) => key !== 'audio_overview')
+      .map(([key, item]) => `
       <div class="card">
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
           <div style="font-size:15px;font-weight:600;color:var(--accent)">${MD.escapeHtml(item.title)}</div>
@@ -905,12 +1579,16 @@ const KnowledgeUI = {
           `).join('')}
         </div>
         ${this.nbGenerating ? `<div class="card" style="text-align:center">Generating Studio output... <div class="typing-dots"><span></span><span></span><span></span></div></div>` : ''}
+        ${aoCardHtml}
         ${outputs}
       </div>
     `;
   },
 
   async generateStudio(type, title) {
+    if (type === 'audio') {
+      return this.generateAudioOverview();
+    }
     if (this.nbGenerating) return;
     const nb = Store.state.notebooks.find((n) => n.id === Store.state.activeNotebookId);
     if (!nb) return;
@@ -921,8 +1599,7 @@ const KnowledgeUI = {
     const prompts = {
       study_guide: `Create a well-structured Study Guide in ${lang} based strictly on the sources: 1) Core Concepts, 2) 5 Short Quiz Questions with Answers, 3) Key Terms Glossary.`,
       faq: `Create a clear FAQ (Frequently Asked Questions) document in ${lang} with 6-8 sharp Q&As strictly grounded in these sources.`,
-      briefing: `Create an Executive Briefing Doc in ${lang}: Main Theme, Key Insights (bullets), Practical Implications, and Action Items strictly from these sources.`,
-      audio: `Write an engaging, natural 2-host Audio Overview podcast script (Host A and Host B having a warm, conversational discussion) in ${lang} explaining the core insights from these sources so it sounds great when read aloud.`
+      briefing: `Create an Executive Briefing Doc in ${lang}: Main Theme, Key Insights (bullets), Practical Implications, and Action Items strictly from these sources.`
     };
 
     this.nbGenerating = true;
