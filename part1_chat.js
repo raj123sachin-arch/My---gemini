@@ -551,6 +551,7 @@ const ChatUI = {
       ? (m.text ? `${MD.render(m.text)}<span class="stream-cursor"></span>` : `<div class="typing-dots"><span></span><span></span><span></span></div>`)
       : `${toolBadgesHtml}${toolCardsHtml}${MD.render(m.text || '')}${imgHtml}`;
 
+    const hasRichCanvas = /```(?:html|jsx|tsx|react|css|js|javascript)/i.test(m.text || '') || (m.text || '').length > 420;
     const actionsHtml = isStreamingThis
       ? ''
       : `<div class="ai-actions">
@@ -563,6 +564,10 @@ const ChatUI = {
             </button>
             <button type="button" class="ai-action-icon-btn" title="Share" onclick="ChatUI.shareSingleMsg(${idx})">
               <i data-lucide="share-2"></i>
+            </button>
+            <button type="button" class="ai-canvas-pill ${hasRichCanvas ? 'highlight' : ''}" title="Open in Split-Screen Canvas" onclick="ChatUI.openMsgInCanvasByIdx(${idx})">
+              <i data-lucide="layout-panel-left"></i>
+              <span>Open Canvas</span>
             </button>
             <button type="button" class="ai-action-icon-btn" title="More options" onclick="ChatUI.openAiMsgMoreMenu(${idx})">
               <i data-lucide="more-horizontal"></i>
@@ -1638,9 +1643,11 @@ const ChatUI = {
         ? 'Listen carefully to the user audio (which may be in Marathi, Hindi, English, or mixed). Reply naturally, clearly, and concisely in the exact language the user spoke, suitable for speaking aloud.'
         : 'Listen carefully to the user audio (which may be in Marathi, Hindi, English, or mixed) and answer directly and helpfully in the same language.';
 
+      const gemAudioFiles = chat.gemId ? await this._collectGemFileParts(chat.gemId) : [];
       history.push({
         role: 'user',
         parts: [
+          ...gemAudioFiles,
           { inlineData: { mimeType: cleanMime, data: base64 } },
           { text: audioPrompt }
         ]
@@ -1720,6 +1727,99 @@ const ChatUI = {
       this.render();
     }
     return finalReply;
+  },
+
+  /* ---------- Gem Reference Files Loader & Auto Long-Term Memory ---------- */
+  async _collectGemFileParts(gemId) {
+    if (!gemId) return [];
+    const gem = (Store.state.gems || []).find((g) => g.id === gemId);
+    if (!gem || !Array.isArray(gem.files) || gem.files.length === 0) return [];
+    const parts = [];
+    for (const f of gem.files) {
+      if (!f?.blobId) continue;
+      try {
+        const blob = await MediaDB.get('blobs', f.blobId);
+        if (!blob) continue;
+        if (f.type === 'pdf' && blob.base64) {
+          parts.push({ text: `[GEM REFERENCE PDF: ${f.name}]` });
+          parts.push({ inlineData: { mimeType: 'application/pdf', data: blob.base64 } });
+        } else if (blob.text) {
+          parts.push({ text: `[GEM REFERENCE FILE: ${f.name}]\n${blob.text}` });
+        }
+      } catch (_) {}
+    }
+    return parts;
+  },
+
+  _shouldAutoExtractMemory(text) {
+    if (!Store.state.settings.memoryEnabled || Store.state.settings.autoExtractMemory === false) return false;
+    const t = String(text || '').trim();
+    if (t.length < 8 || t.length > 800) return false;
+    if (t.startsWith('🎤')) return false;
+    return /(माझं\s*नाव|माझे\s*नाव|माझा\s*व्यवसाय|माझं\s*काम|मी\s+.{2,30}\s+(आहे|करतो|करते|राहतो|राहते)|मला\s+.{2,35}\s+(आवडत|आवडते|आवडतो|हवं|पाहिजे)|लक्षात\s*ठेव|नेहमी\s+.{2,30}\s+(उत्तर|बोल|लिही)|माझी\s*भाषा|\bmy\s+name\s+is\b|\bi\s+am\s+a\b|\bi\s+work\s+(?:as|in|at)\b|\bi\s+live\s+in\b|\bremember\s+(?:that|this|my)\b|\balways\s+(?:reply|respond|answer)\s+in\b|\bmy\s+(?:profession|business|job|goal|hobby)\b)/i.test(t);
+  },
+
+  async _maybeAutoExtractMemory(userText) {
+    if (!this._shouldAutoExtractMemory(userText)) return;
+    if (Store.state.api.provider === 'openrouter') return;
+    const keys = typeof GeminiAPI !== 'undefined' ? GeminiAPI.getOrderedKeys() : [];
+    if (!keys.length) return;
+
+    try {
+      const existing = (Store.state.settings.memoryItems || []).map((m) => m.text).slice(-25).join(' | ');
+      const prompt = `Extract ONLY explicit, durable personal facts the user stated about themselves (name, profession/business, location, language preference, ongoing goal, or explicit "remember that..." rule) from the message below.
+Skip temporary questions, guesses, or facts already present in EXISTING.
+Return ONLY a JSON array (empty [] if nothing new/durable):
+[{"category":"The Essentials|Interests & Projects|Preferences|Learning & Goals","text":"concise 1-line fact"}]
+
+EXISTING: ${existing || 'none'}
+USER MESSAGE: ${userText}`;
+
+      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(keys[0].key)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: prompt }] }],
+          generationConfig: { temperature: 0.1 }
+        })
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      const raw = (data?.candidates?.[0]?.content?.parts || [])
+        .filter((p) => typeof p.text === 'string' && !p.thought)
+        .map((p) => p.text)
+        .join('\n')
+        .trim();
+      const m = raw.match(/\[[\s\S]*\]/);
+      if (!m) return;
+      const arr = JSON.parse(m[0]);
+      if (!Array.isArray(arr) || arr.length === 0) return;
+
+      const curItems = Store.state.settings.memoryItems || [];
+      let addedCount = 0;
+      let firstAdded = '';
+      for (const item of arr.slice(0, 3)) {
+        const txt = String(item?.text || '').trim();
+        const cat = String(item?.category || 'The Essentials').trim();
+        if (txt.length < 4) continue;
+        const dup = curItems.some((ex) => ex.text.toLowerCase() === txt.toLowerCase());
+        if (dup) continue;
+        curItems.push({
+          id: Store.uid('mem'),
+          category: cat,
+          text: txt,
+          auto: true,
+          createdAt: Date.now()
+        });
+        if (!firstAdded) firstAdded = txt;
+        addedCount += 1;
+      }
+      if (addedCount > 0) {
+        Store.state.settings.memoryItems = curItems;
+        Store.save();
+        App.toast(`🧠 Saved Info: ${firstAdded.slice(0, 48)}${firstAdded.length > 48 ? '…' : ''}`, 3200);
+      }
+    } catch (_) {}
   },
 
   /* ---------- Send Message ---------- */
@@ -1828,6 +1928,10 @@ const ChatUI = {
             userParts.push({ text: `[Attached Document: ${a.name}]\n${a.textContent}` });
           }
         }
+        if (chat.gemId) {
+          const gemFileParts = await this._collectGemFileParts(chat.gemId);
+          if (gemFileParts.length > 0) userParts.unshift(...gemFileParts);
+        }
         if (text) userParts.push({ text });
         history.push({ role: 'user', parts: userParts });
 
@@ -1932,6 +2036,17 @@ const ChatUI = {
         if (typeof opts.onStream === 'function') opts.onStream(reply);
         App.notify('Gemini Response Ready', reply.slice(0, 90), 'responses');
         this._lastReplyText = reply;
+
+        // Background Auto Long-Term Memory extraction (non-blocking)
+        if (text) {
+          this._maybeAutoExtractMemory(text);
+        }
+
+        // Auto-open Split-Screen Canvas if user explicitly requested Canvas or code/article in Canvas
+        const wantsCanvas = this.activeToolMode === 'canvas' || /\b(?:open|in|on|use)\s+canvas\b|(कॅनव्हासमध्ये|कॅनव्हास\s*उघड)/i.test(text || '');
+        if (wantsCanvas && typeof StudioUI !== 'undefined' && StudioUI.openTextInCanvas) {
+          setTimeout(() => StudioUI.openTextInCanvas(reply, (chat.title || 'Canvas').slice(0, 36)), 140);
+        }
       }
     } catch (err) {
       const activeStreamMsg = this.streamingMsgId

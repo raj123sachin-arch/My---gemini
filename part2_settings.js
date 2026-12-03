@@ -101,8 +101,8 @@ const SettingsUI = {
             <div class="settings-row-left">
               <i data-lucide="sparkles"></i>
               <div>
-                <div class="settings-label">Personal Intelligence</div>
-                <div class="settings-desc">Memory ${Store.state.settings.memoryEnabled ? 'ON' : 'OFF'} &bull; ${Store.state.settings.memoryItems.length} saved facts</div>
+                <div class="settings-label">Memory / Saved Info</div>
+                <div class="settings-desc">Memory ${Store.state.settings.memoryEnabled ? 'ON' : 'OFF'} &bull; Auto-Save ${Store.state.settings.autoExtractMemory !== false ? 'ON' : 'OFF'} &bull; ${Store.state.settings.memoryItems.length} saved</div>
               </div>
             </div>
             <i data-lucide="chevron-right" style="width:18px;height:18px;color:var(--text-secondary)"></i>
@@ -462,12 +462,24 @@ const SettingsUI = {
         <div class="card">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:12px">
             <div>
-              <div style="font-size:16px;font-weight:600">Memory</div>
+              <div style="font-size:16px;font-weight:600">Long-Term Memory</div>
               <div style="font-size:13px;color:var(--text-secondary);margin-top:4px">
-                Include your personal summary and preferences in chats automatically.
+                पुढील प्रत्येक नवीन चॅटमध्ये तुमची सेव्ह केलेली माहिती संदर्भासाठी (Context) आपोआप पाठवा.
               </div>
             </div>
             <button class="switch ${s.memoryEnabled ? 'on' : ''}" onclick="SettingsUI.toggleMemory()"></button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px">
+            <div>
+              <div style="font-size:16px;font-weight:600">Auto-Save from Chats</div>
+              <div style="font-size:13px;color:var(--text-secondary);margin-top:4px">
+                चॅटमध्ये सांगितलेलं नाव, व्यवसाय, भाषा प्राधान्य व महत्त्वाची माहिती आपोआप ओळखून सेव्ह करा.
+              </div>
+            </div>
+            <button class="switch ${s.autoExtractMemory !== false ? 'on' : ''}" onclick="SettingsUI.toggleAutoExtractMemory()"></button>
           </div>
         </div>
 
@@ -484,7 +496,7 @@ const SettingsUI = {
         <div class="section-heading">About you</div>
         <button class="card" style="width:100%;text-align:left;display:flex;align-items:center;justify-content:space-between;gap:12px" onclick="SettingsUI.render('memory_summary')">
           <div>
-            <div style="font-size:16px;font-weight:600">Memory summary</div>
+            <div style="font-size:16px;font-weight:600">Memory / Saved Info</div>
             <div style="font-size:13px;color:var(--text-secondary);margin-top:4px">
               View, add, or remove personal facts (${s.memoryItems.length} saved)
             </div>
@@ -499,7 +511,15 @@ const SettingsUI = {
     Store.state.settings.memoryEnabled = !Store.state.settings.memoryEnabled;
     Store.save();
     this.render('personal');
-    App.toast(Store.state.settings.memoryEnabled ? 'Memory enabled' : 'Memory paused');
+    App.toast(Store.state.settings.memoryEnabled ? 'Memory ON' : 'Memory OFF');
+  },
+
+  toggleAutoExtractMemory() {
+    const cur = Store.state.settings.autoExtractMemory !== false;
+    Store.state.settings.autoExtractMemory = !cur;
+    Store.save();
+    this.render('personal');
+    App.toast(!cur ? 'Auto-Save Memory ON' : 'Auto-Save Memory OFF');
   },
 
   _renderInstructions() {
@@ -558,10 +578,18 @@ const SettingsUI = {
             <div class="settings-group">
               ${list.map((m) => `
                 <div class="settings-row">
-                  <div style="font-size:14px;flex:1;line-height:1.5">&bull; ${MD.escapeHtml(m.text)}</div>
-                  <button class="icon-btn sm" title="Remove" onclick="SettingsUI.deleteMemoryItem('${m.id}')">
-                    <i data-lucide="trash-2" style="color:var(--danger)"></i>
-                  </button>
+                  <div style="font-size:14px;flex:1;line-height:1.5">
+                    &bull; ${MD.escapeHtml(m.text)}
+                    ${m.auto ? `<span style="margin-left:6px;font-size:10.5px;padding:1px 6px;border-radius:999px;background:rgba(76,141,246,0.18);color:var(--accent)">Auto</span>` : ''}
+                  </div>
+                  <div style="display:flex;align-items:center;gap:2px;flex-shrink:0">
+                    <button class="icon-btn sm" title="Edit" onclick="SettingsUI.editMemoryItem('${m.id}')">
+                      <i data-lucide="pencil" style="width:15px;height:15px;color:var(--text-secondary)"></i>
+                    </button>
+                    <button class="icon-btn sm" title="Remove" onclick="SettingsUI.deleteMemoryItem('${m.id}')">
+                      <i data-lucide="trash-2" style="color:var(--danger)"></i>
+                    </button>
+                  </div>
                 </div>
               `).join('')}
             </div>
@@ -569,7 +597,7 @@ const SettingsUI = {
         `).join('');
 
     return `
-      ${this._topBar('Memory summary', 'personal')}
+      ${this._topBar('Memory / Saved Info', 'personal')}
       <div class="page-scroll" style="padding-bottom:96px">${body}</div>
       <div class="prompt-dock">
         <div style="display:flex;gap:6px;margin-bottom:6px">
@@ -603,6 +631,39 @@ const SettingsUI = {
     Store.save();
     this.render('memory_summary');
     App.toast('Added to memory summary');
+  },
+
+  editMemoryItem(id) {
+    const item = (Store.state.settings.memoryItems || []).find((m) => m.id === id);
+    if (!item) return;
+    App.openModal('Edit Saved Info', `
+      <div class="field">
+        <label>Category</label>
+        <select id="edit-mem-cat" class="select">
+          ${['The Essentials', 'Interests & Projects', 'Preferences', 'Learning & Goals'].map((c) => `
+            <option value="${c}" ${item.category === c ? 'selected' : ''}>${c}</option>
+          `).join('')}
+        </select>
+      </div>
+      <div class="field">
+        <label>Saved fact</label>
+        <textarea id="edit-mem-text" class="textarea" style="min-height:90px">${MD.escapeHtml(item.text)}</textarea>
+      </div>
+      <button type="button" class="btn btn-primary btn-block" onclick="SettingsUI.saveEditedMemoryItem('${item.id}')">Save</button>
+    `);
+  },
+
+  saveEditedMemoryItem(id) {
+    const item = (Store.state.settings.memoryItems || []).find((m) => m.id === id);
+    const txt = (document.getElementById('edit-mem-text')?.value || '').trim();
+    const cat = document.getElementById('edit-mem-cat')?.value || 'The Essentials';
+    if (!item || !txt) return App.toast('मजकूर रिकामा ठेवता येणार नाही.');
+    item.text = txt;
+    item.category = cat;
+    Store.save();
+    App.closeModal();
+    this.render('memory_summary');
+    App.toast('Saved info अपडेट झाली');
   },
 
   deleteMemoryItem(id) {

@@ -90,9 +90,11 @@ const StudioUI = {
   canvasState: {
     id: null,
     title: 'Untitled Canvas',
-    type: 'html', // html | markdown | code
-    content: '<!DOCTYPE html>\n<html>\n<head>\n<style>\n  body { font-family: sans-serif; background: #0d1117; color: #f0f6fc; display: grid; place-items: center; min-height: 100vh; margin: 0; }\n  .box { padding: 24px 32px; border-radius: 16px; background: #161b22; border: 1px solid #30363d; text-align: center; }\n</style>\n</head>\n<body>\n  <div class="box">\n    <h2>Gemini Live Canvas</h2>\n    <p>Edit code or ask Gemini below to build interactive pages.</p>\n  </div>\n</body>\n</html>',
-    mobileTab: 'editor', // editor | preview
+    type: 'html', // html | react | markdown
+    content: '<!DOCTYPE html>\n<html>\n<head>\n<style>\n  body { font-family: system-ui, sans-serif; background: #0d1117; color: #f0f6fc; display: grid; place-items: center; min-height: 100vh; margin: 0; }\n  .box { padding: 24px 32px; border-radius: 16px; background: #161b22; border: 1px solid #30363d; text-align: center; max-width: 420px; }\n  button { margin-top: 12px; padding: 9px 18px; border-radius: 999px; border: none; background: #4c8df6; color: #fff; font-weight: 600; cursor: pointer; }\n</style>\n</head>\n<body>\n  <div class="box">\n    <h2>Cherry Interactive Canvas</h2>\n    <p>Edit HTML, CSS, JavaScript, React JSX, or Markdown and see instant Live Preview.</p>\n    <button onclick="document.querySelector(\'p\').textContent = \'Live JavaScript works!\'">Test Click</button>\n  </div>\n</body>\n</html>',
+    mobileTab: 'preview', // chat | editor | preview
+    desktopRightTab: 'split', // split | editor | preview
+    messages: [], // { role: 'user'|'model', text: string }
     busy: false
   },
   researchState: {
@@ -673,73 +675,221 @@ const StudioUI = {
   /* =========================================================================
      3. CANVAS (Split-Screen Code/Doc Editor + Live Preview + AI Edit)
      ========================================================================= */
-  openTextInCanvas(text) {
-    const htmlMatch = text.match(/```html\n([\s\S]*?)```/i);
-    if (htmlMatch) {
-      this.canvasState = { id: null, title: 'Chat HTML Canvas', type: 'html', content: htmlMatch[1].trim(), mobileTab: 'preview', busy: false };
-    } else {
-      this.canvasState = { id: null, title: 'Chat Document', type: 'markdown', content: text, mobileTab: 'preview', busy: false };
+  openTextInCanvas(text, forcedTitle = null) {
+    const raw = String(text || '');
+    const jsxMatch = raw.match(/```(?:jsx|tsx|react)\s*\n([\s\S]*?)```/i);
+    const htmlMatch = raw.match(/```html\s*\n([\s\S]*?)```/i);
+    const cssMatch = raw.match(/```css\s*\n([\s\S]*?)```/i);
+    const jsMatch = raw.match(/```(?:js|javascript)\s*\n([\s\S]*?)```/i);
+
+    let type = 'markdown';
+    let title = forcedTitle || 'Canvas Document';
+    let content = raw;
+
+    if (jsxMatch) {
+      type = 'react';
+      title = forcedTitle || 'React Live Canvas';
+      content = jsxMatch[1].trim();
+    } else if (htmlMatch) {
+      type = 'html';
+      title = forcedTitle || 'HTML Live Canvas';
+      let htmlCode = htmlMatch[1].trim();
+      if (cssMatch && !htmlCode.includes('<style')) {
+        htmlCode = `<style>\n${cssMatch[1].trim()}\n</style>\n${htmlCode}`;
+      }
+      if (jsMatch && !htmlCode.includes('<script')) {
+        htmlCode = `${htmlCode}\n<script>\n${jsMatch[1].trim()}\n<\/script>`;
+      }
+      content = htmlCode;
+    } else if (jsMatch && !htmlMatch) {
+      const jsBody = jsMatch[1].trim();
+      if (/React|useState|useEffect|return\s*\(\s*</i.test(jsBody)) {
+        type = 'react';
+        title = forcedTitle || 'React Live Canvas';
+        content = jsBody;
+      } else {
+        type = 'html';
+        title = forcedTitle || 'JS Live Canvas';
+        content = `<!DOCTYPE html>\n<html>\n<head>\n<meta charset="UTF-8" />\n<style>\n  body { font-family: system-ui, sans-serif; background: #0d1117; color: #e8eaed; padding: 20px; }\n  pre { background: #161b22; padding: 12px; border-radius: 10px; overflow: auto; }\n</style>\n</head>\n<body>\n  <h3>JavaScript Output</h3>\n  <pre id="out"></pre>\n  <script>\n    const _log = (...a) => { document.getElementById('out').textContent += a.map(x => typeof x === 'object' ? JSON.stringify(x, null, 2) : String(x)).join(' ') + '\\n'; };\n    console.log = _log;\n    try {\n${jsBody}\n    } catch (e) { _log('Error:', e.message); }\n  <\/script>\n</body>\n</html>`;
+      }
     }
+
+    // Seed left Canvas Chat with recent active chat context if available
+    const activeChat = typeof ChatUI !== 'undefined' ? ChatUI.getActiveChat() : null;
+    const seededMsgs = [];
+    if (activeChat && Array.isArray(activeChat.messages) && activeChat.messages.length > 0) {
+      const recent = activeChat.messages.slice(-4);
+      for (const m of recent) {
+        seededMsgs.push({
+          role: m.role === 'user' ? 'user' : 'model',
+          text: m.role === 'user' ? (m.text || '') : (m.text || '').slice(0, 220) + ((m.text || '').length > 220 ? '…' : '')
+        });
+      }
+    }
+
+    this.canvasState = {
+      id: null,
+      title,
+      type,
+      content,
+      mobileTab: 'preview',
+      desktopRightTab: 'split',
+      messages: seededMsgs,
+      busy: false
+    };
     App.navigate('canvas');
+  },
+
+  _buildReactPreviewDoc(jsxCode) {
+    const safeCode = String(jsxCode || '')
+      .replace(/import\s+[\s\S]*?from\s+['"][^'"]+['"];?/g, '')
+      .replace(/export\s+default\s+function\s+(\w+)/g, 'function $1')
+      .replace(/export\s+default\s+/g, 'const __DefaultExport = ');
+    const fnMatch = safeCode.match(/function\s+([A-Z][A-Za-z0-9_]*)\s*\(/);
+    const constMatch = safeCode.match(/const\s+([A-Z][A-Za-z0-9_]*)\s*=\s*(?:\(|function)/);
+    const compName = (fnMatch && fnMatch[1]) || (constMatch && constMatch[1]) || 'App';
+    const b64 = btoa(unescape(encodeURIComponent(safeCode)));
+
+    return `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: #0f1117; color: #f1f3f4; padding: 16px; }
+    #err { color: #f87171; background: rgba(248,113,113,0.12); border: 1px solid rgba(248,113,113,0.35); border-radius: 10px; padding: 12px; font-family: monospace; white-space: pre-wrap; display: none; }
+  </style>
+  <script src="https://unpkg.com/react@18/umd/react.development.js" crossorigin><\/script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js" crossorigin><\/script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"><\/script>
+</head>
+<body>
+  <div id="root"></div>
+  <div id="err"></div>
+  <script>
+    window.addEventListener('error', function (ev) {
+      var e = document.getElementById('err');
+      if (e) { e.style.display = 'block'; e.textContent = 'Runtime Error: ' + (ev.message || ev.error); }
+    });
+    (function () {
+      try {
+        var src = decodeURIComponent(escape(atob("${b64}")));
+        var wrapped = "const { useState, useEffect, useMemo, useRef, useCallback, useReducer, useContext, createContext, Fragment } = React;\\n" +
+          src + "\\n" +
+          "const __Target = typeof __DefaultExport !== 'undefined' ? __DefaultExport : (typeof ${compName} !== 'undefined' ? ${compName} : (typeof App !== 'undefined' ? App : null));\\n" +
+          "if (__Target) { ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(__Target)); } else { document.getElementById('root').innerHTML = '<p style=\\"color:#9aa0a6\\">Define a React component (e.g. function App() { ... }) to preview.</p>'; }";
+        var compiled = Babel.transform(wrapped, { presets: ['react'] }).code;
+        eval(compiled);
+      } catch (err) {
+        var e = document.getElementById('err');
+        if (e) { e.style.display = 'block'; e.textContent = 'React/JSX Error:\\n' + (err.message || err); }
+      }
+    })();
+  <\/script>
+</body>
+</html>`;
   },
 
   renderCanvas() {
     const pane = document.getElementById('view-canvas');
     if (!pane) return;
     const c = this.canvasState;
-    const isMobile = window.innerWidth < 820;
+    if (!Array.isArray(c.messages)) c.messages = [];
+    const isMobile = window.innerWidth < 900;
+    const rTab = c.desktopRightTab || 'split';
+
+    const chatMsgsHtml = c.messages.length === 0
+      ? `<div class="canvas-chat-empty">
+           <div style="font-size:15px;font-weight:600;margin-bottom:4px">Canvas AI Partner</div>
+           <div style="font-size:12.5px;color:var(--text-secondary);line-height:1.5">
+             इथे काहीही बदलायला सांगा — उदा. "डार्क मोडमध्ये सुंदर कॅल्क्युलेटर बनव", "React मध्ये To-Do App बनव" किंवा "हा लेख अधिक प्रभावी कर".
+           </div>
+         </div>`
+      : c.messages.map((m) => m.role === 'user'
+          ? `<div class="canvas-msg-user">${MD.escapeHtml(m.text)}</div>`
+          : `<div class="canvas-msg-ai">${MD.render(m.text)}</div>`
+        ).join('') + (c.busy ? `<div class="typing-dots"><span></span><span></span><span></span></div>` : '');
+
+    const showChatPane = !isMobile || c.mobileTab === 'chat';
+    const showEditorPane = isMobile ? c.mobileTab === 'editor' : (rTab === 'split' || rTab === 'editor');
+    const showPreviewPane = isMobile ? c.mobileTab === 'preview' : (rTab === 'split' || rTab === 'preview');
 
     pane.innerHTML = `
       <header class="top-bar">
         <div class="top-bar-left">
-          <button class="icon-btn" onclick="App.navigate('chat')"><i data-lucide="arrow-left"></i></button>
-          <input id="canvas-title-input" value="${MD.escapeHtml(c.title)}" onchange="StudioUI.canvasState.title=this.value" style="background:transparent;border:none;outline:none;font-size:16px;font-weight:600;width:100%;min-width:0" />
+          <button class="icon-btn" title="Back to Chat" onclick="App.navigate('chat')"><i data-lucide="arrow-left"></i></button>
+          <input id="canvas-title-input" value="${MD.escapeHtml(c.title)}" onchange="StudioUI.canvasState.title=this.value" style="background:transparent;border:none;outline:none;font-size:15.5px;font-weight:600;width:100%;min-width:0" />
         </div>
-        <div class="top-bar-right">
+        <div class="top-bar-right" style="gap:4px">
           <select class="select" style="width:auto;padding:5px 8px;font-size:12px" onchange="StudioUI.setCanvasType(this.value)">
-            <option value="html" ${c.type === 'html' ? 'selected' : ''}>HTML Live</option>
+            <option value="html" ${c.type === 'html' ? 'selected' : ''}>HTML / JS</option>
+            <option value="react" ${c.type === 'react' ? 'selected' : ''}>React (JSX)</option>
             <option value="markdown" ${c.type === 'markdown' ? 'selected' : ''}>Document</option>
           </select>
+          <button class="icon-btn sm" title="Copy Code / Text" onclick="StudioUI.copyCanvasContent()"><i data-lucide="copy"></i></button>
           <button class="icon-btn sm" title="Save to Library" onclick="StudioUI.saveCanvasArtifact()"><i data-lucide="save"></i></button>
-          <button class="icon-btn sm" title="Download" onclick="StudioUI.downloadCanvas()"><i data-lucide="download"></i></button>
+          <button class="icon-btn sm" title="Download File" onclick="StudioUI.downloadCanvas()"><i data-lucide="download"></i></button>
         </div>
       </header>
 
       ${isMobile ? `
         <div class="tab-bar">
+          <button class="tab-btn ${c.mobileTab === 'chat' ? 'active' : ''}" onclick="StudioUI.setCanvasMobileTab('chat')">Chat</button>
           <button class="tab-btn ${c.mobileTab === 'editor' ? 'active' : ''}" onclick="StudioUI.setCanvasMobileTab('editor')">Editor</button>
           <button class="tab-btn ${c.mobileTab === 'preview' ? 'active' : ''}" onclick="StudioUI.setCanvasMobileTab('preview')">Live Preview</button>
         </div>
-      ` : ''}
+      ` : `
+        <div class="canvas-desktop-bar">
+          <span style="font-size:12px;color:var(--text-secondary)">Split-Screen Workspace &bull; Chat (Left) + Live Canvas (Right)</span>
+          <div class="canvas-subtabs">
+            <button type="button" class="canvas-subtab ${rTab === 'editor' ? 'active' : ''}" onclick="StudioUI.setCanvasDesktopTab('editor')">Code / Edit</button>
+            <button type="button" class="canvas-subtab ${rTab === 'split' ? 'active' : ''}" onclick="StudioUI.setCanvasDesktopTab('split')">Split</button>
+            <button type="button" class="canvas-subtab ${rTab === 'preview' ? 'active' : ''}" onclick="StudioUI.setCanvasDesktopTab('preview')">Live Preview</button>
+          </div>
+        </div>
+      `}
 
-      <div class="canvas-split">
-        <div class="canvas-pane ${isMobile && c.mobileTab !== 'editor' ? 'hidden' : ''}">
-          <textarea id="canvas-editor" class="canvas-code-editor" oninput="StudioUI.onCanvasEdit(this.value)">${MD.escapeHtml(c.content)}</textarea>
-        </div>
-        <div class="canvas-pane ${isMobile && c.mobileTab !== 'preview' ? 'hidden' : ''}" style="border-right:none">
-          ${c.type === 'html'
-            ? `<iframe id="canvas-iframe" class="canvas-preview-frame" sandbox="allow-scripts allow-forms allow-modals"></iframe>`
-            : `<div id="canvas-md-preview" class="page-scroll ai-body" style="padding:16px">${MD.render(c.content)}</div>`
-          }
-        </div>
-      </div>
+      <div class="canvas-workspace-grid">
+        <aside class="canvas-chat-pane ${showChatPane ? '' : 'hidden'}">
+          <div id="canvas-chat-feed" class="canvas-chat-feed">${chatMsgsHtml}</div>
+          <div class="canvas-chat-dock">
+            <div class="prompt-capsule">
+              <textarea id="canvas-ai-prompt" class="prompt-textarea" rows="1" style="min-height:36px;padding:7px 8px" placeholder="Ask Gemini to edit or build..." oninput="ChatUI.autoGrow(this)" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();StudioUI.runCanvasAiEdit();}"></textarea>
+              <button class="prompt-send-btn ${c.busy ? 'muted' : ''}" title="Send to Canvas AI" onclick="StudioUI.runCanvasAiEdit()">
+                <i data-lucide="${c.busy ? 'loader-2' : 'sparkles'}"></i>
+              </button>
+            </div>
+          </div>
+        </aside>
 
-      <div class="prompt-dock">
-        <div class="prompt-capsule">
-          <input id="canvas-ai-prompt" class="prompt-textarea" style="min-height:38px;padding:8px 10px" placeholder="Ask Gemini to build or edit this Canvas..." onkeydown="if(event.key==='Enter')StudioUI.runCanvasAiEdit()" />
-          <button class="prompt-send-btn ${c.busy ? 'muted' : ''}" onclick="StudioUI.runCanvasAiEdit()">
-            <i data-lucide="${c.busy ? 'loader-2' : 'sparkles'}"></i>
-          </button>
-        </div>
+        <section class="canvas-stage-pane ${(!isMobile || c.mobileTab !== 'chat') ? '' : 'hidden'}">
+          <div class="canvas-split">
+            <div class="canvas-pane ${showEditorPane ? '' : 'hidden'}">
+              <textarea id="canvas-editor" class="canvas-code-editor" spellcheck="false" oninput="StudioUI.onCanvasEdit(this.value)">${MD.escapeHtml(c.content)}</textarea>
+            </div>
+            <div class="canvas-pane ${showPreviewPane ? '' : 'hidden'}" style="border-right:none">
+              ${c.type === 'markdown'
+                ? `<div id="canvas-md-preview" class="page-scroll ai-body" style="padding:16px">${MD.render(c.content)}</div>`
+                : `<iframe id="canvas-iframe" class="canvas-preview-frame" sandbox="allow-scripts allow-forms allow-modals"></iframe>`
+              }
+            </div>
+          </div>
+        </section>
       </div>
     `;
 
     this._syncCanvasPreview();
     App.refreshIcons();
+    const cf = document.getElementById('canvas-chat-feed');
+    if (cf) cf.scrollTop = cf.scrollHeight;
   },
 
   setCanvasType(t) {
     this.canvasState.type = t;
+    if (t === 'react' && this.canvasState.content.trim().startsWith('<!DOCTYPE')) {
+      this.canvasState.content = `function App() {\n  const [count, setCount] = useState(0);\n  return (\n    <div style={{ padding: 24, borderRadius: 16, background: '#161b22', border: '1px solid #30363d', textAlign: 'center', maxWidth: 380, margin: '40px auto' }}>\n      <h2 style={{ marginTop: 0 }}>Cherry React Live</h2>\n      <p style={{ color: '#9aa0a6' }}>Edit JSX directly or ask Gemini on the left!</p>\n      <button onClick={() => setCount(c => c + 1)} style={{ padding: '10px 20px', borderRadius: 999, border: 'none', background: '#4c8df6', color: '#fff', fontWeight: 600, cursor: 'pointer' }}>\n        Clicked {count} times\n      </button>\n    </div>\n  );\n}`;
+    }
     this.renderCanvas();
   },
 
@@ -748,19 +898,35 @@ const StudioUI = {
     this.renderCanvas();
   },
 
+  setCanvasDesktopTab(t) {
+    this.canvasState.desktopRightTab = t;
+    this.renderCanvas();
+  },
+
   onCanvasEdit(val) {
     this.canvasState.content = val;
-    this._syncCanvasPreview();
+    if (this._canvasPreviewTimer) clearTimeout(this._canvasPreviewTimer);
+    this._canvasPreviewTimer = setTimeout(() => this._syncCanvasPreview(), this.canvasState.type === 'react' ? 320 : 120);
   },
 
   _syncCanvasPreview() {
-    if (this.canvasState.type === 'html') {
+    const c = this.canvasState;
+    if (c.type === 'html') {
       const fr = document.getElementById('canvas-iframe');
-      if (fr) fr.srcdoc = this.canvasState.content;
+      if (fr) fr.srcdoc = c.content;
+    } else if (c.type === 'react') {
+      const fr = document.getElementById('canvas-iframe');
+      if (fr) fr.srcdoc = this._buildReactPreviewDoc(c.content);
     } else {
       const md = document.getElementById('canvas-md-preview');
-      if (md) md.innerHTML = MD.render(this.canvasState.content);
+      if (md) md.innerHTML = MD.render(c.content);
     }
+  },
+
+  copyCanvasContent() {
+    const txt = this.canvasState.content || '';
+    if (!txt) return App.toast('कॉपी करण्यासाठी काही नाही.');
+    navigator.clipboard.writeText(txt).then(() => App.toast('✓ Canvas मजकूर कॉपी झाला!'));
   },
 
   async runCanvasAiEdit() {
@@ -769,23 +935,34 @@ const StudioUI = {
     const instruction = inp?.value.trim();
     if (!instruction) return;
 
+    if (!Array.isArray(this.canvasState.messages)) this.canvasState.messages = [];
+    this.canvasState.messages.push({ role: 'user', text: instruction });
     this.canvasState.busy = true;
     this.renderCanvas();
+
     try {
-      const sys = this.canvasState.type === 'html'
-        ? 'You are a Canvas HTML/CSS/JS builder. Return ONLY the complete updated standalone HTML code (no markdown fences or commentary).'
-        : 'You are a Canvas document editor. Return ONLY the clean updated Markdown document.';
+      let sys = 'You are a Canvas document editor. Return ONLY the clean updated Markdown document without extra chatter.';
+      if (this.canvasState.type === 'html') {
+        sys = 'You are a Canvas HTML/CSS/JS builder. Return ONLY the complete updated standalone HTML code (including inline CSS & JS) with no markdown fences or commentary.';
+      } else if (this.canvasState.type === 'react') {
+        sys = 'You are a React 18 JSX Canvas builder. Return ONLY clean runnable React JSX code defining `function App() { ... }` (using React hooks like useState/useEffect directly without external npm imports or markdown fences).';
+      }
+
       const reply = await GeminiAPI.generateContent({
-        contents: [{ role: 'user', parts: [{ text: `CURRENT CANVAS:\n${this.canvasState.content}\n\nUSER REQUEST:\n${instruction}` }] }],
+        contents: [{ role: 'user', parts: [{ text: `CURRENT CANVAS (${this.canvasState.type.toUpperCase()}):\n${this.canvasState.content}\n\nUSER REQUEST:\n${instruction}` }] }],
         systemInstruction: sys,
-        presetOverride: 'code'
+        presetOverride: 'code',
+        useSearch: false
       });
-      const cleaned = reply.replace(/^```[a-z]*\n/i, '').replace(/\n```$/, '').trim();
+      const cleaned = reply.replace(/^```[a-z]*\s*\n?/i, '').replace(/\n?```\s*$/, '').trim();
       this.canvasState.content = cleaned;
+      this.canvasState.messages.push({ role: 'model', text: '✓ Canvas अपडेट केलं आहे — Live Preview तपासून बघ.' });
       this.canvasState.mobileTab = 'preview';
-      App.toast('Canvas updated!');
+      App.toast('✓ Canvas अपडेट झालं!');
     } catch (err) {
-      App.toast(err.message === 'NO_API_KEY' ? 'Add API Key in Settings first.' : `Canvas error: ${err.message}`, 4000);
+      const emsg = err.message === 'NO_API_KEY' ? 'आधी Settings मधून API Key जोडा.' : `Canvas error: ${err.message}`;
+      this.canvasState.messages.push({ role: 'model', text: `**Error:** ${emsg}` });
+      App.toast(emsg, 4000);
     } finally {
       this.canvasState.busy = false;
       this.renderCanvas();
@@ -807,11 +984,11 @@ const StudioUI = {
       Store.state.artifacts.unshift({ id: c.id, title: c.title, type: c.type, content: c.content, updatedAt: Date.now() });
     }
     Store.save();
-    App.toast('Saved to Library -> Artifacts');
+    App.toast('Library -> Documents मध्ये सेव्ह झालं');
   },
 
   downloadCanvas() {
-    const ext = this.canvasState.type === 'html' ? 'html' : 'md';
+    const ext = this.canvasState.type === 'html' ? 'html' : (this.canvasState.type === 'react' ? 'jsx' : 'md');
     const blob = new Blob([this.canvasState.content], { type: 'text/plain;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);

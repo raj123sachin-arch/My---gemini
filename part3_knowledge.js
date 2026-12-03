@@ -128,6 +128,36 @@ const DISCOVER_SKILLS_CATALOG = [
     color: '#e37400',
     description: 'Turn rough notes into clear, natural, zero-fluff messages or posts.',
     instructions: 'Edit the user text so it sounds natural, warm, direct, and human — zero corporate jargon or robotic clichés. Preserve their exact intent and provide a clean ready-to-send version.'
+  },
+  {
+    id: 'disc_coding_partner',
+    category: 'productivity',
+    name: 'coding-partner',
+    title: 'Coding Partner',
+    icon: 'code-2',
+    color: '#0f9d58',
+    description: 'Full-stack coding, React/JS debugging, clean architecture & live previews.',
+    instructions: 'You are an expert Coding Partner. Write clean, modular, bug-free HTML, CSS, JavaScript, React, or Python code. Explain key architectural choices briefly and point out potential edge cases.'
+  },
+  {
+    id: 'disc_marathi_editor',
+    category: 'everyday',
+    name: 'marathi-writing-editor',
+    title: 'Marathi Writing Editor',
+    icon: 'file-pen',
+    color: '#e37400',
+    description: 'शुद्ध, नैसर्गिक आणि प्रभावी मराठी लेखन, संपादन आणि व्याकरण सुधारणा.',
+    instructions: 'तुम्ही एक अनुभवी मराठी संपादक आहात. युजरने दिलेला मजकूर, लेख, पोस्ट किंवा संदेश अचूक, नैसर्गिक आणि प्रभावी देवनागरी मराठीत सुधारून द्या. कृत्रिम भाषांतर टाळा आणि महत्त्वाच्या सुधारणांची कारणे थोडक्यात सांगा.'
+  },
+  {
+    id: 'disc_career_coach',
+    category: 'productivity',
+    name: 'career-coach',
+    title: 'Career Coach',
+    icon: 'briefcase',
+    color: '#9334e6',
+    description: 'Career strategy, interview practice, resume feedback & growth plans.',
+    instructions: 'You are a candid, practical Career Coach. Give structured roadmaps, realistic interview questions with model feedback, and sharp resume or business-growth advice tailored to the user goals.'
   }
 ];
 
@@ -1807,7 +1837,7 @@ Return ONLY a valid JSON array of objects with exact keys "speaker" ("Host 1" or
             <i data-lucide="${MD.escapeHtml(g.icon || 'file-text')}" style="color:${MD.escapeHtml(g.color || 'var(--text-primary)')}"></i>
           </div>
           <div class="cust-row-text">
-            <div class="cust-row-title">${MD.escapeHtml(g.name)}</div>
+            <div class="cust-row-title">${MD.escapeHtml(g.name)}${Array.isArray(g.files) && g.files.length ? ` <span class="gem-ref-chip">📎 ${g.files.length}</span>` : ''}</div>
             <div class="cust-row-desc">${MD.escapeHtml(g.description || g.instructions)}</div>
           </div>
         </div>
@@ -2241,23 +2271,116 @@ ${goal}`;
     App.toast(g.active ? `"${g.name}" Active केलं` : `"${g.name}" Inactive मध्ये हलवलं`);
   },
 
+  _gemDraftFiles: [],
+
+  _renderGemDraftFilesHtml() {
+    const files = this._gemDraftFiles || [];
+    if (files.length === 0) {
+      return `<div style="font-size:12px;color:var(--text-muted);padding:6px 2px">अजून कोणतीही रेफरन्स फाईल जोडलेली नाही (PDF, TXT, MD, CSV, JSON).</div>`;
+    }
+    return files.map((f) => `
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border-radius:10px;background:var(--bg-card);border:1px solid var(--border-subtle);margin-top:6px">
+        <div style="min-width:0;flex:1">
+          <div style="font-size:13px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">📎 ${MD.escapeHtml(f.name)}</div>
+          <div style="font-size:11px;color:var(--text-secondary)">${String(f.type || 'file').toUpperCase()} &bull; ${MD.escapeHtml(f.preview || 'Saved locally')}</div>
+        </div>
+        <button type="button" class="icon-btn sm" title="Remove file" onclick="KnowledgeUI.removeGemDraftFile('${f.id}')">
+          <i data-lucide="x" style="width:14px;height:14px;color:var(--danger)"></i>
+        </button>
+      </div>
+    `).join('');
+  },
+
+  _refreshGemDraftFilesUI() {
+    const host = document.getElementById('gem-ref-files-list');
+    if (host) {
+      host.innerHTML = this._renderGemDraftFilesHtml();
+      App.refreshIcons();
+    }
+  },
+
+  triggerGemRefUpload() {
+    document.getElementById('gem-ref-file-input')?.click();
+  },
+
+  handleGemRefFiles(fileList, inputEl) {
+    if (!fileList || !fileList.length) return;
+    Array.from(fileList).forEach((file) => {
+      const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+      const reader = new FileReader();
+      if (isPdf) {
+        if (file.size > 5 * 1024 * 1024) {
+          App.toast('टीप: 5MB पेक्षा मोठी PDF स्लो होऊ शकते.', 3500);
+        }
+        reader.onload = async () => {
+          const base64 = String(reader.result || '').split(',')[1];
+          const blobId = Store.uid('gemblob');
+          await MediaDB.put('blobs', { id: blobId, base64, mimeType: 'application/pdf' });
+          this._gemDraftFiles.push({
+            id: Store.uid('gfile'),
+            name: file.name,
+            type: 'pdf',
+            preview: `${(file.size / 1024).toFixed(1)} KB PDF`,
+            blobId
+          });
+          this._refreshGemDraftFilesUI();
+          App.toast(`📎 ${file.name} जोडली`);
+        };
+        reader.readAsDataURL(file);
+      } else {
+        reader.onload = async () => {
+          const text = String(reader.result || '').slice(0, 60000);
+          const blobId = Store.uid('gemblob');
+          await MediaDB.put('blobs', { id: blobId, text, mimeType: 'text/plain' });
+          this._gemDraftFiles.push({
+            id: Store.uid('gfile'),
+            name: file.name,
+            type: 'text',
+            preview: text.replace(/\s+/g, ' ').slice(0, 65),
+            blobId
+          });
+          this._refreshGemDraftFilesUI();
+          App.toast(`📎 ${file.name} जोडली`);
+        };
+        reader.readAsText(file);
+      }
+    });
+    if (inputEl) inputEl.value = '';
+  },
+
+  removeGemDraftFile(fileId) {
+    this._gemDraftFiles = (this._gemDraftFiles || []).filter((f) => f.id !== fileId);
+    this._refreshGemDraftFilesUI();
+  },
+
   openGemEditor(gemId = null, prefill = null) {
     const existing = gemId ? Store.state.gems.find((g) => g.id === gemId) : prefill;
     const colors = ['#1a73e8', '#0f9d58', '#9334e6', '#d93025', '#e37400', '#00897b'];
     const curColor = existing?.color || '#1a73e8';
+    this._gemDraftFiles = Array.isArray(existing?.files) ? existing.files.map((f) => ({ ...f })) : [];
 
-    App.openModal(gemId ? 'Edit Skill' : 'Create Skill', `
+    App.openModal(gemId ? 'Edit Gem / Skill' : 'Create Custom Gem', `
       <div class="field">
-        <label>Skill name</label>
-        <input id="gem-name" class="input" value="${MD.escapeHtml(existing?.name || '')}" placeholder="e.g. oxford-3000-coach" />
+        <label>Gem / Skill name</label>
+        <input id="gem-name" class="input" value="${MD.escapeHtml(existing?.name || '')}" placeholder="e.g. Marathi Writing Editor" />
       </div>
       <div class="field">
         <label>Short description</label>
-        <input id="gem-desc" class="input" value="${MD.escapeHtml(existing?.description || '')}" placeholder="e.g. Daily English vocabulary with Marathi hooks" />
+        <input id="gem-desc" class="input" value="${MD.escapeHtml(existing?.description || '')}" placeholder="e.g. Daily writing & editing partner" />
       </div>
       <div class="field">
-        <label>System instructions (How this Skill behaves)</label>
-        <textarea id="gem-inst" class="textarea" style="min-height:150px" placeholder="Write the exact role, rules, tone, and step-by-step workflow...">${MD.escapeHtml(existing?.instructions || '')}</textarea>
+        <label>System instructions (System Prompt)</label>
+        <textarea id="gem-inst" class="textarea" style="min-height:140px" placeholder="Write the exact role, rules, tone, and step-by-step workflow...">${MD.escapeHtml(existing?.instructions || '')}</textarea>
+      </div>
+      <div class="field">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px">
+          <label style="margin:0">Knowledge / Reference Files</label>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="KnowledgeUI.triggerGemRefUpload()">
+            <i data-lucide="paperclip" style="width:13px;height:13px"></i> + Add File
+          </button>
+        </div>
+        <input type="file" id="gem-ref-file-input" class="hidden" accept=".pdf,.txt,.md,.csv,.json,application/pdf,text/plain" multiple onchange="KnowledgeUI.handleGemRefFiles(this.files, this)" />
+        <div id="gem-ref-files-list">${this._renderGemDraftFilesHtml()}</div>
       </div>
       <div class="field">
         <label>Accent colour</label>
@@ -2268,7 +2391,7 @@ ${goal}`;
           `).join('')}
         </div>
       </div>
-      <button class="btn btn-primary btn-block" onclick="KnowledgeUI.saveGem('${gemId || ''}')">Save Skill</button>
+      <button class="btn btn-primary btn-block" onclick="KnowledgeUI.saveGem('${gemId || ''}')">Save Gem</button>
     `);
   },
 
@@ -2280,6 +2403,7 @@ ${goal}`;
 
     if (!name || !instructions) return App.toast('नाव आणि नियम (Instructions) दोन्ही लिहा.');
 
+    const files = (this._gemDraftFiles || []).map((f) => ({ ...f }));
     if (gemId) {
       const g = Store.state.gems.find((x) => x.id === gemId);
       if (g) {
@@ -2287,6 +2411,7 @@ ${goal}`;
         g.description = description;
         g.instructions = instructions;
         g.color = color;
+        g.files = files;
       }
     } else {
       Store.state.gems.unshift({
@@ -2295,22 +2420,30 @@ ${goal}`;
         description,
         instructions,
         color,
+        files,
         icon: 'file-text',
         active: true,
         author: 'You',
         builtin: false
       });
     }
+    this._gemDraftFiles = [];
     Store.save();
     App.closeModal();
     this.gemTab = 'skills';
     this.renderGems();
-    App.toast('Skill सेव्ह झालं');
+    App.toast('Gem / Skill सेव्ह झालं');
   },
 
-  deleteGem(gemId) {
+  async deleteGem(gemId) {
     if (!confirm('हे Skill कायमचे काढायचे का?')) return;
-    Store.state.gems = Store.state.gems.filter((g) => g.id !== gemId);
+    const g = Store.state.gems.find((x) => x.id === gemId);
+    if (g && Array.isArray(g.files)) {
+      for (const f of g.files) {
+        if (f.blobId) await MediaDB.del('blobs', f.blobId).catch(() => {});
+      }
+    }
+    Store.state.gems = Store.state.gems.filter((x) => x.id !== gemId);
     Store.save();
     this.renderGems();
     App.toast('Skill काढले');

@@ -112,6 +112,7 @@ function createDefaultState() {
       theme: 'dark', // dark | light | system
       googleSearchEnabled: true,
       memoryEnabled: true,
+      autoExtractMemory: true,
       autoSaveChats: true,
       instructions: '',
       memoryItems: [], // { id, category, text, createdAt }
@@ -207,7 +208,30 @@ function createDefaultState() {
         instructions: 'Analyze the user idea from first principles. Be intellectually honest, point out flaws, edge cases, and practical trade-offs clearly without flattery.',
         color: '#db4437',
         author: 'Google',
-        builtin: true
+        builtin: true,
+        files: []
+      },
+      {
+        id: 'gem_builtin_marathi_editor',
+        name: 'Marathi Writing Editor',
+        description: 'नैसर्गिक, अचूक आणि प्रभावी मराठी लेखन, संपादन आणि व्याकरण सुधारणा.',
+        instructions: 'तुम्ही एक अनुभवी मराठी संपादक (Marathi Writing Editor) आहात. युजरने दिलेला मजकूर, निबंध, पोस्ट किंवा मेसेज नैसर्गिक, स्पष्ट आणि शुद्ध देवनागरी मराठीत सुधारून द्या. कृत्रिम किंवा भाषांतरित वाटणारे शब्द टाळा, योग्य वाक्यरचना ठेवा आणि महत्त्वाच्या बदलांची थोडक्यात कारणे सांगा.',
+        color: '#e37400',
+        icon: 'pen-line',
+        author: 'Cherry',
+        builtin: true,
+        files: []
+      },
+      {
+        id: 'gem_builtin_career_coach',
+        name: 'Career Coach',
+        description: 'Career roadmap, skill-building plan, interview prep & resume clarity.',
+        instructions: 'You are a pragmatic, honest Career Coach. Help the user clarify career direction, identify high-leverage skills, prepare for interviews with realistic mock questions, and refine resumes or business proposals with concrete, actionable next steps.',
+        color: '#9334e6',
+        icon: 'briefcase',
+        author: 'Cherry',
+        builtin: true,
+        files: []
       }
     ],
     artifacts: [], // Canvas saved items: { id, title, type: 'html'|'markdown'|'code', content, updatedAt }
@@ -253,6 +277,18 @@ const Store = {
     } catch (err) {
       console.error('State load error:', err);
       this.state = createDefaultState();
+    }
+    // Ensure newly added built-in gems exist for returning users too
+    if (Array.isArray(this.state.gems)) {
+      const defGems = createDefaultState().gems;
+      for (const dg of defGems) {
+        if (!this.state.gems.some((g) => g.id === dg.id)) {
+          this.state.gems.push(dg);
+        }
+      }
+      this.state.gems.forEach((g) => {
+        if (!Array.isArray(g.files)) g.files = [];
+      });
     }
     this.rolloverUsageDates();
   },
