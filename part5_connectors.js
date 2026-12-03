@@ -1,10 +1,15 @@
 /* ============================================================================
-   PART 5: Connectors & Extensions Engine (v22)
+   PART 5: Connectors & Extensions Engine (v24)
    - Dedicated Connectors UI (Cards, Brand Logos, Toggle Switches, Key/OAuth Setup)
    - Google OAuth 2.0 (Google Identity Services) for Gmail, Drive, Calendar, Docs
+   - Google Earth & Agri Insights (@Earth / @Agri):
+     * Interactive 2D Satellite Map (Leaflet + Esri World Imagery + Hybrid Labels)
+     * Tap-to-Mark Farm Polygon Area Tool (Acres, Hectares, Guntha, Perimeter)
+     * Direct 3D Google Earth Web, Google Maps, Mahabhulekh (7/12) & BhuNaksha Links
+     * Open-Meteo Soil Moisture, 5-Point Elevation/Slope & 7-Day Agro-Weather/Spray Guide
+     * Live Maharashtra APMC Mandi Rates via Gemini Search Grounding
    - Real Gemini API Function Calling (tools / functionDeclarations) Loop
-   - Rich In-Chat Tool Cards (YouTube Videos, Weather, Maps Places, Workspace, GitHub)
-   - Live @Mention Autocomplete & + Menu Active Connectors Strip
+   - Rich In-Chat Tool Cards & Live @Mention Autocomplete
    ============================================================================ */
 
 const CONNECTOR_DEFS = [
@@ -18,6 +23,18 @@ const CONNECTOR_DEFS = [
     badge: 'Built-in',
     color: '#4285f4',
     logoSvg: `<svg viewBox="0 0 24 24" width="22" height="22"><path fill="#4285F4" d="M21.8 12.2c0-.7-.1-1.4-.2-2H12v3.8h5.5c-.2 1.2-1 2.3-2 3v2.5h3.2c1.9-1.8 3.1-4.3 3.1-7.3z"/><path fill="#34A853" d="M12 22c2.8 0 5.1-.9 6.8-2.5l-3.2-2.5c-.9.6-2.1 1-3.6 1-2.8 0-5.1-1.9-6-4.4H2.7v2.6C4.4 19.6 7.9 22 12 22z"/><path fill="#FBBC05" d="M6 13.6c-.2-.6-.3-1.3-.3-2s.1-1.4.3-2V7H2.7C2 8.4 1.6 10 1.6 11.6s.4 3.2 1.1 4.6l3.3-2.6z"/><path fill="#EA4335" d="M12 5.2c1.5 0 2.9.5 3.9 1.5l2.9-2.9C17.1 2.2 14.8 1.2 12 1.2 7.9 1.2 4.4 3.6 2.7 7l3.3 2.6c.9-2.5 3.2-4.4 6-4.4z"/></svg>`
+  },
+  {
+    id: 'earth',
+    handle: '@Earth',
+    aliases: ['@Agri'],
+    name: 'Google Earth & Agri',
+    group: 'google',
+    desc: 'Satellite farm map, polygon area tool (Acres/Guntha), soil moisture, slope, 7-day spray weather, Mahabhulekh & APMC mandi rates.',
+    needs: 'none',
+    badge: 'Free Mode',
+    color: '#22c55e',
+    logoSvg: `<svg viewBox="0 0 24 24" width="22" height="22"><circle cx="12" cy="12" r="9.5" fill="#1a73e8"/><path fill="#34A853" d="M7.5 6.2c1.8-.8 3.7-.3 4.6.9.7 1-.2 2.4-1.3 2.8-1 .4-1.6 1.5-1.1 2.4.6 1 2.5.7 3.2 1.8.6 1-.3 2.6-1.6 3.5-2.6-.4-5.1-2-6.2-4.6-.7-1.6-.5-4.8 2.4-6.8z"/><path fill="#81C995" d="M15.8 7.5c1.5 1 2.7 2.8 2.6 5-.1 1.6-.9 3.1-2 4.1-.5-1.3-.1-2.8-.9-3.9-.8-1-2.2-1.1-2.2-2.2 0-1.2 1.4-2.1 2.5-3z"/><circle cx="12" cy="12" r="9.5" fill="none" stroke="#8AB4F8" stroke-width="1.1"/></svg>`
   },
   {
     id: 'youtube',
@@ -37,11 +54,11 @@ const CONNECTOR_DEFS = [
     handle: '@Maps',
     name: 'Google Maps',
     group: 'google',
-    desc: 'Find places, cafes, shops & directions (Google Places API or Free OSM fallback).',
+    desc: 'Find places, cafes, shops & directions (Google Places API or Free OSM + Google Earth links).',
     needs: 'optional_key',
     keyField: 'mapsApiKey',
     keyLabel: 'Google Maps Places API Key (Optional)',
-    keyHint: 'Optional: Enable "Places API (New)" in Google Cloud. Leave blank to use free OpenStreetMap + Google Maps links.',
+    keyHint: 'Optional: Enable "Places API (New)" in Google Cloud. Leave blank to use free OpenStreetMap + Google Maps & Earth links.',
     color: '#34a853',
     logoSvg: `<svg viewBox="0 0 24 24" width="22" height="22"><path fill="#34A853" d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7z"/><circle cx="12" cy="9" r="2.7" fill="#FFFFFF"/></svg>`
   },
@@ -134,6 +151,7 @@ function createDefaultConnectorsState() {
   return {
     enabled: {
       search: true,
+      earth: true,
       youtube: false,
       maps: true,
       gmail: false,
@@ -165,7 +183,6 @@ const ConnectorsStore = {
     const def = createDefaultConnectorsState();
     c.enabled = { ...def.enabled, ...(c.enabled || {}) };
     c.keys = { ...def.keys, ...(c.keys || {}) };
-    // Keep search toggle strictly synced with googleSearchEnabled
     c.enabled.search = Boolean(Store.state.settings.googleSearchEnabled);
     return c;
   },
@@ -298,9 +315,626 @@ const GoogleAuth = {
   }
 };
 
+/* ---------- Interactive Satellite Map & Farm Polygon Engine (Leaflet + Esri + Open-Meteo) ---------- */
+const EarthMapWidget = {
+  _instances: {},
+  _leafletLoading: null,
+  _observerStarted: false,
+  _stylesInjected: false,
+
+  injectStyles() {
+    if (this._stylesInjected || document.getElementById('cherry-earth-agri-styles')) return;
+    this._stylesInjected = true;
+    const style = document.createElement('style');
+    style.id = 'cherry-earth-agri-styles';
+    style.textContent = `
+      .tc-earth-card {
+        background: var(--bg-card, #181a20);
+        border: 1px solid var(--border-subtle, rgba(255,255,255,0.1));
+        border-radius: 16px;
+        overflow: hidden;
+        margin-top: 8px;
+        color: var(--text-primary, #e8eaed);
+      }
+      .tc-earth-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 10px 12px;
+        border-bottom: 1px solid var(--border-subtle, rgba(255,255,255,0.08));
+        flex-wrap: wrap;
+      }
+      .tc-earth-title { font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 6px; }
+      .tc-earth-coords { font-size: 11.5px; color: var(--text-secondary, #9aa0a6); font-family: var(--font-mono, monospace); }
+      .tc-earth-search-bar {
+        display: flex;
+        gap: 6px;
+        padding: 8px 10px;
+        background: rgba(255,255,255,0.02);
+        border-bottom: 1px solid var(--border-subtle, rgba(255,255,255,0.06));
+      }
+      .tc-earth-search-bar input {
+        flex: 1;
+        min-width: 0;
+        background: var(--bg-input, #101217);
+        color: var(--text-primary, #e8eaed);
+        border: 1px solid var(--border-subtle, rgba(255,255,255,0.12));
+        border-radius: 10px;
+        padding: 6px 10px;
+        font-size: 12.5px;
+        outline: none;
+      }
+      .tc-earth-btn {
+        background: rgba(255,255,255,0.07);
+        color: var(--text-primary, #e8eaed);
+        border: 1px solid rgba(255,255,255,0.12);
+        border-radius: 10px;
+        padding: 6px 10px;
+        font-size: 12px;
+        font-weight: 500;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        white-space: nowrap;
+        text-decoration: none;
+      }
+      .tc-earth-btn:hover { background: rgba(255,255,255,0.13); }
+      .tc-earth-btn.active { background: #16a34a; border-color: #22c55e; color: #fff; }
+      .tc-earth-btn.primary { background: #2563eb; border-color: #3b82f6; color: #fff; }
+      .tc-earth-map-host {
+        width: 100%;
+        height: 270px;
+        background: #0b1016;
+        position: relative;
+        z-index: 1;
+      }
+      .tc-earth-map-host.fullscreen-mode { height: 55vh; min-height: 320px; }
+      .tc-earth-toolbar {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+        padding: 8px 10px;
+        border-top: 1px solid var(--border-subtle, rgba(255,255,255,0.08));
+        background: rgba(0,0,0,0.22);
+      }
+      .tc-earth-measure-bar {
+        padding: 8px 12px;
+        background: rgba(34,197,94,0.11);
+        border-top: 1px solid rgba(34,197,94,0.28);
+        font-size: 12.5px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .tc-earth-metrics {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+        gap: 8px;
+        padding: 10px 12px;
+        border-top: 1px solid var(--border-subtle, rgba(255,255,255,0.08));
+      }
+      .tc-earth-metric {
+        background: rgba(255,255,255,0.04);
+        border: 1px solid rgba(255,255,255,0.06);
+        border-radius: 10px;
+        padding: 8px 9px;
+      }
+      .tc-earth-metric-lbl { font-size: 11px; color: var(--text-secondary, #9aa0a6); }
+      .tc-earth-metric-val { font-size: 13.5px; font-weight: 600; margin-top: 2px; color: var(--text-primary, #f1f3f4); }
+      .tc-earth-days {
+        display: flex;
+        gap: 6px;
+        overflow-x: auto;
+        padding: 0 12px 10px;
+      }
+      .tc-earth-day {
+        flex: 0 0 auto;
+        min-width: 82px;
+        background: rgba(255,255,255,0.04);
+        border: 1px solid rgba(255,255,255,0.07);
+        border-radius: 10px;
+        padding: 7px 8px;
+        font-size: 11.5px;
+        text-align: center;
+      }
+      .tc-earth-links {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+        padding: 8px 12px 11px;
+        border-top: 1px solid var(--border-subtle, rgba(255,255,255,0.08));
+      }
+      .tc-earth-live-report {
+        padding: 10px 12px;
+        border-top: 1px solid rgba(59,130,246,0.28);
+        background: rgba(37,99,235,0.09);
+        font-size: 12.5px;
+        line-height: 1.55;
+      }
+      .tc-earth-corner-pin {
+        background: #22c55e;
+        color: #062814;
+        border: 2px solid #ffffff;
+        border-radius: 50%;
+        width: 22px !important;
+        height: 22px !important;
+        line-height: 18px;
+        text-align: center;
+        font-size: 11px;
+        font-weight: 700;
+        box-shadow: 0 1px 4px rgba(0,0,0,0.55);
+      }
+      .tc-link-earth-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 3px 8px;
+        border-radius: 999px;
+        background: rgba(34,197,94,0.14);
+        color: #86efac;
+        font-size: 11px;
+        font-weight: 500;
+        text-decoration: none;
+        margin-left: 6px;
+      }
+    `;
+    document.head.appendChild(style);
+  },
+
+  ensureLeaflet() {
+    if (window.L && typeof window.L.map === 'function') return Promise.resolve(window.L);
+    if (this._leafletLoading) return this._leafletLoading;
+    this._leafletLoading = new Promise((resolve, reject) => {
+      if (!document.querySelector('link[href*="leaflet"]')) {
+        const lk = document.createElement('link');
+        lk.rel = 'stylesheet';
+        lk.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
+        document.head.appendChild(lk);
+      }
+      const existingScript = document.querySelector('script[src*="leaflet"]');
+      if (existingScript) {
+        const waitTimer = setInterval(() => {
+          if (window.L && typeof window.L.map === 'function') {
+            clearInterval(waitTimer);
+            resolve(window.L);
+          }
+        }, 80);
+        setTimeout(() => {
+          clearInterval(waitTimer);
+          if (window.L) resolve(window.L);
+          else { this._leafletLoading = null; reject(new Error('Leaflet load timeout')); }
+        }, 7000);
+        return;
+      }
+      const s = document.createElement('script');
+      s.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+      s.onload = () => resolve(window.L);
+      s.onerror = () => {
+        this._leafletLoading = null;
+        reject(new Error('Leaflet नकाशा लायब्ररी लोड होऊ शकली नाही.'));
+      };
+      document.head.appendChild(s);
+    });
+    return this._leafletLoading;
+  },
+
+  buildGoogleEarthUrl(lat, lon) {
+    return `https://earth.google.com/web/@${Number(lat).toFixed(6)},${Number(lon).toFixed(6)},380a,1100d,35y,0h,45t,0r`;
+  },
+
+  buildGoogleMapsSatUrl(lat, lon) {
+    return `https://www.google.com/maps/@${Number(lat).toFixed(6)},${Number(lon).toFixed(6)},17z/data=!3m1!1e3`;
+  },
+
+  calcPolygonAreaSqM(points) {
+    if (!Array.isArray(points) || points.length < 3) return 0;
+    const R = 6378137;
+    const rad = Math.PI / 180;
+    let total = 0;
+    for (let i = 0; i < points.length; i++) {
+      const p1 = points[i];
+      const p2 = points[(i + 1) % points.length];
+      total += (p2.lng - p1.lng) * rad * (2 + Math.sin(p1.lat * rad) + Math.sin(p2.lat * rad));
+    }
+    return Math.abs((total * R * R) / 2);
+  },
+
+  calcPerimeterM(points) {
+    if (!Array.isArray(points) || points.length < 2 || !window.L) return 0;
+    let dist = 0;
+    for (let i = 0; i < points.length; i++) {
+      const p1 = window.L.latLng(points[i].lat, points[i].lng);
+      const p2 = window.L.latLng(points[(i + 1) % points.length].lat, points[(i + 1) % points.length].lng);
+      if (points.length === 2 && i === 1) break;
+      dist += p1.distanceTo(p2);
+    }
+    return dist;
+  },
+
+  formatAreaText(sqM) {
+    const acres = sqM / 4046.8564224;
+    const hectares = sqM / 10000;
+    const guntha = sqM / 101.17141056;
+    return {
+      sqM: Math.round(sqM),
+      acres: acres.toFixed(2),
+      hectares: hectares.toFixed(2),
+      guntha: guntha.toFixed(1)
+    };
+  },
+
+  startObserver() {
+    if (this._observerStarted) return;
+    this._observerStarted = true;
+    this.injectStyles();
+    const scan = () => {
+      document.querySelectorAll('.tc-earth-map-host[data-earth-init="0"]').forEach((el) => {
+        this.mountHost(el);
+      });
+    };
+    const obs = new MutationObserver(() => scan());
+    if (document.body) {
+      obs.observe(document.body, { childList: true, subtree: true });
+      scan();
+    } else {
+      document.addEventListener('DOMContentLoaded', () => {
+        obs.observe(document.body, { childList: true, subtree: true });
+        scan();
+      });
+    }
+  },
+
+  async mountHost(hostEl) {
+    if (!hostEl || hostEl.dataset.earthInit !== '0') return;
+    hostEl.dataset.earthInit = 'loading';
+    const mapId = hostEl.id;
+    let cfg = { lat: 21.1458, lon: 79.0882, label: 'Nagpur', zoom: 16 };
+    try {
+      if (hostEl.dataset.earthCfg) {
+        cfg = { ...cfg, ...JSON.parse(decodeURIComponent(hostEl.dataset.earthCfg)) };
+      }
+    } catch (_) {}
+
+    try {
+      const L = await this.ensureLeaflet();
+      if (!document.body.contains(hostEl)) return;
+
+      if (this._instances[mapId]?.map) {
+        try { this._instances[mapId].map.remove(); } catch (_) {}
+      }
+
+      const map = L.map(hostEl, {
+        center: [cfg.lat, cfg.lon],
+        zoom: cfg.zoom || 16,
+        zoomControl: true,
+        attributionControl: true
+      });
+
+      const satLayer = L.tileLayer(
+        'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+        { maxNativeZoom: 18, maxZoom: 20, attribution: 'Esri World Imagery' }
+      ).addTo(map);
+
+      const labelsLayer = L.tileLayer(
+        'https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
+        { maxNativeZoom: 18, maxZoom: 20, opacity: 0.9 }
+      ).addTo(map);
+
+      const osmLayer = L.tileLayer(
+        'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+        { maxZoom: 19, attribution: 'OpenStreetMap' }
+      );
+
+      const centerMarker = L.circleMarker([cfg.lat, cfg.lon], {
+        radius: 6,
+        color: '#ffffff',
+        weight: 2,
+        fillColor: '#3b82f6',
+        fillOpacity: 0.95
+      }).addTo(map).bindPopup(MD.escapeHtml(cfg.label || 'Location'));
+
+      const state = {
+        mapId,
+        map,
+        cfg,
+        satLayer,
+        labelsLayer,
+        osmLayer,
+        centerMarker,
+        layerMode: 'hybrid',
+        drawMode: false,
+        points: [],
+        markers: [],
+        polygon: null
+      };
+
+      map.on('click', (e) => {
+        if (!state.drawMode) return;
+        this.addCorner(mapId, e.latlng);
+      });
+
+      this._instances[mapId] = state;
+      hostEl.dataset.earthInit = '1';
+
+      setTimeout(() => {
+        try { map.invalidateSize(); } catch (_) {}
+      }, 220);
+    } catch (err) {
+      hostEl.dataset.earthInit = 'err';
+      hostEl.innerHTML = `<div style="padding:18px;font-size:12.5px;color:#f87171">नकाशा लोड झाला नाही: ${MD.escapeHtml(err.message)}</div>`;
+    }
+  },
+
+  toggleDraw(mapId) {
+    const st = this._instances[mapId];
+    if (!st) return;
+    st.drawMode = !st.drawMode;
+    const btn = document.getElementById(`btn-draw-${mapId}`);
+    if (btn) {
+      btn.classList.toggle('active', st.drawMode);
+      btn.textContent = st.drawMode ? '✅ कोपरे टॅप करा (चालू)' : '📐 शेत मोजा (कोपरे टॅप करा)';
+    }
+    st.map.getContainer().style.cursor = st.drawMode ? 'crosshair' : '';
+    if (st.drawMode) {
+      App.toast('नकाशावर शेताच्या ४ कोपऱ्यांवर बोटाने टॅप करा.');
+    }
+  },
+
+  addCorner(mapId, latlng) {
+    const st = this._instances[mapId];
+    if (!st || !window.L) return;
+    st.points.push({ lat: latlng.lat, lng: latlng.lng });
+    const idx = st.points.length;
+    const pin = window.L.divIcon({
+      className: 'tc-earth-corner-pin',
+      html: String(idx),
+      iconSize: [22, 22],
+      iconAnchor: [11, 11]
+    });
+    const m = window.L.marker([latlng.lat, latlng.lng], { icon: pin, draggable: true }).addTo(st.map);
+    m.on('drag', (ev) => {
+      const pos = ev.target.getLatLng();
+      st.points[idx - 1] = { lat: pos.lat, lng: pos.lng };
+      this._redrawPolygon(mapId);
+    });
+    st.markers.push(m);
+    this._redrawPolygon(mapId);
+  },
+
+  undoCorner(mapId) {
+    const st = this._instances[mapId];
+    if (!st || st.points.length === 0) return;
+    st.points.pop();
+    const m = st.markers.pop();
+    if (m) st.map.removeLayer(m);
+    this._redrawPolygon(mapId);
+  },
+
+  clearPolygon(mapId) {
+    const st = this._instances[mapId];
+    if (!st) return;
+    st.points = [];
+    st.markers.forEach((m) => st.map.removeLayer(m));
+    st.markers = [];
+    if (st.polygon) {
+      st.map.removeLayer(st.polygon);
+      st.polygon = null;
+    }
+    const bar = document.getElementById(`measure-${mapId}`);
+    if (bar) bar.classList.add('hidden');
+    const rep = document.getElementById(`report-${mapId}`);
+    if (rep) { rep.classList.add('hidden'); rep.innerHTML = ''; }
+  },
+
+  _redrawPolygon(mapId) {
+    const st = this._instances[mapId];
+    if (!st || !window.L) return;
+    if (st.polygon) {
+      st.map.removeLayer(st.polygon);
+      st.polygon = null;
+    }
+    const bar = document.getElementById(`measure-${mapId}`);
+    if (st.points.length >= 2) {
+      const latlngs = st.points.map((p) => [p.lat, p.lng]);
+      st.polygon = st.points.length >= 3
+        ? window.L.polygon(latlngs, { color: '#22c55e', weight: 2.5, fillColor: '#22c55e', fillOpacity: 0.24 }).addTo(st.map)
+        : window.L.polyline(latlngs, { color: '#22c55e', weight: 2.5, dashArray: '6,4' }).addTo(st.map);
+    }
+
+    if (!bar) return;
+    if (st.points.length === 0) {
+      bar.classList.add('hidden');
+      return;
+    }
+    bar.classList.remove('hidden');
+    const perim = Math.round(this.calcPerimeterM(st.points));
+    if (st.points.length < 3) {
+      bar.innerHTML = `<span>📍 ${st.points.length} कोपरे निवडले — क्षेत्र मोजण्यासाठी किमान ३ कोपरे टॅप करा (लांबी: ${perim} मी.)</span>`;
+      return;
+    }
+    const sqM = this.calcPolygonAreaSqM(st.points);
+    const area = this.formatAreaText(sqM);
+    const cLat = st.points.reduce((a, p) => a + p.lat, 0) / st.points.length;
+    const cLon = st.points.reduce((a, p) => a + p.lng, 0) / st.points.length;
+
+    const geLink = document.getElementById(`ge-link-${mapId}`);
+    if (geLink) geLink.href = this.buildGoogleEarthUrl(cLat, cLon);
+
+    bar.innerHTML = `
+      <div>
+        <strong>🌾 मोजलेलं क्षेत्र: ${area.acres} एकर</strong>
+        <span style="color:var(--text-secondary)"> (${area.hectares} हेक्टर &bull; ${area.guntha} गुंठे &bull; परिमिती ${perim} मी.)</span>
+      </div>
+      <button type="button" class="tc-earth-btn primary" onclick="EarthMapWidget.analyzeMarkedFarm('${mapId}')">
+        📊 या शेताचं विश्लेषण करा
+      </button>
+    `;
+  },
+
+  cycleLayer(mapId) {
+    const st = this._instances[mapId];
+    if (!st) return;
+    const modes = ['hybrid', 'satellite', 'street'];
+    const next = modes[(modes.indexOf(st.layerMode) + 1) % modes.length];
+    st.layerMode = next;
+    [st.satLayer, st.labelsLayer, st.osmLayer].forEach((ly) => {
+      if (st.map.hasLayer(ly)) st.map.removeLayer(ly);
+    });
+    if (next === 'hybrid') {
+      st.satLayer.addTo(st.map);
+      st.labelsLayer.addTo(st.map);
+    } else if (next === 'satellite') {
+      st.satLayer.addTo(st.map);
+    } else {
+      st.osmLayer.addTo(st.map);
+    }
+    const btn = document.getElementById(`btn-layer-${mapId}`);
+    const lbls = { hybrid: '🛰️ Hybrid', satellite: '🌍 Satellite', street: '🗺️ Road Map' };
+    if (btn) btn.textContent = lbls[next];
+  },
+
+  async searchVillage(mapId) {
+    const st = this._instances[mapId];
+    const inp = document.getElementById(`search-${mapId}`);
+    const q = (inp?.value || '').trim();
+    if (!st || !q) return;
+    App.toast(`"${q}" शोधत आहे...`);
+    try {
+      const geo = await ConnectorsEngine._geocodePlace(q);
+      if (!geo) {
+        App.toast(`"${q}" सापडले नाही. गावाच्या नावासोबत जिल्हा टाकून बघा.`);
+        return;
+      }
+      st.map.setView([geo.lat, geo.lon], 16);
+      st.centerMarker.setLatLng([geo.lat, geo.lon]).setPopupContent(MD.escapeHtml(geo.label)).openPopup();
+      const geLink = document.getElementById(`ge-link-${mapId}`);
+      if (geLink) geLink.href = this.buildGoogleEarthUrl(geo.lat, geo.lon);
+      const gmLink = document.getElementById(`gm-link-${mapId}`);
+      if (gmLink) gmLink.href = this.buildGoogleMapsSatUrl(geo.lat, geo.lon);
+      App.toast(`📍 ${geo.label}`);
+    } catch (err) {
+      App.toast(err.message);
+    }
+  },
+
+  async analyzeMarkedFarm(mapId) {
+    const st = this._instances[mapId];
+    const rep = document.getElementById(`report-${mapId}`);
+    if (!st || st.points.length < 3 || !rep) return;
+
+    rep.classList.remove('hidden');
+    rep.innerHTML = '⏳ निवडलेल्या शेताच्या कोपऱ्यांवरून उंची, उतार आणि मातीतील ओलावा तपासत आहे...';
+
+    try {
+      const sqM = this.calcPolygonAreaSqM(st.points);
+      const area = this.formatAreaText(sqM);
+      const cLat = st.points.reduce((a, p) => a + p.lat, 0) / st.points.length;
+      const cLon = st.points.reduce((a, p) => a + p.lng, 0) / st.points.length;
+
+      const lats = [...st.points.map((p) => p.lat), cLat].map((n) => n.toFixed(6)).join(',');
+      const lons = [...st.points.map((p) => p.lng), cLon].map((n) => n.toFixed(6)).join(',');
+
+      const [elevRes, wxRes] = await Promise.all([
+        fetch(`https://api.open-meteo.com/v1/elevation?latitude=${lats}&longitude=${lons}`).then((r) => r.json()).catch(() => null),
+        fetch(`https://api.open-meteo.com/v1/forecast?latitude=${cLat.toFixed(5)}&longitude=${cLon.toFixed(5)}&current=temperature_2m,relative_humidity_2m,wind_speed_10m,soil_moisture_0_to_1cm,soil_moisture_3_to_9cm,soil_moisture_9_to_27cm&daily=precipitation_probability_max,wind_speed_10m_max&timezone=auto&forecast_days=3`).then((r) => r.json())
+      ]);
+
+      const elevs = Array.isArray(elevRes?.elevation) ? elevRes.elevation : [];
+      let elevText = 'उपलब्ध नाही';
+      let slopeText = 'उपलब्ध नाही';
+      if (elevs.length >= 3) {
+        const cornerElevs = elevs.slice(0, st.points.length);
+        const minE = Math.min(...cornerElevs);
+        const maxE = Math.max(...cornerElevs);
+        const minIdx = cornerElevs.indexOf(minE);
+        const maxIdx = cornerElevs.indexOf(maxE);
+        const diff = maxE - minE;
+        const dist = window.L.latLng(st.points[minIdx].lat, st.points[minIdx].lng)
+          .distanceTo(window.L.latLng(st.points[maxIdx].lat, st.points[maxIdx].lng)) || 100;
+        const slopePct = (diff / dist) * 100;
+        elevText = `${Math.round(elevs[elevs.length - 1])} मी. (किमान ${Math.round(minE)} – कमाल ${Math.round(maxE)} मी.)`;
+        slopeText = `${slopePct.toFixed(1)}% (कोपरा ${maxIdx + 1} → कोपरा ${minIdx + 1} कडे निचरा)`;
+      }
+
+      const cur = wxRes?.current || {};
+      const mTop = cur.soil_moisture_0_to_1cm != null ? `${Math.round(cur.soil_moisture_0_to_1cm * 100)}%` : '—';
+      const mMid = cur.soil_moisture_3_to_9cm != null ? `${Math.round(cur.soil_moisture_3_to_9cm * 100)}%` : '—';
+      const mRoot = cur.soil_moisture_9_to_27cm != null ? `${Math.round(cur.soil_moisture_9_to_27cm * 100)}%` : '—';
+      const windNow = Math.round(cur.wind_speed_10m ?? 0);
+      const rainToday = wxRes?.daily?.precipitation_probability_max?.[0] ?? 0;
+      const sprayOk = windNow <= 15 && rainToday <= 25 ? '✅ फवारणीसाठी सध्या योग्य हवामान' : (windNow <= 22 && rainToday <= 50 ? '⚠️ सकाळी लवकरच फवारणी करा' : '❌ वारा/पावसामुळे सध्या फवारणी टाळा');
+
+      rep.innerHTML = `
+        <div style="font-weight:600;margin-bottom:6px">📍 निवडलेल्या शेताचा लाईव्ह रिपोर्ट (${cLat.toFixed(5)}, ${cLon.toFixed(5)})</div>
+        <div>• <strong>क्षेत्रफळ:</strong> ${area.acres} एकर (${area.hectares} हेक्टर / ${area.guntha} गुंठे)</div>
+        <div>• <strong>समुद्रसपाटीपासून उंची:</strong> ${MD.escapeHtml(elevText)}</div>
+        <div>• <strong>जमिनीचा उतार व निचरा:</strong> ${MD.escapeHtml(slopeText)}</div>
+        <div>• <strong>मातीतील ओलावा:</strong> वरचा थर ${mTop} &bull; ३–९ सेमी ${mMid} &bull; मुळांचा थर (९–२७ सेमी) ${mRoot}</div>
+        <div>• <strong>फवारणी स्थिती:</strong> ${sprayOk} (वारा ${windNow} km/h, पावसाची शक्यता ${rainToday}%)</div>
+      `;
+    } catch (err) {
+      rep.innerHTML = `⚠️ विश्लेषण करताना अडचण आली: ${MD.escapeHtml(err.message)}`;
+    }
+  },
+
+  openFullMapper(lat, lon, label) {
+    const modalMapId = `earth-modal-${Date.now()}`;
+    const cfgStr = encodeURIComponent(JSON.stringify({ lat: Number(lat), lon: Number(lon), label: String(label || 'Farm'), zoom: 17 }));
+    App.openModal(`🛰️ शेत मोजणी नकाशा — ${label || ''}`, `
+      <div class="tc-earth-search-bar" style="border-radius:10px;margin-bottom:8px;border:1px solid var(--border-subtle)">
+        <input id="search-${modalMapId}" type="text" placeholder="गावाचं नाव शोधा (उदा. पाटणसावंगी नागपूर)..." onkeydown="if(event.key==='Enter'){EarthMapWidget.searchVillage('${modalMapId}')}" />
+        <button type="button" class="tc-earth-btn primary" onclick="EarthMapWidget.searchVillage('${modalMapId}')">शोधा</button>
+      </div>
+      <div id="${modalMapId}" class="tc-earth-map-host fullscreen-mode" data-earth-init="0" data-earth-cfg="${cfgStr}" style="border-radius:12px;overflow:hidden"></div>
+      <div class="tc-earth-toolbar" style="border-radius:10px;margin-top:8px">
+        <button type="button" id="btn-draw-${modalMapId}" class="tc-earth-btn" onclick="EarthMapWidget.toggleDraw('${modalMapId}')">📐 शेत मोजा (कोपरे टॅप करा)</button>
+        <button type="button" class="tc-earth-btn" onclick="EarthMapWidget.undoCorner('${modalMapId}')">↩️ Undo</button>
+        <button type="button" class="tc-earth-btn" onclick="EarthMapWidget.clearPolygon('${modalMapId}')">🗑️ पुसा</button>
+        <button type="button" id="btn-layer-${modalMapId}" class="tc-earth-btn" onclick="EarthMapWidget.cycleLayer('${modalMapId}')">🛰️ Hybrid</button>
+      </div>
+      <div id="measure-${modalMapId}" class="tc-earth-measure-bar hidden" style="border-radius:10px;margin-top:8px"></div>
+      <div id="report-${modalMapId}" class="tc-earth-live-report hidden" style="border-radius:10px;margin-top:8px"></div>
+    `);
+    setTimeout(() => {
+      const el = document.getElementById(modalMapId);
+      if (el) this.mountHost(el);
+    }, 100);
+  }
+};
+
 /* ---------- Gemini Function Calling Declarations & Live Tool Executors ---------- */
 const ConnectorsEngine = {
   _declarationsMap: {
+    earth: [
+      {
+        name: 'get_earth_agri_insights',
+        description: 'Open interactive satellite map with farm polygon area measurement tool, direct Google Earth 3D / Mahabhulekh / BhuNaksha links, real soil moisture (0-27cm), elevation, terrain slope/drainage, and 7-day agricultural weather + spraying advisory. Use for @Earth, @Agri, satellite map, farm analysis, soil moisture, elevation, slope, or spray timing.',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            location: { type: 'STRING', description: 'Village, taluka, city, or area name in India/world (e.g. "Patansawangi Nagpur", "Katol Nagpur", "Nashik")' },
+            crop: { type: 'STRING', description: 'Optional crop name (e.g. "soybean", "cotton", "orange", "wheat") for tailored agro advisory' }
+          },
+          required: ['location']
+        }
+      },
+      {
+        name: 'get_apmc_mandi_rates',
+        description: 'Fetch latest Maharashtra APMC / Agmarknet mandi market rates (Minimum, Maximum, Modal price in INR per quintal) using live Google Search grounding. Use whenever the user asks for bajarbhav, mandi rates, APMC prices, or crop market rates with @Agri or @Earth.',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            crop: { type: 'STRING', description: 'Crop name (e.g. "Soybean", "Cotton", "Tur", "Orange", "Onion", "Wheat", "Chana")' },
+            marketOrDistrict: { type: 'STRING', description: 'District or APMC market name in Maharashtra (e.g. "Nagpur", "Kalmeshwar", "Katol", "Amravati", "Lasalgaon")' }
+          },
+          required: ['crop']
+        }
+      }
+    ],
     youtube: {
       name: 'search_youtube',
       description: 'Search YouTube videos using YouTube Data API v3. Use when the user asks for videos, tutorials, songs, or uses @YouTube.',
@@ -407,6 +1041,8 @@ const ConnectorsEngine = {
   },
 
   _fnToConnectorId: {
+    get_earth_agri_insights: 'earth',
+    get_apmc_mandi_rates: 'earth',
     search_youtube: 'youtube',
     search_gmail: 'gmail',
     search_drive: 'drive',
@@ -419,6 +1055,7 @@ const ConnectorsEngine = {
   },
 
   _intentPatterns: {
+    earth: /\b(google\s*earth|satellite|soil\s*moisture|apmc|mandi|bajarbhav|mahabhulekh|bhunaksha|7\/12|slope|elevation|spray\s*weather|acre|hectare|guntha)\b|(गुगल\s*अर्थ|सॅटेलाईट|उपग्रह|शेत\s*मोज|महाभूलेख|भू-नकाशा|बाजारभाव|बाजार\s*समिती|मातीतील\s*ओलावा|फवारणी|एकर|गुंठे)/i,
     youtube: /\b(youtube|yt|video|videos|watch|tutorial|song)\b|(युट्यूब|यूट्यूब|व्हिडिओ|गाणं|गाणे)/i,
     gmail: /\b(gmail|email|emails|inbox|mail|mails)\b|(जीमेल|ईमेल|मेल)/i,
     drive: /\b(google\s*drive|drive\s*files?|my\s*drive)\b|(गुगल\s*ड्राईव्ह|ड्राईव्ह)/i,
@@ -430,12 +1067,20 @@ const ConnectorsEngine = {
     notion: /\b(notion)\b|(नोशन)/i
   },
 
+  _getDeclsForId(id) {
+    const d = this._declarationsMap[id];
+    if (!d) return [];
+    return Array.isArray(d) ? d : [d];
+  },
+
   parseMentions(text) {
     const found = [];
     const raw = String(text || '');
     for (const d of CONNECTOR_DEFS) {
-      const re = new RegExp(`(^|\\s)${d.handle}\\b`, 'i');
-      if (re.test(raw)) found.push(d.id);
+      const handles = [d.handle, ...(d.aliases || [])];
+      if (handles.some((h) => new RegExp(`(^|\\s)${h}\\b`, 'i').test(raw))) {
+        found.push(d.id);
+      }
     }
     return found;
   },
@@ -443,15 +1088,12 @@ const ConnectorsEngine = {
   resolveToolPlan(userText) {
     const mentions = this.parseMentions(userText);
 
-    // Explicit @Search forces Gemini built-in Google Search Grounding
     if (mentions.length === 1 && mentions[0] === 'search') {
       return { mode: 'search', declarations: [], forced: ['search'] };
     }
 
-    // Explicit @Connector mention(s) -> force Gemini Function Calling with those connectors
     const fnMentions = mentions.filter((id) => id !== 'search' && this._declarationsMap[id]);
     if (fnMentions.length > 0) {
-      // Check if user mentioned a disabled connector — politely notify and still auto-allow or inform
       const disabledNames = fnMentions
         .filter((id) => !ConnectorsStore.isEnabled(id))
         .map((id) => CONNECTOR_DEFS.find((d) => d.id === id)?.handle || id);
@@ -460,12 +1102,11 @@ const ConnectorsEngine = {
       }
       return {
         mode: 'functions',
-        declarations: fnMentions.map((id) => this._declarationsMap[id]),
+        declarations: fnMentions.flatMap((id) => this._getDeclsForId(id)),
         forced: fnMentions
       };
     }
 
-    // No explicit @mention: check active function connectors
     const activeFnIds = CONNECTOR_DEFS
       .filter((d) => d.id !== 'search' && ConnectorsStore.isEnabled(d.id) && this._declarationsMap[d.id])
       .map((d) => d.id);
@@ -476,20 +1117,18 @@ const ConnectorsEngine = {
 
     const searchOn = ConnectorsStore.isEnabled('search');
     if (!searchOn) {
-      // Search is OFF -> hand all active function connectors to Gemini freely
       return {
         mode: 'functions',
-        declarations: activeFnIds.map((id) => this._declarationsMap[id]),
+        declarations: activeFnIds.flatMap((id) => this._getDeclsForId(id)),
         forced: []
       };
     }
 
-    // Both Search & Connectors are ON -> avoid Gemini v1beta mixed-tool 400 error by routing on intent
     const matchedIds = activeFnIds.filter((id) => this._intentPatterns[id]?.test(userText || ''));
     if (matchedIds.length > 0) {
       return {
         mode: 'functions',
-        declarations: matchedIds.map((id) => this._declarationsMap[id]),
+        declarations: matchedIds.flatMap((id) => this._getDeclsForId(id)),
         forced: matchedIds
       };
     }
@@ -499,6 +1138,8 @@ const ConnectorsEngine = {
 
   async executeTool(fnName, args = {}) {
     try {
+      if (fnName === 'get_earth_agri_insights') return await this._execEarthAgri(args);
+      if (fnName === 'get_apmc_mandi_rates') return await this._execApmcMandiRates(args);
       if (fnName === 'search_youtube') return await this._execYouTube(args);
       if (fnName === 'search_gmail') return await this._execGmail(args);
       if (fnName === 'search_drive') return await this._execDrive(args);
@@ -512,6 +1153,245 @@ const ConnectorsEngine = {
     } catch (err) {
       return { data: { error: err?.message || String(err) }, cards: [] };
     }
+  },
+
+  /* --- Helper: Geocode village/city (OpenStreetMap Nominatim + Open-Meteo fallback) --- */
+  async _geocodePlace(query) {
+    const cleanQ = String(query || '').trim();
+    if (!cleanQ) return null;
+
+    const coordMatch = cleanQ.match(/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/);
+    if (coordMatch) {
+      const lat = parseFloat(coordMatch[1]);
+      const lon = parseFloat(coordMatch[2]);
+      return { lat, lon, label: `${lat.toFixed(5)}, ${lon.toFixed(5)}` };
+    }
+
+    try {
+      const r = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(cleanQ)}`, {
+        headers: { Accept: 'application/json' }
+      });
+      const list = await r.json();
+      if (Array.isArray(list) && list[0]) {
+        const p = list[0];
+        const parts = (p.display_name || cleanQ).split(',').map((s) => s.trim());
+        return {
+          lat: parseFloat(p.lat),
+          lon: parseFloat(p.lon),
+          label: parts.slice(0, 3).join(', ')
+        };
+      }
+    } catch (_) {}
+
+    try {
+      const gRes = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(cleanQ)}&count=1&language=en&format=json`);
+      const gJson = await gRes.json();
+      const loc = gJson?.results?.[0];
+      if (loc) {
+        return {
+          lat: loc.latitude,
+          lon: loc.longitude,
+          label: `${loc.name}${loc.admin1 ? ', ' + loc.admin1 : ''}${loc.country ? ', ' + loc.country : ''}`
+        };
+      }
+    } catch (_) {}
+
+    return null;
+  },
+
+  /* --- 0A. Google Earth & Agri Insights (Satellite Map + Soil Moisture + Elevation/Slope + 7-Day Agro Weather) --- */
+  async _execEarthAgri({ location = 'Nagpur, Maharashtra', crop = '' }) {
+    const geo = await this._geocodePlace(location);
+    if (!geo) {
+      return {
+        data: { error: `"${location}" हे ठिकाण नकाशावर सापडले नाही. गावाच्या नावासोबत जिल्हा (उदा. पाटणसावंगी, नागपूर) टाकून पुन्हा प्रयत्न करा.` },
+        cards: []
+      };
+    }
+
+    const lat = geo.lat;
+    const lon = geo.lon;
+    const dLat = 0.0009;
+    const dLon = 0.0009 / Math.max(0.2, Math.cos((lat * Math.PI) / 180));
+    const samplePts = [
+      { dir: 'मध्य', lat, lon },
+      { dir: 'उत्तर', lat: lat + dLat, lon },
+      { dir: 'दक्षिण', lat: lat - dLat, lon },
+      { dir: 'पूर्व', lat, lon: lon + dLon },
+      { dir: 'पश्चिम', lat, lon: lon - dLon }
+    ];
+
+    const elevLats = samplePts.map((p) => p.lat.toFixed(6)).join(',');
+    const elevLons = samplePts.map((p) => p.lon.toFixed(6)).join(',');
+
+    const wxUrl = `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(5)}&longitude=${lon.toFixed(5)}&current=temperature_2m,relative_humidity_2m,wind_speed_10m,precipitation,soil_moisture_0_to_1cm,soil_moisture_1_to_3cm,soil_moisture_3_to_9cm,soil_moisture_9_to_27cm,soil_temperature_0cm&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max,et0_fao_evapotranspiration&timezone=auto&forecast_days=7`;
+    const elevUrl = `https://api.open-meteo.com/v1/elevation?latitude=${elevLats}&longitude=${elevLons}`;
+
+    const [wxRes, elevRes] = await Promise.all([
+      fetch(wxUrl).then((r) => r.json()),
+      fetch(elevUrl).then((r) => r.json()).catch(() => null)
+    ]);
+
+    const cur = wxRes?.current || {};
+    const daily = wxRes?.daily || {};
+    const elevs = Array.isArray(elevRes?.elevation) ? elevRes.elevation : [];
+    const centerElev = elevs[0] != null ? Math.round(elevs[0]) : (wxRes?.elevation != null ? Math.round(wxRes.elevation) : null);
+
+    let slopePct = null;
+    let drainageNote = 'सपाट / मध्यम';
+    if (elevs.length === 5) {
+      const minE = Math.min(...elevs);
+      const maxE = Math.max(...elevs);
+      const minDir = samplePts[elevs.indexOf(minE)]?.dir || '';
+      const maxDir = samplePts[elevs.indexOf(maxE)]?.dir || '';
+      const diff = maxE - minE;
+      slopePct = Number(((diff / 140) * 100).toFixed(1));
+      if (slopePct < 1) drainageNote = `जवळपास सपाट (${slopePct}%) — पाणी साचू न देण्यासाठी चर आवश्यक`;
+      else if (slopePct <= 3) drainageNote = `उत्तम सौम्य उतार (${slopePct}%, ${maxDir} → ${minDir})`;
+      else drainageNote = `मध्यम ते तीव्र उतार (${slopePct}%, ${maxDir} → ${minDir})`;
+    }
+
+    const moistureTop = cur.soil_moisture_0_to_1cm != null ? Math.round(cur.soil_moisture_0_to_1cm * 100) : null;
+    const moistureMid = cur.soil_moisture_3_to_9cm != null ? Math.round(cur.soil_moisture_3_to_9cm * 100) : null;
+    const moistureRoot = cur.soil_moisture_9_to_27cm != null ? Math.round(cur.soil_moisture_9_to_27cm * 100) : null;
+
+    const days = (daily.time || []).map((dt, i) => {
+      const maxT = Math.round(daily.temperature_2m_max?.[i] ?? 0);
+      const minT = Math.round(daily.temperature_2m_min?.[i] ?? 0);
+      const rainMm = Number((daily.precipitation_sum?.[i] ?? 0).toFixed(1));
+      const rainPct = Math.round(daily.precipitation_probability_max?.[i] ?? 0);
+      const windMax = Math.round(daily.wind_speed_10m_max?.[i] ?? 0);
+      const et0 = daily.et0_fao_evapotranspiration?.[i] != null ? Number(daily.et0_fao_evapotranspiration[i].toFixed(1)) : null;
+
+      let sprayStatus = 'उत्तम';
+      let sprayIcon = '✅';
+      if (windMax > 22 || rainPct > 50 || rainMm >= 2) {
+        sprayStatus = 'टाळा';
+        sprayIcon = '❌';
+      } else if (windMax > 15 || rainPct > 25) {
+        sprayStatus = 'सकाळी लवकर';
+        sprayIcon = '⚠️';
+      }
+      return { date: dt, maxT, minT, rainMm, rainPct, windMax, et0, sprayStatus, sprayIcon };
+    });
+
+    const card = {
+      type: 'earth_agri',
+      label: geo.label,
+      crop: crop || '',
+      lat,
+      lon,
+      elevationM: centerElev,
+      slopePct,
+      drainageNote,
+      tempNow: Math.round(cur.temperature_2m ?? 0),
+      humidityNow: Math.round(cur.relative_humidity_2m ?? 0),
+      windNow: Math.round(cur.wind_speed_10m ?? 0),
+      soilTemp0cm: cur.soil_temperature_0cm != null ? Math.round(cur.soil_temperature_0cm) : null,
+      moistureTop,
+      moistureMid,
+      moistureRoot,
+      days,
+      googleEarthUrl: EarthMapWidget.buildGoogleEarthUrl(lat, lon),
+      googleMapsSatUrl: EarthMapWidget.buildGoogleMapsSatUrl(lat, lon),
+      mahabhulekhUrl: 'https://bhulekh.mahabhumi.gov.in/',
+      bhunakshaUrl: 'https://mahabhunaksha.mahabhumi.gov.in/'
+    };
+
+    return {
+      data: {
+        location: geo.label,
+        coordinates: { lat, lon },
+        crop: crop || 'general',
+        elevationMeters: centerElev,
+        approxSlopePercent: slopePct,
+        drainageAssessment: drainageNote,
+        soilMoisturePercent: {
+          surface_0_1cm: moistureTop,
+          shallow_3_9cm: moistureMid,
+          rootZone_9_27cm: moistureRoot
+        },
+        soilSurfaceTempC: card.soilTemp0cm,
+        currentWeather: {
+          tempC: card.tempNow,
+          humidityPct: card.humidityNow,
+          windKmh: card.windNow
+        },
+        forecast7Days: days,
+        portalLinks: {
+          googleEarth3D: card.googleEarthUrl,
+          mahabhulekh712: card.mahabhulekhUrl,
+          mahaBhuNaksha: card.bhunakshaUrl
+        },
+        limitationsNote: 'Direct browser PWA cannot run Google Earth Engine NDVI or Sentinel historical before/after tiles without a backend server; report only the real Open-Meteo soil moisture, elevation, slope, and 7-day agro-weather data above, and mention the interactive farm area polygon tool shown in the card.'
+      },
+      cards: [card]
+    };
+  },
+
+  /* --- 0B. Maharashtra APMC Mandi Rates via Gemini Google Search Grounding --- */
+  async _execApmcMandiRates({ crop = 'Soybean', marketOrDistrict = 'Nagpur, Maharashtra' }) {
+    const keys = GeminiAPI.getOrderedKeys();
+    if (keys.length === 0) {
+      return { data: { error: 'APMC बाजारभावासाठी Gemini API Key आवश्यक आहे.' }, cards: [] };
+    }
+    const model = GeminiAPI.resolveModel();
+    const prompt = `Search Agmarknet, MSAMB (Maharashtra State Agricultural Marketing Board), and latest APMC mandi reports for current wholesale prices of "${crop}" in "${marketOrDistrict}" (and nearby major Maharashtra APMC markets).
+Return the latest available dates, APMC market names, variety (if available), Minimum rate, Maximum rate, and Modal (average) rate in ₹ per Quintal cleanly. If today's exact rate is not yet published, give the latest available recent trading date and clearly mention that date. Keep it factual with zero invented numbers.`;
+
+    const payload = {
+      contents: [{ role: 'user', parts: [{ text: prompt }] }],
+      tools: [{ google_search: {} }],
+      generationConfig: { temperature: 0.2 }
+    };
+
+    let lastErr = null;
+    for (let i = 0; i < keys.length; i++) {
+      const { key } = keys[i];
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`;
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        lastErr = new Error(json?.error?.message || `HTTP ${res.status}`);
+        continue;
+      }
+      Store.trackUsage();
+      const cand = json?.candidates?.[0];
+      const text = (cand?.content?.parts || [])
+        .filter((p) => typeof p.text === 'string' && !p.thought)
+        .map((p) => p.text)
+        .join('\n')
+        .trim();
+
+      const chunks = cand?.groundingMetadata?.groundingChunks || [];
+      const sources = chunks
+        .filter((c) => c.web?.uri)
+        .slice(0, 4)
+        .map((c) => ({
+          type: 'link',
+          source: 'APMC / Market',
+          icon: 'trending-up',
+          color: '#22c55e',
+          title: c.web.title || 'Market Rate Source',
+          sub: c.web.uri,
+          url: c.web.uri
+        }));
+
+      return {
+        data: {
+          crop,
+          marketOrDistrict,
+          liveSearchSummary: text || 'सध्याचे ताजे APMC दर सापडले नाहीत.',
+          instruction: 'Present these APMC rates in a clean Marathi Markdown table (बाजार समिती | दिनांक | किमान दर ₹/क्विंटल | कमाल दर ₹/क्विंटल | सर्वसाधारण दर ₹/क्विंटल).'
+        },
+        cards: sources
+      };
+    }
+    throw lastErr || new Error('APMC बाजारभाव मिळवता आले नाहीत.');
   },
 
   /* --- 1. YouTube Data API v3 --- */
@@ -685,7 +1565,6 @@ const ConnectorsEngine = {
     let docId = String(queryOrDocId || '').trim();
     let docTitle = docId;
 
-    // If it doesn't look like a raw Doc ID, find it via Drive first
     if (!/^[a-zA-Z0-9_-]{25,}$/.test(docId)) {
       const safeQ = docId.replace(/'/g, "\\'");
       const qParam = `mimeType='application/vnd.google-apps.document' and name contains '${safeQ}' and trashed=false`;
@@ -730,7 +1609,7 @@ const ConnectorsEngine = {
     };
   },
 
-  /* --- 6. Google Maps (Places API New + Free OSM Nominatim Fallback) --- */
+  /* --- 6. Google Maps (Places API New + Free OSM Nominatim + Google Earth Links) --- */
   async _execMaps({ query }) {
     const key = ConnectorsStore.getKey('mapsApiKey');
     if (key) {
@@ -739,19 +1618,26 @@ const ConnectorsEngine = {
         headers: {
           'Content-Type': 'application/json',
           'X-Goog-Api-Key': key,
-          'X-Goog-FieldMask': 'places.displayName,places.formattedAddress,places.rating,places.userRatingCount,places.googleMapsUri'
+          'X-Goog-FieldMask': 'places.displayName,places.formattedAddress,places.rating,places.userRatingCount,places.googleMapsUri,places.location'
         },
         body: JSON.stringify({ textQuery: query, maxResultCount: 5 })
       });
       const json = await res.json();
       if (res.ok && Array.isArray(json.places)) {
-        const places = json.places.map((p) => ({
-          name: p.displayName?.text || 'Place',
-          address: p.formattedAddress || '',
-          rating: p.rating || null,
-          reviews: p.userRatingCount || 0,
-          url: p.googleMapsUri || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(p.formattedAddress || p.displayName?.text || query)}`
-        }));
+        const places = json.places.map((p) => {
+          const lat = p.location?.latitude;
+          const lon = p.location?.longitude;
+          return {
+            name: p.displayName?.text || 'Place',
+            address: p.formattedAddress || '',
+            rating: p.rating || null,
+            reviews: p.userRatingCount || 0,
+            lat,
+            lon,
+            url: p.googleMapsUri || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(p.formattedAddress || p.displayName?.text || query)}`,
+            earthUrl: (lat != null && lon != null) ? EarthMapWidget.buildGoogleEarthUrl(lat, lon) : ''
+          };
+        });
         return {
           data: { provider: 'Google Places', query, places },
           cards: places.slice(0, 4).map((p) => ({
@@ -761,26 +1647,27 @@ const ConnectorsEngine = {
             color: '#34a853',
             title: p.name,
             sub: `${p.rating ? '★ ' + p.rating + ' • ' : ''}${p.address}`,
-            url: p.url
+            url: p.url,
+            earthUrl: p.earthUrl
           }))
         };
       }
     }
 
-    // Free zero-key fallback: OpenStreetMap Nominatim + clickable Google Maps links
     const osmUrl = `https://nominatim.openstreetmap.org/search?format=json&limit=5&q=${encodeURIComponent(query)}`;
     const res = await fetch(osmUrl, { headers: { Accept: 'application/json' } });
     const list = await res.json();
     const places = (Array.isArray(list) ? list : []).map((p) => ({
       name: (p.display_name || '').split(',')[0] || query,
       address: p.display_name || '',
-      lat: p.lat,
-      lon: p.lon,
-      url: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${p.lat},${p.lon}`)}`
+      lat: parseFloat(p.lat),
+      lon: parseFloat(p.lon),
+      url: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${p.lat},${p.lon}`)}`,
+      earthUrl: EarthMapWidget.buildGoogleEarthUrl(p.lat, p.lon)
     }));
 
     return {
-      data: { provider: 'OpenStreetMap + Google Maps Links', query, count: places.length, places },
+      data: { provider: 'OpenStreetMap + Google Maps & Earth Links', query, count: places.length, places },
       cards: places.slice(0, 4).map((p) => ({
         type: 'link',
         source: 'Maps',
@@ -788,7 +1675,8 @@ const ConnectorsEngine = {
         color: '#34a853',
         title: p.name,
         sub: p.address.slice(0, 90),
-        url: p.url
+        url: p.url,
+        earthUrl: p.earthUrl
       }))
     };
   },
@@ -814,7 +1702,6 @@ const ConnectorsEngine = {
       }
     }
 
-    // Free zero-key Open-Meteo Geocoding + Forecast API (CORS-friendly!)
     const geoRes = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=1&language=en&format=json`);
     const geoJson = await geoRes.json();
     const loc = geoJson?.results?.[0];
@@ -944,7 +1831,7 @@ const ConnectorsEngine = {
     const model = GeminiAPI.resolveModel();
     const fullSystem = GeminiAPI.buildSystemPrompt(
       (systemInstruction ? systemInstruction + '\n\n' : '') +
-      'CONNECTORS MODE: You have real external tools attached. When a tool can answer the user request (e.g. @YouTube, @Weather, @Maps, @Gmail, @Drive, @Calendar, @Docs, @GitHub, @Notion), call the appropriate function first, then summarize the tool results cleanly and concisely in the user language.'
+      'CONNECTORS MODE: You have real external tools attached. When a tool can answer the user request (e.g. @Earth, @Agri, @YouTube, @Weather, @Maps, @Gmail, @Drive, @Calendar, @Docs, @GitHub, @Notion), call the appropriate function(s) first, then summarize ONLY the real returned data cleanly and concisely in the user language. For APMC mandi rates, format a clean Markdown table.'
     );
 
     const workingContents = JSON.parse(JSON.stringify(contents || []));
@@ -955,7 +1842,7 @@ const ConnectorsEngine = {
       const payload = {
         contents: workingContents,
         tools: [{ functionDeclarations: declarations }],
-        generationConfig: { temperature: 0.5 }
+        generationConfig: { temperature: 0.45 }
       };
       if (fullSystem) payload.systemInstruction = { parts: [{ text: fullSystem }] };
 
@@ -1000,7 +1887,6 @@ const ConnectorsEngine = {
         return { text, toolCards: collectedCards, toolsUsed: [...new Set(toolsUsed)] };
       }
 
-      // Push model's functionCall turn verbatim
       workingContents.push({ role: 'model', parts });
 
       const responseParts = [];
@@ -1008,7 +1894,7 @@ const ConnectorsEngine = {
         const { name, args } = callPart.functionCall;
         const connId = this._fnToConnectorId[name] || name;
         const def = CONNECTOR_DEFS.find((d) => d.id === connId);
-        const label = def ? def.handle : name;
+        const label = name === 'get_apmc_mandi_rates' ? 'APMC बाजारभाव' : (def ? def.handle : name);
         toolsUsed.push(label);
         if (typeof onStatus === 'function') onStatus(`${label} वरून डेटा आणत आहे...`);
 
@@ -1038,12 +1924,92 @@ const ConnectorsEngine = {
   /* ---------- Render Rich Tool Result Cards Inside Chat ---------- */
   renderToolCardsHtml(cards = []) {
     if (!Array.isArray(cards) || cards.length === 0) return '';
+    EarthMapWidget.injectStyles();
 
+    const earthCards = cards.filter((c) => c.type === 'earth_agri');
     const ytCards = cards.filter((c) => c.type === 'youtube');
     const wxCards = cards.filter((c) => c.type === 'weather');
     const linkCards = cards.filter((c) => c.type === 'link');
 
     let out = '<div class="tool-cards-wrap">';
+
+    if (earthCards.length > 0) {
+      out += earthCards.map((ec, idx) => {
+        const mapId = `earth-map-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`;
+        const cfgStr = encodeURIComponent(JSON.stringify({
+          lat: ec.lat,
+          lon: ec.lon,
+          label: ec.label,
+          zoom: 16
+        }));
+        const safeLabelJs = String(ec.label || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+        return `
+          <div class="tc-earth-card">
+            <div class="tc-earth-head">
+              <div>
+                <div class="tc-earth-title">🛰️ ${MD.escapeHtml(ec.label)}</div>
+                <div class="tc-earth-coords">${Number(ec.lat).toFixed(5)}, ${Number(ec.lon).toFixed(5)}${ec.elevationM != null ? ` &bull; उंची ${ec.elevationM} मी.` : ''}</div>
+              </div>
+              <button type="button" class="tc-earth-btn primary" onclick="EarthMapWidget.openFullMapper(${Number(ec.lat)}, ${Number(ec.lon)}, '${safeLabelJs}')">
+                ⛶ मोठा नकाशा
+              </button>
+            </div>
+
+            <div class="tc-earth-search-bar">
+              <input id="search-${mapId}" type="text" placeholder="दुसरं गाव/शहर शोधा (उदा. पाटणसावंगी नागपूर)..." onkeydown="if(event.key==='Enter'){EarthMapWidget.searchVillage('${mapId}')}" />
+              <button type="button" class="tc-earth-btn" onclick="EarthMapWidget.searchVillage('${mapId}')">शोधा</button>
+            </div>
+
+            <div id="${mapId}" class="tc-earth-map-host" data-earth-init="0" data-earth-cfg="${cfgStr}"></div>
+
+            <div class="tc-earth-toolbar">
+              <button type="button" id="btn-draw-${mapId}" class="tc-earth-btn" onclick="EarthMapWidget.toggleDraw('${mapId}')">📐 शेत मोजा (कोपरे टॅप करा)</button>
+              <button type="button" class="tc-earth-btn" onclick="EarthMapWidget.undoCorner('${mapId}')">↩️ Undo</button>
+              <button type="button" class="tc-earth-btn" onclick="EarthMapWidget.clearPolygon('${mapId}')">🗑️ पुसा</button>
+              <button type="button" id="btn-layer-${mapId}" class="tc-earth-btn" onclick="EarthMapWidget.cycleLayer('${mapId}')">🛰️ Hybrid</button>
+            </div>
+
+            <div id="measure-${mapId}" class="tc-earth-measure-bar hidden"></div>
+            <div id="report-${mapId}" class="tc-earth-live-report hidden"></div>
+
+            <div class="tc-earth-metrics">
+              <div class="tc-earth-metric">
+                <div class="tc-earth-metric-lbl">🌱 मातीचा ओलावा (वरचा / मुळं)</div>
+                <div class="tc-earth-metric-val">${ec.moistureTop != null ? ec.moistureTop + '%' : '—'} / ${ec.moistureRoot != null ? ec.moistureRoot + '%' : '—'}</div>
+              </div>
+              <div class="tc-earth-metric">
+                <div class="tc-earth-metric-lbl">⛰️ उंची व उतार</div>
+                <div class="tc-earth-metric-val">${ec.elevationM != null ? ec.elevationM + ' मी.' : '—'}${ec.slopePct != null ? ' • ' + ec.slopePct + '%' : ''}</div>
+              </div>
+              <div class="tc-earth-metric">
+                <div class="tc-earth-metric-lbl">🌡️ हवामान व वारा</div>
+                <div class="tc-earth-metric-val">${ec.tempNow}&deg;C &bull; 💨 ${ec.windNow} km/h</div>
+              </div>
+            </div>
+
+            ${Array.isArray(ec.days) && ec.days.length > 0 ? `
+              <div class="tc-earth-days">
+                ${ec.days.map((d) => `
+                  <div class="tc-earth-day">
+                    <div style="color:var(--text-secondary)">${MD.escapeHtml(String(d.date).slice(5))}</div>
+                    <div style="font-weight:600;margin:2px 0">${d.maxT}&deg;/${d.minT}&deg;</div>
+                    <div>☔ ${d.rainPct}% &bull; 💨 ${d.windMax}</div>
+                    <div style="margin-top:3px;font-size:11px">${d.sprayIcon} ${MD.escapeHtml(d.sprayStatus)}</div>
+                  </div>
+                `).join('')}
+              </div>
+            ` : ''}
+
+            <div class="tc-earth-links">
+              <a id="ge-link-${mapId}" class="tc-earth-btn" href="${MD.escapeHtml(ec.googleEarthUrl)}" target="_blank" rel="noopener noreferrer">🌍 Google Earth (3D)</a>
+              <a id="gm-link-${mapId}" class="tc-earth-btn" href="${MD.escapeHtml(ec.googleMapsSatUrl)}" target="_blank" rel="noopener noreferrer">🗺️ Maps Satellite</a>
+              <a class="tc-earth-btn" href="${MD.escapeHtml(ec.mahabhulekhUrl)}" target="_blank" rel="noopener noreferrer">📜 महाभूलेख (7/12)</a>
+              <a class="tc-earth-btn" href="${MD.escapeHtml(ec.bhunakshaUrl)}" target="_blank" rel="noopener noreferrer">🧭 भू-नकाशा</a>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
 
     if (wxCards.length > 0) {
       out += wxCards.map((w) => `
@@ -1094,16 +2060,19 @@ const ConnectorsEngine = {
     if (linkCards.length > 0) {
       out += `<div class="tc-link-list">
         ${linkCards.map((l) => `
-          <a class="tc-link-card" href="${MD.escapeHtml(l.url || '#')}" target="_blank" rel="noopener noreferrer">
-            <div class="tc-link-icon" style="color:${MD.escapeHtml(l.color || 'var(--accent)')}">
-              <i data-lucide="${MD.escapeHtml(l.icon || 'external-link')}"></i>
-            </div>
-            <div class="tc-link-meta">
-              <div class="tc-link-title">${MD.escapeHtml(l.title)}</div>
-              <div class="tc-link-sub">${MD.escapeHtml(l.source)}${l.sub ? ' • ' + MD.escapeHtml(l.sub) : ''}</div>
-            </div>
-            <i data-lucide="external-link" style="width:14px;height:14px;color:var(--text-muted);flex-shrink:0"></i>
-          </a>
+          <div style="display:flex;align-items:center;gap:6px">
+            <a class="tc-link-card" style="flex:1" href="${MD.escapeHtml(l.url || '#')}" target="_blank" rel="noopener noreferrer">
+              <div class="tc-link-icon" style="color:${MD.escapeHtml(l.color || 'var(--accent)')}">
+                <i data-lucide="${MD.escapeHtml(l.icon || 'external-link')}"></i>
+              </div>
+              <div class="tc-link-meta">
+                <div class="tc-link-title">${MD.escapeHtml(l.title)}</div>
+                <div class="tc-link-sub">${MD.escapeHtml(l.source)}${l.sub ? ' • ' + MD.escapeHtml(l.sub) : ''}</div>
+              </div>
+              <i data-lucide="external-link" style="width:14px;height:14px;color:var(--text-muted);flex-shrink:0"></i>
+            </a>
+            ${l.earthUrl ? `<a class="tc-link-earth-pill" href="${MD.escapeHtml(l.earthUrl)}" target="_blank" rel="noopener noreferrer" title="Open in Google Earth 3D">🌍 Earth</a>` : ''}
+          </div>
         `).join('')}
       </div>`;
     }
@@ -1120,7 +2089,8 @@ const ConnectorsUI = {
     const filterList = (grp) => CONNECTOR_DEFS.filter((d) => {
       if (d.group !== grp) return false;
       if (!q) return true;
-      return d.name.toLowerCase().includes(q) || d.handle.toLowerCase().includes(q) || d.desc.toLowerCase().includes(q);
+      const aliasStr = (d.aliases || []).join(' ').toLowerCase();
+      return d.name.toLowerCase().includes(q) || d.handle.toLowerCase().includes(q) || aliasStr.includes(q) || d.desc.toLowerCase().includes(q);
     });
 
     const gCore = filterList('google');
@@ -1134,7 +2104,7 @@ const ConnectorsUI = {
     const statusTag = (d) => {
       const on = ConnectorsStore.isEnabled(d.id);
       if (!on) return `<span class="conn-badge off">OFF</span>`;
-      if (d.needs === 'none') return `<span class="conn-badge ok">Ready</span>`;
+      if (d.needs === 'none') return `<span class="conn-badge ok">${MD.escapeHtml(d.badge || 'Ready')}</span>`;
       if (d.needs === 'oauth') {
         return signedIn
           ? `<span class="conn-badge ok">Signed in (${GoogleAuth.getRemainingMin()}m)</span>`
@@ -1162,6 +2132,9 @@ const ConnectorsUI = {
 
     const renderCard = (d) => {
       const on = ConnectorsStore.isEnabled(d.id);
+      const handlesHtml = [d.handle, ...(d.aliases || [])]
+        .map((h) => `<span class="conn-handle">${MD.escapeHtml(h)}</span>`)
+        .join(' ');
       return `
         <div class="conn-card ${on ? 'is-on' : ''}">
           <div class="conn-card-top">
@@ -1170,7 +2143,7 @@ const ConnectorsUI = {
               <div class="conn-title-wrap">
                 <div class="conn-title-line">
                   <span class="conn-name">${MD.escapeHtml(d.name)}</span>
-                  <span class="conn-handle">${MD.escapeHtml(d.handle)}</span>
+                  ${handlesHtml}
                 </div>
                 <div class="conn-status-row">${statusTag(d)}</div>
               </div>
@@ -1184,7 +2157,7 @@ const ConnectorsUI = {
                 <i data-lucide="${d.needs === 'oauth' ? 'key-round' : 'sliders-horizontal'}" style="width:14px;height:14px"></i>
                 <span>${d.needs === 'oauth' ? 'Workspace OAuth' : 'Setup Key'}</span>
               </button>
-            ` : `<span style="font-size:12px;color:var(--text-muted)">Works with Gemini API Key</span>`}
+            ` : `<span style="font-size:12px;color:var(--text-muted)">${d.id === 'earth' ? 'Zero-Key Free Satellite & Agri' : 'Works with Gemini API Key'}</span>`}
             <button type="button" class="conn-try-btn" onclick="ConnectorsUI.tryInChat('${d.handle}')">
               Use ${MD.escapeHtml(d.handle)} &rarr;
             </button>
@@ -1196,11 +2169,11 @@ const ConnectorsUI = {
     return `
       <div class="cust-page-head" style="padding-bottom:12px">
         <h1 class="cust-page-title">Connectors &amp; Extensions</h1>
-        <div class="cust-page-sub">Turn tools ON/OFF and call them in chat using <code>@YouTube</code>, <code>@Gmail</code>, <code>@Weather</code> &amp; more</div>
+        <div class="cust-page-sub">Turn tools ON/OFF and call them in chat using <code>@Earth</code>, <code>@Agri</code>, <code>@YouTube</code>, <code>@Gmail</code> &amp; more</div>
       </div>
 
       ${gCore.length > 0 ? `
-        <div class="conn-group-label">Google Apps &amp; Search</div>
+        <div class="conn-group-label">Google Apps, Earth &amp; Search</div>
         <div class="conn-grid">${gCore.map(renderCard).join('')}</div>
       ` : ''}
 
@@ -1422,26 +2395,31 @@ NOTION_CORS_PROXY_URL=https://your-cloudflare-worker.workers.dev
     }
 
     const q = (match[1] || '').toLowerCase();
-    const list = CONNECTOR_DEFS.filter((d) => {
-      const matchesQ = !q || d.name.toLowerCase().includes(q) || d.handle.toLowerCase().includes('@' + q) || d.id.includes(q);
-      return matchesQ;
-    });
+    const entries = [];
+    for (const d of CONNECTOR_DEFS) {
+      const handles = [d.handle, ...(d.aliases || [])];
+      for (const h of handles) {
+        const matchesQ = !q || d.name.toLowerCase().includes(q) || h.toLowerCase().includes('@' + q) || d.id.includes(q);
+        if (matchesQ) {
+          entries.push({ def: d, handle: h });
+        }
+      }
+    }
 
-    if (list.length === 0) {
+    if (entries.length === 0) {
       menu.classList.add('hidden');
       return;
     }
 
-    // Show active connectors first
-    list.sort((a, b) => Number(ConnectorsStore.isEnabled(b.id)) - Number(ConnectorsStore.isEnabled(a.id)));
+    entries.sort((a, b) => Number(ConnectorsStore.isEnabled(b.def.id)) - Number(ConnectorsStore.isEnabled(a.def.id)));
 
-    menu.innerHTML = list.slice(0, 7).map((d) => {
+    menu.innerHTML = entries.slice(0, 8).map(({ def: d, handle }) => {
       const on = ConnectorsStore.isEnabled(d.id);
       return `
-        <button type="button" class="at-mention-item" onclick="ConnectorsUI.insertMention('${d.handle}')">
+        <button type="button" class="at-mention-item" onclick="ConnectorsUI.insertMention('${handle}')">
           <span class="at-mention-logo">${d.logoSvg}</span>
           <span class="at-mention-meta">
-            <strong>${MD.escapeHtml(d.handle)}</strong>
+            <strong>${MD.escapeHtml(handle)}</strong>
             <span>${MD.escapeHtml(d.name)}${on ? '' : ' (OFF)'}</span>
           </span>
         </button>
@@ -1474,3 +2452,6 @@ NOTION_CORS_PROXY_URL=https://your-cloudflare-worker.workers.dev
     inp.focus();
   }
 };
+
+// Auto-mount interactive satellite maps whenever chat cards are rendered or reloaded
+EarthMapWidget.startObserver();
