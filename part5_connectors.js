@@ -168,15 +168,52 @@ const CONNECTOR_DEFS = [
     logoSvg: `<svg viewBox="0 0 24 24" width="22" height="22"><circle cx="10" cy="10" r="4.5" fill="#FDD663"/><path d="M8 19h9.5a3.5 3.5 0 0 0 .4-7 5 5 0 0 0-9.6-1.2A3.5 3.5 0 0 0 8 19z" fill="#8AB4F8"/></svg>`
   },
   {
+    id: 'wiki',
+    handle: '@Wiki',
+    aliases: ['@Wikipedia'],
+    name: 'Wikipedia (EN & मराठी)',
+    group: 'open',
+    desc: 'इंग्रजी आणि मराठी Wikipedia REST API वरून कोणत्याही विषयाची अचूक व सविस्तर माहिती मिळवा (Zero-Key).',
+    needs: 'none',
+    badge: 'Zero-Key',
+    color: '#e8eaed',
+    logoSvg: `<svg viewBox="0 0 24 24" width="22" height="22"><circle cx="12" cy="12" r="9.5" fill="#1d2026" stroke="#E8EAED" stroke-width="1.4"/><text x="12" y="16" text-anchor="middle" font-family="Georgia,serif" font-size="12.5" font-weight="700" fill="#FFFFFF">W</text></svg>`
+  },
+  {
+    id: 'indiainfo',
+    handle: '@IndiaInfo',
+    aliases: ['@Pin', '@Pincode', '@IFSC'],
+    name: 'India Pin Code & IFSC',
+    group: 'open',
+    desc: 'भारतातील कोणताही ६-अंकी Pin Code (पोस्ट ऑफिस) आणि बँकेचा IFSC Code (Razorpay API) तपासा.',
+    needs: 'none',
+    badge: 'Zero-Key',
+    color: '#ff9933',
+    logoSvg: `<svg viewBox="0 0 24 24" width="22" height="22"><rect x="2.5" y="4" width="19" height="5.3" rx="1.2" fill="#FF9933"/><rect x="2.5" y="9.3" width="19" height="5.4" fill="#FFFFFF"/><rect x="2.5" y="14.7" width="19" height="5.3" rx="1.2" fill="#138808"/><circle cx="12" cy="12" r="2.1" fill="none" stroke="#000080" stroke-width="1.3"/></svg>`
+  },
+  {
+    id: 'finance',
+    handle: '@Finance',
+    aliases: ['@Currency', '@FX'],
+    name: 'Live Currency Converter',
+    group: 'open',
+    desc: 'मोफत api.frankfurter.app वापरून USD, INR, EUR, GBP व इतर चलनांचे लाईव्ह विनिमय दर (Live FX Rates).',
+    needs: 'none',
+    badge: 'Zero-Key',
+    color: '#34a853',
+    logoSvg: `<svg viewBox="0 0 24 24" width="22" height="22"><rect x="2.5" y="3.5" width="19" height="17" rx="4" fill="#11291b" stroke="#34A853" stroke-width="1.5"/><path d="M7 15.5l3.5-4 3 2.5L17.5 8.5" fill="none" stroke="#81C995" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="17.5" cy="8.5" r="1.5" fill="#FDD663"/></svg>`
+  },
+  {
     id: 'github',
     handle: '@GitHub',
-    name: 'GitHub',
-    group: 'thirdparty',
-    desc: 'Search repositories, issues & code (public free, or add PAT for private repos).',
+    aliases: ['@Repo'],
+    name: 'GitHub Repo & File Reader',
+    group: 'open',
+    desc: 'पब्लिक GitHub REST API वापरून कोणत्याही रेपॉझिटरीच्या फाईल्स बघा, कोड वाचा आणि रेपो/इश्यूज शोधा (Zero-Key).',
     needs: 'optional_key',
     keyField: 'githubToken',
     keyLabel: 'GitHub Personal Access Token (Optional)',
-    keyHint: 'Public repos work without a token. Add a PAT (ghp_... / github_pat_...) for private repos & higher rate limits.',
+    keyHint: 'Public repos व फाईल रीडिंग विना-टोकन १००% मोफत चालते. फक्त Private repos किंवा जास्त rate-limit साठीच PAT जोडा.',
     color: '#e8eaed',
     logoSvg: `<svg viewBox="0 0 24 24" width="22" height="22"><path fill="#E8EAED" d="M12 2C6.48 2 2 6.58 2 12.26c0 4.53 2.87 8.37 6.84 9.73.5.09.68-.22.68-.49 0-.24-.01-.88-.01-1.72-2.78.62-3.37-1.37-3.37-1.37-.45-1.18-1.11-1.5-1.11-1.5-.91-.64.07-.63.07-.63 1 .07 1.53 1.06 1.53 1.06.89 1.56 2.34 1.11 2.91.85.09-.66.35-1.11.63-1.37-2.22-.26-4.56-1.14-4.56-5.08 0-1.12.39-2.04 1.03-2.76-.1-.26-.45-1.31.1-2.72 0 0 .84-.28 2.75 1.05A9.3 9.3 0 0 1 12 6.84c.85 0 1.71.12 2.51.35 1.91-1.33 2.75-1.05 2.75-1.05.55 1.41.2 2.46.1 2.72.64.72 1.03 1.64 1.03 2.76 0 3.95-2.34 4.82-4.57 5.07.36.32.68.94.68 1.9 0 1.37-.01 2.48-.01 2.82 0 .27.18.59.69.49A10.22 10.22 0 0 0 22 12.26C22 6.58 17.52 2 12 2z"/></svg>`
   },
@@ -202,6 +239,10 @@ function createDefaultConnectorsState() {
       coderun: true,
       webreader: true,
       imagegen: true,
+      wiki: true,
+      indiainfo: true,
+      finance: true,
+      github: true,
       earth: true,
       notebooklm: true,
       youtube: false,
@@ -211,7 +252,6 @@ function createDefaultConnectorsState() {
       calendar: false,
       docs: false,
       weather: true,
-      github: false,
       notion: false
     },
     keys: {
@@ -586,6 +626,38 @@ const EarthMapWidget = {
       .tc-nb-title { font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 6px; color: #a8c7fa; }
       .tc-nb-sources { font-size: 12px; color: var(--text-secondary, #9aa0a6); margin-top: 5px; line-height: 1.45; }
       .tc-nb-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 9px; }
+      .tc-wiki-card {
+        display: flex; gap: 12px; align-items: flex-start;
+        background: var(--bg-card, #181a20); border: 1px solid var(--border-subtle, rgba(255,255,255,0.1));
+        border-radius: 15px; padding: 12px; text-decoration: none; color: inherit;
+      }
+      .tc-wiki-thumb { width: 66px; height: 66px; border-radius: 10px; object-fit: cover; flex-shrink: 0; background: #111; }
+      .tc-wiki-body { flex: 1; min-width: 0; }
+      .tc-wiki-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+      .tc-wiki-lang { font-size: 10.5px; font-weight: 600; padding: 1px 7px; border-radius: 999px; background: rgba(138,180,248,0.16); color: #8ab4f8; }
+      .tc-wiki-title { font-size: 14.5px; font-weight: 600; color: var(--text-primary); }
+      .tc-wiki-desc { font-size: 12.5px; color: var(--text-secondary); margin-top: 4px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+      .tc-india-card {
+        background: linear-gradient(135deg, rgba(255,153,51,0.12), rgba(19,136,8,0.09));
+        border: 1px solid rgba(255,153,51,0.32); border-radius: 16px; padding: 13px 14px;
+      }
+      .tc-india-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+      .tc-india-code { font-family: var(--font-mono); font-size: 15px; font-weight: 700; color: #ffb74d; }
+      .tc-india-tag { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: rgba(19,136,8,0.22); color: #81c995; }
+      .tc-india-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 6px; margin-top: 8px; font-size: 12.5px; }
+      .tc-india-kv { background: rgba(0,0,0,0.18); border-radius: 9px; padding: 6px 8px; }
+      [data-theme="light"] .tc-india-kv { background: rgba(255,255,255,0.65); }
+      .tc-india-kv span { display: block; font-size: 10.5px; color: var(--text-secondary); }
+      .tc-india-kv strong { font-size: 12.5px; color: var(--text-primary); }
+      .tc-fx-card {
+        background: linear-gradient(135deg, rgba(52,168,83,0.16), rgba(26,115,232,0.12));
+        border: 1px solid rgba(129,201,149,0.35); border-radius: 16px; padding: 14px 15px;
+      }
+      .tc-fx-big { font-size: 24px; font-weight: 700; letter-spacing: -0.02em; color: var(--text-primary); margin: 4px 0; }
+      .tc-fx-rate { font-size: 12.5px; color: var(--text-secondary); }
+      .tc-fx-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
+      .tc-fx-chip { font-size: 12px; font-weight: 600; padding: 4px 9px; border-radius: 999px; background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.1); }
+
     `;
     document.head.appendChild(style);
   },
@@ -1156,18 +1228,98 @@ const ConnectorsEngine = {
         required: ['city']
       }
     },
-    github: {
-      name: 'search_github',
-      description: 'Search GitHub repositories or issues. Use when user asks about GitHub repos, code projects, or uses @GitHub.',
+    wiki: {
+      name: 'search_wikipedia',
+      description: 'Search and fetch detailed factual articles from English and/or Marathi Wikipedia REST API (zero-key). Use whenever user asks for encyclopedic info, biography, history, science topic, or uses @Wiki / @Wikipedia.',
       parameters: {
         type: 'OBJECT',
         properties: {
-          query: { type: 'STRING', description: 'GitHub search query (e.g. "esp32 hydroponics", "user:raj123sachin-arch")' },
-          type: { type: 'STRING', description: 'Either "repositories" or "issues" (default "repositories")' }
+          query: { type: 'STRING', description: 'Topic or article name to search on Wikipedia (English or Marathi)' },
+          lang: { type: 'STRING', description: 'Language edition: "en" (English), "mr" (Marathi), or "both" (default "both")' }
         },
         required: ['query']
       }
     },
+    indiainfo: [
+      {
+        name: 'lookup_india_pincode',
+        description: 'Look up any 6-digit Indian Postal PIN Code or post office name using api.postalpincode.in. Returns post office branches, taluka/block, district, division, region, delivery status, and state. Use for @IndiaInfo, @Pin, @Pincode, or PIN code queries.',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            query: { type: 'STRING', description: '6-digit Indian PIN code (e.g. "440002", "411001") or post office / area name (e.g. "Patansawangi", "Mahal")' }
+          },
+          required: ['query']
+        }
+      },
+      {
+        name: 'lookup_india_ifsc',
+        description: 'Look up any 11-character Indian Bank IFSC Code using Razorpay public IFSC API (ifsc.razorpay.com). Returns exact Bank name, Branch, Address, City, District, State, MICR, Contact, and UPI/IMPS/NEFT/RTGS support. Use for @IndiaInfo, @IFSC, or bank IFSC queries.',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            ifsc: { type: 'STRING', description: '11-character Indian bank IFSC code (e.g. "SBIN0000432", "HDFC0000102")' }
+          },
+          required: ['ifsc']
+        }
+      }
+    ],
+    finance: {
+      name: 'convert_currency_live',
+      description: 'Convert currencies and check live or historical foreign exchange (FX) rates using free api.frankfurter.app (ECB rates, zero-key). Use for @Finance, @Currency, @FX, or currency conversion questions like USD to INR, EUR to INR, GBP to INR.',
+      parameters: {
+        type: 'OBJECT',
+        properties: {
+          amount: { type: 'NUMBER', description: 'Numeric amount to convert (default 1)' },
+          from: { type: 'STRING', description: '3-letter ISO source currency code (e.g. "USD", "INR", "EUR", "GBP", "JPY")' },
+          to: { type: 'STRING', description: '3-letter ISO target currency code or comma-separated codes (e.g. "INR" or "INR,EUR,GBP")' },
+          date: { type: 'STRING', description: 'Optional historical date in YYYY-MM-DD format; leave empty for latest live rate' }
+        },
+        required: ['from', 'to']
+      }
+    },
+    github: [
+      {
+        name: 'search_github',
+        description: 'Search public GitHub repositories or issues. Use when user searches for repos, projects, or uses @GitHub.',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            query: { type: 'STRING', description: 'GitHub search query (e.g. "esp32 hydroponics", "user:raj123sachin-arch")' },
+            type: { type: 'STRING', description: 'Either "repositories" or "issues" (default "repositories")' }
+          },
+          required: ['query']
+        }
+      },
+      {
+        name: 'github_list_repo_files',
+        description: 'List files and folders inside any public GitHub repository path using GitHub REST API (zero-key). Use when user wants to browse a GitHub repo structure or find files inside owner/repo.',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            owner: { type: 'STRING', description: 'GitHub username or org (e.g. "raj123sachin-arch", "facebook")' },
+            repo: { type: 'STRING', description: 'Repository name (e.g. "My---gemini", "react")' },
+            path: { type: 'STRING', description: 'Optional folder path inside repo (leave empty for root directory)' },
+            branch: { type: 'STRING', description: 'Optional branch name (leave empty for default branch)' }
+          },
+          required: ['owner', 'repo']
+        }
+      },
+      {
+        name: 'github_read_repo_file',
+        description: 'Read the full text/code contents of a specific file inside any public GitHub repository using GitHub REST API (zero-key). Use whenever user asks to read, inspect, review, or explain a file from a GitHub repo.',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            owner: { type: 'STRING', description: 'GitHub username or org (e.g. "raj123sachin-arch")' },
+            repo: { type: 'STRING', description: 'Repository name (e.g. "My---gemini")' },
+            path: { type: 'STRING', description: 'Exact file path inside the repo (e.g. "README.md", "index.html", "src/app.js")' },
+            branch: { type: 'STRING', description: 'Optional branch name (leave empty for default branch)' }
+          },
+          required: ['owner', 'repo', 'path']
+        }
+      }
+    ],
     notion: {
       name: 'search_notion',
       description: 'Search Notion workspace pages and databases. Use when user asks about Notion notes or uses @Notion.',
@@ -1194,7 +1346,13 @@ const ConnectorsEngine = {
     read_google_doc: 'docs',
     search_maps_places: 'maps',
     get_weather: 'weather',
+    search_wikipedia: 'wiki',
+    lookup_india_pincode: 'indiainfo',
+    lookup_india_ifsc: 'indiainfo',
+    convert_currency_live: 'finance',
     search_github: 'github',
+    github_list_repo_files: 'github',
+    github_read_repo_file: 'github',
     search_notion: 'notion'
   },
 
@@ -1208,7 +1366,10 @@ const ConnectorsEngine = {
     docs: /\b(google\s*docs?|gdoc)\b|(गुगल\s*डॉक)/i,
     maps: /\b(google\s*maps?|directions?|nearby|near\s+me|location|address|route)\b|(नकाशा|मॅप|जवळच|जवळचे|ठिकाण|पत्ता)/i,
     weather: /\b(weather|temperature|forecast|rain|humidity|climate\s+today)\b|(हवामान|तापमान|पाऊस|थंडी|उष्णता)/i,
-    github: /\b(github|repo|repos|repository|pull\s*request)\b|(गिटहब)/i,
+    wiki: /\b(wikipedia|wiki)\b|(विकिपीडिया|विकी)/i,
+    indiainfo: /\b(pin\s*code|pincode|postal\s*code|post\s*office|ifsc|\d{6}\b|[A-Z]{4}0[A-Z0-9]{6}\b)\b|(पिन\s*कोड|पिनकोड|पोस्ट\s*ऑफिस|आयएफएससी)/i,
+    finance: /\b(currency|exchange\s*rate|forex|convert\s+\d+|usd\s+to\s+inr|inr\s+to\s+usd|eur\s+to\s+inr|gbp\s+to\s+inr|dollar\s+rate|euro\s+rate)\b|(करन्सी|विनिमय\s*दर|डॉलर\s*भाव|डॉलर\s*दर|रुपये\s*किती)/i,
+    github: /\b(github|github\.com|repo|repos|repository|pull\s*request)\b|(गिटहब|रेपॉझिटरी)/i,
     notion: /\b(notion)\b|(नोशन)/i
   },
 
@@ -1274,7 +1435,7 @@ const ConnectorsEngine = {
     }
 
     // 3. Smart Auto-Trigger for @WebReader when user pastes a direct webpage URL
-    const urls = this.extractUrls(raw).filter((u) => !/(youtube\.com|youtu\.be)/i.test(u));
+    const urls = this.extractUrls(raw).filter((u) => !/(youtube\.com|youtu\.be|github\.com)/i.test(u));
     if (urls.length > 0 && ConnectorsStore.isEnabled('webreader')) {
       return { mode: 'web_reader', declarations: [], forced: ['webreader'], urls };
     }
@@ -1408,7 +1569,13 @@ const ConnectorsEngine = {
       if (fnName === 'read_google_doc') return await this._execDocs(args);
       if (fnName === 'search_maps_places') return await this._execMaps(args);
       if (fnName === 'get_weather') return await this._execWeather(args);
+      if (fnName === 'search_wikipedia') return await this._execWikipedia(args);
+      if (fnName === 'lookup_india_pincode') return await this._execIndiaPincode(args);
+      if (fnName === 'lookup_india_ifsc') return await this._execIndiaIfsc(args);
+      if (fnName === 'convert_currency_live') return await this._execFinance(args);
       if (fnName === 'search_github') return await this._execGitHub(args);
+      if (fnName === 'github_list_repo_files') return await this._execGitHubListFiles(args);
+      if (fnName === 'github_read_repo_file') return await this._execGitHubReadFile(args);
       if (fnName === 'search_notion') return await this._execNotion(args);
       return { data: { error: `Unknown tool: ${fnName}` }, cards: [] };
     } catch (err) {
@@ -2241,6 +2408,408 @@ Return the latest available dates, APMC market names, variety (if available), Mi
     return { data: card, cards: [card] };
   },
 
+  /* --- 7A. Wikipedia REST & MediaWiki API (English + Marathi, 100% Zero-Key & CORS-Free) --- */
+  async _fetchWikiSingle(langCode, rawQuery) {
+    const q = String(rawQuery || '').trim();
+    if (!q) return null;
+    const sUrl = `https://${langCode}.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(q)}&utf8=1&format=json&origin=*&srlimit=3`;
+    const sRes = await fetch(sUrl);
+    if (!sRes.ok) return null;
+    const sJson = await sRes.json();
+    const hits = sJson?.query?.search || [];
+    if (hits.length === 0) return null;
+
+    const topTitle = hits[0].title;
+    const encTitle = encodeURIComponent(topTitle.replace(/ /g, '_'));
+    const [sumRes, extRes] = await Promise.all([
+      fetch(`https://${langCode}.wikipedia.org/api/rest_v1/page/summary/${encTitle}`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+      fetch(`https://${langCode}.wikipedia.org/w/api.php?action=query&prop=extracts|langlinks&explaintext=1&exchars=4500&lllang=${langCode === 'mr' ? 'en' : 'mr'}&titles=${encodeURIComponent(topTitle)}&format=json&origin=*`).then((r) => (r.ok ? r.json() : null)).catch(() => null)
+    ]);
+
+    const pages = extRes?.query?.pages || {};
+    const pageObj = Object.values(pages)[0] || {};
+    const detailedExtract = (pageObj.extract || sumRes?.extract || '').trim();
+    const crossLangTitle = pageObj.langlinks?.[0]?.['*'] || '';
+
+    return {
+      lang: langCode,
+      langLabel: langCode === 'mr' ? 'मराठी विकिपीडिया' : 'English Wikipedia',
+      title: sumRes?.title || topTitle,
+      description: sumRes?.description || '',
+      summary: sumRes?.extract || detailedExtract.slice(0, 500),
+      detailedText: detailedExtract.slice(0, 4500),
+      thumbnail: sumRes?.thumbnail?.source || '',
+      url: sumRes?.content_urls?.desktop?.page || `https://${langCode}.wikipedia.org/wiki/${encTitle}`,
+      crossLangTitle,
+      relatedTitles: hits.slice(1).map((h) => h.title)
+    };
+  },
+
+  async _execWikipedia({ query = '', lang = 'both' }) {
+    const q = String(query || '').trim();
+    if (!q) return { data: { error: 'शोधायचा विषय दिलेला नाही.' }, cards: [] };
+
+    const mode = String(lang || 'both').toLowerCase();
+    const results = [];
+
+    if (mode === 'mr') {
+      const mr = await this._fetchWikiSingle('mr', q);
+      if (mr) results.push(mr);
+    } else if (mode === 'en') {
+      const en = await this._fetchWikiSingle('en', q);
+      if (en) results.push(en);
+    } else {
+      const hasDev = /[\u0900-\u097F]/.test(q);
+      const [mr, en] = await Promise.all([
+        this._fetchWikiSingle('mr', q).catch(() => null),
+        this._fetchWikiSingle('en', q).catch(() => null)
+      ]);
+      if (mr) results.push(mr);
+      if (en) {
+        results.push(en);
+      } else if (hasDev && mr?.crossLangTitle) {
+        const enLinked = await this._fetchWikiSingle('en', mr.crossLangTitle).catch(() => null);
+        if (enLinked) results.push(enLinked);
+      }
+      if (!mr && en?.crossLangTitle) {
+        const mrLinked = await this._fetchWikiSingle('mr', en.crossLangTitle).catch(() => null);
+        if (mrLinked) results.unshift(mrLinked);
+      }
+    }
+
+    if (results.length === 0) {
+      return {
+        data: { error: `"${q}" साठी मराठी किंवा इंग्रजी विकिपीडियावर लेख सापडला नाही.` },
+        cards: []
+      };
+    }
+
+    return {
+      data: {
+        query: q,
+        articles: results.map((r) => ({
+          lang: r.lang,
+          title: r.title,
+          description: r.description,
+          url: r.url,
+          detailedText: r.detailedText,
+          relatedTitles: r.relatedTitles
+        }))
+      },
+      cards: results.map((r) => ({
+        type: 'wiki',
+        langLabel: r.langLabel,
+        title: r.title,
+        desc: r.summary || r.description,
+        thumbnail: r.thumbnail,
+        url: r.url
+      }))
+    };
+  },
+
+  /* --- 7B. India Pin Code Lookup (api.postalpincode.in — 100% Free & Zero-Key) --- */
+  async _execIndiaPincode({ query = '' }) {
+    const clean = String(query || '').trim();
+    if (!clean) return { data: { error: 'कृपया ६-अंकी पिनकोड किंवा पोस्ट ऑफिसचं नाव टाका.' }, cards: [] };
+
+    const isCode = /^\d{6}$/.test(clean);
+    const url = isCode
+      ? `https://api.postalpincode.in/pincode/${clean}`
+      : `https://api.postalpincode.in/postoffice/${encodeURIComponent(clean)}`;
+
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`PostalPincode HTTP ${res.status}`);
+    const arr = await res.json();
+    const first = Array.isArray(arr) ? arr[0] : arr;
+
+    if (!first || first.Status !== 'Success' || !Array.isArray(first.PostOffice) || first.PostOffice.length === 0) {
+      return {
+        data: { error: `"${clean}" साठी कोणतीही पोस्ट ऑफिस माहिती सापडली नाही (${first?.Message || 'Not found'}).` },
+        cards: []
+      };
+    }
+
+    const offices = first.PostOffice.slice(0, 12).map((po) => ({
+      name: po.Name,
+      branchType: po.BranchType,
+      deliveryStatus: po.DeliveryStatus,
+      block: po.Block || '',
+      district: po.District,
+      division: po.Division,
+      region: po.Region,
+      state: po.State,
+      pincode: po.Pincode
+    }));
+
+    const lead = offices[0];
+    return {
+      data: {
+        query: clean,
+        totalMatches: first.PostOffice.length,
+        postOffices: offices
+      },
+      cards: [{
+        type: 'india_pincode',
+        pincode: lead.pincode,
+        count: first.PostOffice.length,
+        district: lead.district,
+        state: lead.state,
+        division: lead.division,
+        region: lead.region,
+        branches: offices.slice(0, 6).map((o) => o.name)
+      }]
+    };
+  },
+
+  /* --- 7C. India Bank IFSC Code Lookup (ifsc.razorpay.com — 100% Free, Zero-Key & CORS *) --- */
+  async _execIndiaIfsc({ ifsc = '' }) {
+    const code = String(ifsc || '').replace(/\s+/g, '').toUpperCase();
+    if (!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(code)) {
+      return {
+        data: { error: `"${ifsc}" हा वैध ११-अक्षरी IFSC कोड नाही (उदा. SBIN0000432 — ५वे अक्षर नेहमी 0 असते).` },
+        cards: []
+      };
+    }
+
+    const res = await fetch(`https://ifsc.razorpay.com/${encodeURIComponent(code)}`);
+    if (res.status === 404) {
+      return { data: { error: `IFSC कोड "${code}" सापडला नाही. कृपया कोड पुन्हा तपासा.` }, cards: [] };
+    }
+    if (!res.ok) throw new Error(`Razorpay IFSC HTTP ${res.status}`);
+    const d = await res.json();
+
+    const modes = ['UPI', 'IMPS', 'NEFT', 'RTGS'].filter((m) => Boolean(d[m]));
+    const info = {
+      ifsc: d.IFSC || code,
+      bank: d.BANK || '',
+      bankCode: d.BANKCODE || '',
+      branch: d.BRANCH || '',
+      address: d.ADDRESS || '',
+      city: d.CITY || '',
+      centre: d.CENTRE || '',
+      district: d.DISTRICT || '',
+      state: d.STATE || '',
+      micr: d.MICR || 'N/A',
+      contact: d.CONTACT || 'N/A',
+      supportedModes: modes
+    };
+
+    return {
+      data: info,
+      cards: [{ type: 'india_ifsc', ...info }]
+    };
+  },
+
+  /* --- 7D. Live Currency Converter (api.frankfurter.app + open.er-api.com Fallback) --- */
+  async _execFinance({ amount = 1, from = 'USD', to = 'INR', date = '' }) {
+    const amt = Number(amount) > 0 ? Number(amount) : 1;
+    const base = String(from || 'USD').trim().toUpperCase().slice(0, 3);
+    const targets = String(to || 'INR')
+      .split(/[,\s]+/)
+      .map((c) => c.trim().toUpperCase())
+      .filter((c) => /^[A-Z]{3}$/.test(c) && c !== base);
+    if (targets.length === 0) targets.push(base === 'INR' ? 'USD' : 'INR');
+
+    const datePath = /^\d{4}-\d{2}-\d{2}$/.test(String(date || '').trim()) ? String(date).trim() : 'latest';
+
+    // Primary: api.frankfurter.app (ECB official reference rates, zero-key, CORS *)
+    try {
+      const url = `https://api.frankfurter.app/${datePath}?amount=${encodeURIComponent(amt)}&from=${encodeURIComponent(base)}&to=${encodeURIComponent(targets.join(','))}`;
+      const res = await fetch(url);
+      if (res.ok) {
+        const j = await res.json();
+        const rates = j.rates || {};
+        const convertedList = Object.entries(rates).map(([code, val]) => ({
+          code,
+          converted: Number(val),
+          unitRate: Number((Number(val) / amt).toFixed(4))
+        }));
+        if (convertedList.length > 0) {
+          return {
+            data: {
+              provider: 'Frankfurter (ECB)',
+              date: j.date || datePath,
+              amount: amt,
+              from: base,
+              results: convertedList
+            },
+            cards: [{
+              type: 'finance_fx',
+              provider: 'Frankfurter (ECB)',
+              date: j.date || datePath,
+              amount: amt,
+              from: base,
+              results: convertedList
+            }]
+          };
+        }
+      }
+    } catch (_) {}
+
+    // Fallback for non-ECB currencies (e.g. AED, SAR, QAR, NPR): open.er-api.com (Zero-Key, CORS *)
+    const fbRes = await fetch(`https://open.er-api.com/v6/latest/${encodeURIComponent(base)}`);
+    if (!fbRes.ok) throw new Error(`Currency API HTTP ${fbRes.status}`);
+    const fbJson = await fbRes.json();
+    if (fbJson.result !== 'success' || !fbJson.rates) {
+      throw new Error(`"${base}" या चलनाचे दर उपलब्ध नाहीत.`);
+    }
+    const convertedList = targets
+      .filter((t) => typeof fbJson.rates[t] === 'number')
+      .map((t) => ({
+        code: t,
+        converted: Number((fbJson.rates[t] * amt).toFixed(4)),
+        unitRate: Number(fbJson.rates[t].toFixed(4))
+      }));
+    if (convertedList.length === 0) {
+      throw new Error(`"${targets.join(', ')}" साठी चलन दर सापडले नाहीत.`);
+    }
+    const dtStr = (fbJson.time_last_update_utc || '').slice(0, 16) || 'Live';
+    return {
+      data: {
+        provider: 'Open Exchange Rates (Fallback)',
+        date: dtStr,
+        amount: amt,
+        from: base,
+        results: convertedList
+      },
+      cards: [{
+        type: 'finance_fx',
+        provider: 'Open Exchange Rates',
+        date: dtStr,
+        amount: amt,
+        from: base,
+        results: convertedList
+      }]
+    };
+  },
+
+  /* --- Helper for GitHub Owner/Repo normalization & UTF-8 Base64 decoding --- */
+  _normalizeGitHubTarget(owner = '', repo = '', path = '') {
+    let o = String(owner || '').trim();
+    let r = String(repo || '').trim();
+    let p = String(path || '').replace(/^\/+/, '').trim();
+    const urlMatch = (o + ' ' + r).match(/github\.com\/([^\/\s]+)\/([^\/\s#?]+)(?:\/(?:blob|tree)\/[^\/\s]+\/([^\s#?]+))?/i);
+    if (urlMatch) {
+      o = urlMatch[1];
+      r = urlMatch[2].replace(/\.git$/i, '');
+      if (!p && urlMatch[3]) p = urlMatch[3];
+    } else if (o.includes('/') && !r) {
+      const parts = o.split('/').filter(Boolean);
+      o = parts[0] || '';
+      r = parts[1] || '';
+      if (!p && parts.length > 2) p = parts.slice(2).join('/');
+    }
+    return { owner: o, repo: r.replace(/\.git$/i, ''), path: p };
+  },
+
+  _decodeBase64Utf8(b64Str) {
+    const clean = String(b64Str || '').replace(/\s+/g, '');
+    const bin = atob(clean);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+  },
+
+  async _execGitHubListFiles({ owner = '', repo = '', path = '', branch = '' }) {
+    const norm = this._normalizeGitHubTarget(owner, repo, path);
+    if (!norm.owner || !norm.repo) {
+      return { data: { error: 'GitHub रेपॉझिटरीचा owner आणि repo नाव आवश्यक आहे (उदा. owner/repo).' }, cards: [] };
+    }
+    const token = ConnectorsStore.getKey('githubToken');
+    const headers = { Accept: 'application/vnd.github+json' };
+    if (token) headers.Authorization = `Bearer ${token}`;
+
+    const encodedPath = norm.path ? norm.path.split('/').map(encodeURIComponent).join('/') : '';
+    let url = `https://api.github.com/repos/${encodeURIComponent(norm.owner)}/${encodeURIComponent(norm.repo)}/contents/${encodedPath}`;
+    if (branch) url += `?ref=${encodeURIComponent(branch)}`;
+
+    const res = await fetch(url, { headers });
+    const json = await res.json();
+    if (!res.ok) throw new Error(json?.message || `GitHub HTTP ${res.status}`);
+
+    const list = Array.isArray(json) ? json : [json];
+    const items = list.slice(0, 60).map((it) => ({
+      name: it.name,
+      path: it.path,
+      type: it.type,
+      size: it.size || 0,
+      url: it.html_url
+    }));
+
+    return {
+      data: {
+        repo: `${norm.owner}/${norm.repo}`,
+        path: norm.path || '/',
+        totalEntries: list.length,
+        entries: items
+      },
+      cards: [{
+        type: 'link',
+        source: 'GitHub Repo',
+        icon: 'folder-git-2',
+        color: '#e8eaed',
+        title: `${norm.owner}/${norm.repo}${norm.path ? '/' + norm.path : ''}`,
+        sub: `${list.length} files/folders • ${items.slice(0, 5).map((i) => i.name).join(', ')}`,
+        url: `https://github.com/${norm.owner}/${norm.repo}${norm.path ? '/tree/' + (branch || 'HEAD') + '/' + norm.path : ''}`
+      }]
+    };
+  },
+
+  async _execGitHubReadFile({ owner = '', repo = '', path = '', branch = '' }) {
+    const norm = this._normalizeGitHubTarget(owner, repo, path);
+    if (!norm.owner || !norm.repo || !norm.path) {
+      return { data: { error: 'फाईल वाचण्यासाठी owner, repo आणि file path (उदा. README.md) आवश्यक आहे.' }, cards: [] };
+    }
+    const token = ConnectorsStore.getKey('githubToken');
+    const headers = { Accept: 'application/vnd.github+json' };
+    if (token) headers.Authorization = `Bearer ${token}`;
+
+    const encodedPath = norm.path.split('/').map(encodeURIComponent).join('/');
+    let url = `https://api.github.com/repos/${encodeURIComponent(norm.owner)}/${encodeURIComponent(norm.repo)}/contents/${encodedPath}`;
+    if (branch) url += `?ref=${encodeURIComponent(branch)}`;
+
+    const res = await fetch(url, { headers });
+    const json = await res.json();
+    if (!res.ok) throw new Error(json?.message || `GitHub HTTP ${res.status}`);
+
+    if (Array.isArray(json)) {
+      return this._execGitHubListFiles({ owner: norm.owner, repo: norm.repo, path: norm.path, branch });
+    }
+
+    let content = '';
+    if (json.encoding === 'base64' && json.content) {
+      content = this._decodeBase64Utf8(json.content);
+    } else if (json.download_url) {
+      const rawRes = await fetch(json.download_url);
+      if (rawRes.ok) content = await rawRes.text();
+    }
+
+    const totalLines = content ? content.split('\n').length : 0;
+    const truncated = content.length > 26000;
+    const excerpt = content.slice(0, 26000);
+
+    return {
+      data: {
+        repo: `${norm.owner}/${norm.repo}`,
+        path: json.path || norm.path,
+        sizeBytes: json.size || content.length,
+        totalLines,
+        truncated,
+        url: json.html_url,
+        content: excerpt
+      },
+      cards: [{
+        type: 'link',
+        source: 'GitHub File',
+        icon: 'file-code',
+        color: '#8ab4f8',
+        title: `${norm.owner}/${norm.repo} — ${json.path || norm.path}`,
+        sub: `${totalLines} lines • ${( (json.size || content.length) / 1024 ).toFixed(1)} KB`,
+        url: json.html_url || `https://github.com/${norm.owner}/${norm.repo}/blob/HEAD/${norm.path}`
+      }]
+    };
+  },
+
   /* --- 8. GitHub REST API v3 --- */
   async _execGitHub({ query, type = 'repositories' }) {
     const token = ConnectorsStore.getKey('githubToken');
@@ -2334,7 +2903,7 @@ Return the latest available dates, APMC market names, variety (if available), Mi
     const model = GeminiAPI.resolveModel();
     const fullSystem = GeminiAPI.buildSystemPrompt(
       (systemInstruction ? systemInstruction + '\n\n' : '') +
-      'CONNECTORS MODE: You have real external tools attached. When a tool can answer the user request (e.g. @NotebookLM, @Earth, @Agri, @YouTube, @Weather, @Maps, @Gmail, @Drive, @Calendar, @Docs, @GitHub, @Notion), call the appropriate function(s) first, then summarize ONLY the real returned data cleanly and concisely in the user language. For APMC mandi rates, format a clean Markdown table.'
+      'CONNECTORS MODE: You have real external tools attached. When a tool can answer the user request (e.g. @Wiki, @IndiaInfo, @Finance, @GitHub repo/file reader, @NotebookLM, @Earth, @Agri, @YouTube, @Weather, @Maps, @Gmail, @Drive, @Calendar, @Docs, @Notion), call the appropriate function(s) first, then summarize ONLY the real returned data cleanly and concisely in the user language. For APMC mandi rates, pin codes, or currency tables, format cleanly.'
     );
 
     const workingContents = JSON.parse(JSON.stringify(contents || []));
@@ -2431,11 +3000,91 @@ Return the latest available dates, APMC market names, variety (if available), Mi
 
     const nbCards = cards.filter((c) => c.type === 'notebook_ref');
     const earthCards = cards.filter((c) => c.type === 'earth_agri');
+    const wikiCards = cards.filter((c) => c.type === 'wiki');
+    const pinCards = cards.filter((c) => c.type === 'india_pincode');
+    const ifscCards = cards.filter((c) => c.type === 'india_ifsc');
+    const fxCards = cards.filter((c) => c.type === 'finance_fx');
     const ytCards = cards.filter((c) => c.type === 'youtube');
     const wxCards = cards.filter((c) => c.type === 'weather');
     const linkCards = cards.filter((c) => c.type === 'link');
 
     let out = '<div class="tool-cards-wrap">';
+
+    if (wikiCards.length > 0) {
+      out += wikiCards.map((wc) => `
+        <a class="tc-wiki-card" href="${MD.escapeHtml(wc.url)}" target="_blank" rel="noopener noreferrer">
+          ${wc.thumbnail ? `<img class="tc-wiki-thumb" src="${MD.escapeHtml(wc.thumbnail)}" alt="" loading="lazy" />` : ''}
+          <div class="tc-wiki-body">
+            <div class="tc-wiki-head">
+              <span class="tc-wiki-lang">${MD.escapeHtml(wc.langLabel || 'Wikipedia')}</span>
+              <span class="tc-wiki-title">${MD.escapeHtml(wc.title)}</span>
+            </div>
+            <div class="tc-wiki-desc">${MD.escapeHtml(wc.desc || '')}</div>
+          </div>
+          <i data-lucide="external-link" style="width:14px;height:14px;color:var(--text-muted);flex-shrink:0;margin-top:3px"></i>
+        </a>
+      `).join('');
+    }
+
+    if (pinCards.length > 0) {
+      out += pinCards.map((pc) => `
+        <div class="tc-india-card">
+          <div class="tc-india-top">
+            <div class="tc-india-code">📮 PIN: ${MD.escapeHtml(pc.pincode)}</div>
+            <span class="tc-india-tag">${pc.count} Post Office(s)</span>
+          </div>
+          <div class="tc-india-grid">
+            <div class="tc-india-kv"><span>जिल्हा (District)</span><strong>${MD.escapeHtml(pc.district)}</strong></div>
+            <div class="tc-india-kv"><span>राज्य (State)</span><strong>${MD.escapeHtml(pc.state)}</strong></div>
+            <div class="tc-india-kv"><span>विभाग (Division)</span><strong>${MD.escapeHtml(pc.division || pc.region || '—')}</strong></div>
+          </div>
+          ${Array.isArray(pc.branches) && pc.branches.length ? `
+            <div style="font-size:12px;color:var(--text-secondary);margin-top:8px">शाखा: ${pc.branches.map((b) => MD.escapeHtml(b)).join(' &bull; ')}</div>
+          ` : ''}
+        </div>
+      `).join('');
+    }
+
+    if (ifscCards.length > 0) {
+      out += ifscCards.map((ic) => `
+        <div class="tc-india-card">
+          <div class="tc-india-top">
+            <div class="tc-india-code">🏦 ${MD.escapeHtml(ic.ifsc)}</div>
+            <span class="tc-india-tag">${MD.escapeHtml((ic.supportedModes || []).join(' • ') || 'Verified')}</span>
+          </div>
+          <div style="font-size:14.5px;font-weight:600;color:var(--text-primary)">${MD.escapeHtml(ic.bank)} — ${MD.escapeHtml(ic.branch)}</div>
+          <div style="font-size:12px;color:var(--text-secondary);margin-top:3px;line-height:1.45">${MD.escapeHtml(ic.address)}</div>
+          <div class="tc-india-grid">
+            <div class="tc-india-kv"><span>शहर / जिल्हा</span><strong>${MD.escapeHtml(ic.city || ic.district)}</strong></div>
+            <div class="tc-india-kv"><span>राज्य</span><strong>${MD.escapeHtml(ic.state)}</strong></div>
+            <div class="tc-india-kv"><span>MICR</span><strong>${MD.escapeHtml(ic.micr || 'N/A')}</strong></div>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    if (fxCards.length > 0) {
+      out += fxCards.map((fc) => {
+        const first = fc.results?.[0];
+        return `
+          <div class="tc-fx-card">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+              <span style="font-size:12px;font-weight:600;color:#81c995">💱 Live Currency Converter</span>
+              <span style="font-size:11px;color:var(--text-secondary)">${MD.escapeHtml(fc.provider)} &bull; ${MD.escapeHtml(fc.date)}</span>
+            </div>
+            ${first ? `
+              <div class="tc-fx-big">${fc.amount} ${MD.escapeHtml(fc.from)} = ${first.converted.toLocaleString('en-IN', { maximumFractionDigits: 4 })} ${MD.escapeHtml(first.code)}</div>
+              <div class="tc-fx-rate">1 ${MD.escapeHtml(fc.from)} = ${first.unitRate} ${MD.escapeHtml(first.code)}</div>
+            ` : ''}
+            ${(fc.results || []).length > 1 ? `
+              <div class="tc-fx-chips">
+                ${fc.results.slice(1).map((r) => `<span class="tc-fx-chip">${r.converted.toLocaleString('en-IN', { maximumFractionDigits: 4 })} ${MD.escapeHtml(r.code)}</span>`).join('')}
+              </div>
+            ` : ''}
+          </div>
+        `;
+      }).join('');
+    }
 
     if (nbCards.length > 0) {
       out += nbCards.map((nc) => `
@@ -2620,6 +3269,7 @@ const ConnectorsUI = {
     });
 
     const gCore = filterList('google');
+    const gOpen = filterList('open');
     const gWork = filterList('workspace');
     const gThird = filterList('thirdparty');
 
@@ -2688,7 +3338,7 @@ const ConnectorsUI = {
                 <button type="button" class="btn btn-secondary btn-sm" onclick="App.navigate('notebooks')">Open Notebooks</button>
                 <a class="btn btn-secondary btn-sm" href="https://notebooklm.google.com/" target="_blank" rel="noopener noreferrer" style="text-decoration:none">Official ↗</a>
               </div>
-            ` : `<span style="font-size:12px;color:var(--text-muted)">${d.id === 'earth' ? 'Zero-Key Free Satellite & Agri' : 'Works with Gemini API Key'}</span>`)}
+            ` : `<span style="font-size:12px;color:var(--text-muted)">${d.group === 'open' || d.id === 'earth' ? '100% Free • Zero-Key • No CORS' : 'Built-in Paid Gemini API Tool'}</span>`)}
             <button type="button" class="conn-try-btn" onclick="ConnectorsUI.tryInChat('${d.handle}')">
               Use ${MD.escapeHtml(d.handle)} &rarr;
             </button>
@@ -2700,12 +3350,17 @@ const ConnectorsUI = {
     return `
       <div class="cust-page-head" style="padding-bottom:12px">
         <h1 class="cust-page-title">Connectors &amp; Extensions</h1>
-        <div class="cust-page-sub">Turn tools ON/OFF and call them in chat using <code>@Search</code>, <code>@CodeRun</code>, <code>@WebReader</code>, <code>@ImageGen</code>, <code>@NotebookLM</code>, <code>@Earth</code> &amp; more</div>
+        <div class="cust-page-sub">Turn tools ON/OFF and call them in chat using <code>@Search</code>, <code>@CodeRun</code>, <code>@WebReader</code>, <code>@ImageGen</code>, <code>@Wiki</code>, <code>@IndiaInfo</code>, <code>@Finance</code>, <code>@GitHub</code> &amp; more</div>
       </div>
 
       ${gCore.length > 0 ? `
-        <div class="conn-group-label">Google Apps, Earth &amp; Search</div>
+        <div class="conn-group-label">Paid Gemini Built-in Tools &amp; Google Apps</div>
         <div class="conn-grid">${gCore.map(renderCard).join('')}</div>
+      ` : ''}
+
+      ${gOpen.length > 0 ? `
+        <div class="conn-group-label" style="margin-top:20px">100% Free &amp; Zero-Key Open Connectors</div>
+        <div class="conn-grid">${gOpen.map(renderCard).join('')}</div>
       ` : ''}
 
       ${gWork.length > 0 ? `
@@ -2928,11 +3583,13 @@ NOTION_CORS_PROXY_URL=https://your-cloudflare-worker.workers.dev
     const q = (match[1] || '').toLowerCase();
     const entries = [];
     for (const d of CONNECTOR_DEFS) {
-      const handles = [d.handle, ...(d.aliases || [])];
-      for (const h of handles) {
-        const matchesQ = !q || d.name.toLowerCase().includes(q) || h.toLowerCase().includes('@' + q) || d.id.includes(q);
-        if (matchesQ) {
-          entries.push({ def: d, handle: h });
+      if (!q) {
+        entries.push({ def: d, handle: d.handle });
+      } else {
+        const handles = [d.handle, ...(d.aliases || [])];
+        const matchedHandle = handles.find((h) => h.toLowerCase().includes('@' + q));
+        if (matchedHandle || d.name.toLowerCase().includes(q) || d.id.includes(q)) {
+          entries.push({ def: d, handle: matchedHandle || d.handle });
         }
       }
     }
@@ -2944,7 +3601,7 @@ NOTION_CORS_PROXY_URL=https://your-cloudflare-worker.workers.dev
 
     entries.sort((a, b) => Number(ConnectorsStore.isEnabled(b.def.id)) - Number(ConnectorsStore.isEnabled(a.def.id)));
 
-    menu.innerHTML = entries.slice(0, 8).map(({ def: d, handle }) => {
+    menu.innerHTML = entries.slice(0, 16).map(({ def: d, handle }) => {
       const on = ConnectorsStore.isEnabled(d.id);
       return `
         <button type="button" class="at-mention-item" onclick="ConnectorsUI.insertMention('${handle}')">

@@ -154,6 +154,12 @@ function createDefaultState() {
           coderun: true,
           webreader: true,
           imagegen: true,
+          wiki: true,
+          indiainfo: true,
+          finance: true,
+          github: true,
+          earth: true,
+          notebooklm: true,
           youtube: false,
           maps: true,
           gmail: false,
@@ -161,7 +167,6 @@ function createDefaultState() {
           calendar: false,
           docs: false,
           weather: true,
-          github: false,
           notion: false
         },
         keys: {
