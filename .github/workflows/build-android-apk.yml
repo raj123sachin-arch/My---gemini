@@ -1,0 +1,294 @@
+name: Build Cherry AI Android APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-android-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup Java 17 (Android Gradle)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Install Capacitor dependencies
+        run: npm install
+
+      - name: Prepare web assets into www/
+        run: npm run prepare:www
+
+      - name: Initialize & Sync Capacitor Android Platform
+        run: |
+          if [ ! -d "android" ]; then
+            npx cap add android
+          fi
+          npx cap sync android
+
+      - name: Apply Custom Cherry AI App Icon
+        run: |
+          node << 'EOF'
+          const fs = require('fs');
+          const path = require('path');
+          const { execSync } = require('child_process');
+
+          const srcIcon = fs.existsSync('icon-512.png') ? 'icon-512.png' : (fs.existsSync('icon-192.png') ? 'icon-192.png' : null);
+          const maskIcon = fs.existsSync('icon-maskable-512.png') ? 'icon-maskable-512.png' : srcIcon;
+
+          if (!srcIcon) {
+            console.log('No custom icon PNG found, skipping.');
+            process.exit(0);
+          }
+
+          let hasConvert = false;
+          try {
+            execSync('command -v convert', { stdio: 'ignore' });
+            hasConvert = true;
+          } catch (e) {}
+
+          const densities = [
+            { name: 'mdpi', legacy: 48, fg: 108 },
+            { name: 'hdpi', legacy: 72, fg: 162 },
+            { name: 'xhdpi', legacy: 96, fg: 216 },
+            { name: 'xxhdpi', legacy: 144, fg: 324 },
+            { name: 'xxxhdpi', legacy: 192, fg: 432 }
+          ];
+
+          for (const d of densities) {
+            const dir = path.join('android/app/src/main/res', 'mipmap-' + d.name);
+            fs.mkdirSync(dir, { recursive: true });
+            const outLegacy = path.join(dir, 'ic_launcher.png');
+            const outRound = path.join(dir, 'ic_launcher_round.png');
+            const outFg = path.join(dir, 'ic_launcher_foreground.png');
+
+            if (hasConvert) {
+              try {
+                execSync(`convert "${srcIcon}" -resize ${d.legacy}x${d.legacy}! "${outLegacy}"`);
+                execSync(`convert "${srcIcon}" -resize ${d.legacy}x${d.legacy}! "${outRound}"`);
+                execSync(`convert "${maskIcon}" -resize ${d.fg}x${d.fg}! "${outFg}"`);
+              } catch (err) {
+                fs.copyFileSync(srcIcon, outLegacy);
+                fs.copyFileSync(srcIcon, outRound);
+                fs.copyFileSync(maskIcon, outFg);
+              }
+            } else {
+              fs.copyFileSync(srcIcon, outLegacy);
+              fs.copyFileSync(srcIcon, outRound);
+              fs.copyFileSync(maskIcon, outFg);
+            }
+          }
+
+          const valuesDir = 'android/app/src/main/res/values';
+          fs.mkdirSync(valuesDir, { recursive: true });
+          const bgXml = [
+            '<?xml version="1.0" encoding="utf-8"?>',
+            '<resources>',
+            '    <color name="ic_launcher_background">#1B1035</color>',
+            '</resources>'
+          ].join('\n');
+          fs.writeFileSync(path.join(valuesDir, 'ic_launcher_background.xml'), bgXml, 'utf8');
+
+          const anydpiDir = 'android/app/src/main/res/mipmap-anydpi-v26';
+          fs.mkdirSync(anydpiDir, { recursive: true });
+          const adaptiveXml = [
+            '<?xml version="1.0" encoding="utf-8"?>',
+            '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">',
+            '    <background android:drawable="@color/ic_launcher_background"/>',
+            '    <foreground android:drawable="@mipmap/ic_launcher_foreground"/>',
+            '</adaptive-icon>'
+          ].join('\n');
+          fs.writeFileSync(path.join(anydpiDir, 'ic_launcher.xml'), adaptiveXml, 'utf8');
+          fs.writeFileSync(path.join(anydpiDir, 'ic_launcher_round.xml'), adaptiveXml, 'utf8');
+
+          for (const oldFile of [
+            'android/app/src/main/res/drawable/ic_launcher_foreground.xml',
+            'android/app/src/main/res/drawable-v24/ic_launcher_foreground.xml',
+            'android/app/src/main/res/drawable/ic_launcher_background.xml'
+          ]) {
+            if (fs.existsSync(oldFile)) fs.unlinkSync(oldFile);
+          }
+          console.log('Custom Cherry AI icon applied successfully!');
+          EOF
+
+      - name: Configure Native Permissions, Intents & Share Menu in AndroidManifest.xml
+        run: |
+          node << 'EOF'
+          const fs = require('fs');
+          const mp = 'android/app/src/main/AndroidManifest.xml';
+          let xml = fs.readFileSync(mp, 'utf8');
+          const perms = [
+            'android.permission.INTERNET',
+            'android.permission.CAMERA',
+            'android.permission.RECORD_AUDIO',
+            'android.permission.MODIFY_AUDIO_SETTINGS',
+            'android.permission.VIBRATE',
+            'android.permission.CALL_PHONE',
+            'com.android.alarm.permission.SET_ALARM'
+          ];
+          for (const p of perms) {
+            if (!xml.includes(p)) {
+              xml = xml.replace('<application', '    <uses-permission android:name="' + p + '" />\n    <application');
+            }
+          }
+          if (!xml.includes('<queries>')) {
+            const queriesBlock = [
+              '    <queries>',
+              '        <intent><action android:name="android.intent.action.DIAL" /><data android:scheme="tel" /></intent>',
+              '        <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="https" /></intent>',
+              '        <intent><action android:name="android.intent.action.SENDTO" /><data android:scheme="smsto" /></intent>',
+              '        <package android:name="com.whatsapp" />',
+              '        <package android:name="com.whatsapp.w4b" />',
+              '    </queries>',
+              ''
+            ].join('\n');
+            xml = xml.replace('</manifest>', queriesBlock + '</manifest>');
+          }
+          if (!xml.includes('android.intent.action.SEND')) {
+            const shareIntent = [
+              '            <intent-filter>',
+              '                <action android:name="android.intent.action.SEND" />',
+              '                <category android:name="android.intent.category.DEFAULT" />',
+              '                <data android:mimeType="text/plain" />',
+              '            </intent-filter>',
+              '            <intent-filter>',
+              '                <action android:name="android.intent.action.SEND" />',
+              '                <category android:name="android.intent.category.DEFAULT" />',
+              '                <data android:mimeType="image/*" />',
+              '            </intent-filter>',
+              ''
+            ].join('\n');
+            xml = xml.replace('</activity>', shareIntent + '        </activity>');
+          }
+          fs.writeFileSync(mp, xml, 'utf8');
+          console.log('AndroidManifest.xml patched!');
+          EOF
+
+      - name: Patch MainActivity for External Intents & Back Button Exit
+        run: |
+          node << 'EOF'
+          const fs = require('fs');
+          const path = require('path');
+          const actFile = path.join('android/app/src/main/java/com/sachin/cherryai', 'MainActivity.java');
+          if (fs.existsSync(actFile)) {
+            const javaCode = [
+              'package com.sachin.cherryai;',
+              '',
+              'import android.content.Intent;',
+              'import android.net.Uri;',
+              'import android.os.Bundle;',
+              'import android.webkit.WebResourceRequest;',
+              'import android.webkit.WebView;',
+              'import android.widget.Toast;',
+              'import androidx.activity.OnBackPressedCallback;',
+              'import com.getcapacitor.BridgeActivity;',
+              'import com.getcapacitor.BridgeWebViewClient;',
+              '',
+              'public class MainActivity extends BridgeActivity {',
+              '    private long lastBackPressTime = 0;',
+              '',
+              '    @Override',
+              '    public void onCreate(Bundle savedInstanceState) {',
+              '        super.onCreate(savedInstanceState);',
+              '        handleShareIntent(getIntent());',
+              '',
+              '        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {',
+              '            @Override',
+              '            public void handleOnBackPressed() {',
+              '                long now = System.currentTimeMillis();',
+              '                if (now - lastBackPressTime < 2000) {',
+              '                    finish();',
+              '                } else {',
+              '                    lastBackPressTime = now;',
+              '                    if (MainActivity.this.bridge != null && MainActivity.this.bridge.getWebView() != null) {',
+              '                        MainActivity.this.bridge.getWebView().evaluateJavascript("document.dispatchEvent(new KeyboardEvent(\x27keydown\x27, {key: \x27Escape\x27, bubbles: true}));", null);',
+              '                    }',
+              '                    Toast.makeText(MainActivity.this, "Press Back again to exit", Toast.LENGTH_SHORT).show();',
+              '                }',
+              '            }',
+              '        });',
+              '    }',
+              '',
+              '    @Override',
+              '    protected void onNewIntent(Intent intent) {',
+              '        super.onNewIntent(intent);',
+              '        setIntent(intent);',
+              '        handleShareIntent(intent);',
+              '    }',
+              '',
+              '    @Override',
+              '    public void onStart() {',
+              '        super.onStart();',
+              '        if (this.bridge != null && this.bridge.getWebView() != null) {',
+              '            this.bridge.getWebView().setWebViewClient(new BridgeWebViewClient(this.bridge) {',
+              '                @Override',
+              '                public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {',
+              '                    Uri uri = request.getUrl();',
+              '                    String scheme = uri.getScheme() != null ? uri.getScheme().toLowerCase() : "";',
+              '                    String urlStr = uri.toString();',
+              '                    if (scheme.equals("tel") || scheme.equals("sms") || scheme.equals("smsto") || scheme.equals("mailto") || scheme.equals("whatsapp") || urlStr.startsWith("https://wa.me/")) {',
+              '                        try {',
+              '                            Intent i = new Intent(Intent.ACTION_VIEW, uri);',
+              '                            startActivity(i);',
+              '                            return true;',
+              '                        } catch (Exception ignored) {}',
+              '                    } else if (scheme.equals("intent")) {',
+              '                        try {',
+              '                            Intent i = Intent.parseUri(urlStr, Intent.URI_INTENT_SCHEME);',
+              '                            if (i != null) {',
+              '                                startActivity(i);',
+              '                                return true;',
+              '                            }',
+              '                        } catch (Exception ignored) {}',
+              '                    }',
+              '                    return super.shouldOverrideUrlLoading(view, request);',
+              '                }',
+              '            });',
+              '        }',
+              '    }',
+              '',
+              '    private void handleShareIntent(Intent intent) {',
+              '        if (intent == null) return;',
+              '        String action = intent.getAction();',
+              '        String type = intent.getType();',
+              '        if (Intent.ACTION_SEND.equals(action) && "text/plain".equals(type)) {',
+              '            String sharedText = intent.getStringExtra(Intent.EXTRA_TEXT);',
+              '            if (sharedText != null && this.bridge != null && this.bridge.getWebView() != null) {',
+              '                final String encoded = Uri.encode(sharedText);',
+              '                this.bridge.getWebView().postDelayed(() -> {',
+              '                    if (this.bridge != null && this.bridge.getWebView() != null) {',
+              '                        this.bridge.getWebView().evaluateJavascript("window.ShareInbox && ShareInbox.receiveNativeText(decodeURIComponent(\x27" + encoded + "\x27));", null);',
+              '                    }',
+              '                }, 900);',
+              '            }',
+              '        }',
+              '    }',
+              '}'
+            ].join('\n');
+            fs.writeFileSync(actFile, javaCode, 'utf8');
+            console.log('MainActivity.java updated!');
+          }
+          EOF
+
+      - name: Build Debug Android APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Upload Cherry AI APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Cherry-AI-Android-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30
