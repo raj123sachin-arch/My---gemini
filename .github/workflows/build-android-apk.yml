@@ -29,7 +29,7 @@ jobs:
       - name: Prepare web assets into www/
         run: npm run prepare:www
 
-      - name: Hide Quick Marathi Pills on Home Screen
+      - name: Hide Entire Quick Marathi Pills Bar on Home Screen
         run: |
           node << 'EOF'
           const fs = require('fs');
@@ -39,33 +39,70 @@ jobs:
             const hideScript = [
               '<script>',
               '(function(){',
-              '  var targets = ["मराठीत भाषांतर करा", "अर्ज लिहा", "आजचा हिशोब"];',
+              '  var targets = [',
+              '    "मराठीत भाषांतर करा",',
+              '    "अर्ज लिहा",',
+              '    "आजचा हिशोब",',
+              '    "सारांश द्या",',
+              '    "नागपूर हवामान",',
+              '    "इंग्रजी सुधारा"',
+              '  ];',
+              '  function isSafePillContainer(el) {',
+              '    if (!el || el === document.body || el === document.documentElement) return false;',
+              '    if (el.querySelector("input, textarea")) return false;',
+              '    var fullText = el.textContent || "";',
+              '    if (fullText.indexOf("Ask away") !== -1 || fullText.indexOf("Create an image") !== -1) return false;',
+              '    var hasModeBtn = Array.from(el.querySelectorAll("button, a, div, span")).some(function(child) {',
+              '      var ct = (child.textContent || "").trim();',
+              '      return ct === "Chat" || ct === "Task";',
+              '    });',
+              '    if (hasModeBtn) return false;',
+              '    return true;',
+              '  }',
               '  function hideQuickPills() {',
               '    document.querySelectorAll("button, a, div, span").forEach(function(el) {',
               '      var t = (el.textContent || "").trim();',
-              '      if (t.length > 0 && t.length <= 35 && targets.some(function(x){ return t.indexOf(x) !== -1; })) {',
+              '      if (t.length > 0 && t.length <= 40 && targets.some(function(x){ return t.indexOf(x) !== -1; })) {',
               '        var btn = el.closest("button") || el;',
-              '        if ((btn.textContent || "").trim().length <= 40) {',
-              '          btn.style.display = "none";',
-              '          var parent = btn.parentElement;',
-              '          if (parent && parent.children.length >= 2 && parent.children.length <= 4) {',
-              '            var allHidden = Array.from(parent.children).every(function(c) { return c.style.display === "none"; });',
-              '            if (allHidden) parent.style.display = "none";',
+              '        if ((btn.textContent || "").trim().length <= 45) {',
+              '          btn.style.setProperty("display", "none", "important");',
+              '          var container = btn.parentElement;',
+              '          if (container && container.tagName === "LI" && container.parentElement) {',
+              '            container = container.parentElement;',
+              '          }',
+              '          if (isSafePillContainer(container)) {',
+              '            container.style.setProperty("display", "none", "important");',
+              '            if (container.parentElement && container.parentElement.children.length === 1 && isSafePillContainer(container.parentElement)) {',
+              '              container.parentElement.style.setProperty("display", "none", "important");',
+              '            }',
+              '          } else if (container) {',
+              '            Array.from(container.children).forEach(function(sib) {',
+              '              var st = (sib.textContent || "").trim();',
+              '              if (st.length > 0 && st.length <= 40 && /[\u0900-\u097F]/.test(st)) {',
+              '                sib.style.setProperty("display", "none", "important");',
+              '              }',
+              '            });',
               '          }',
               '        }',
               '      }',
               '    });',
               '  }',
+              '  hideQuickPills();',
               '  document.addEventListener("DOMContentLoaded", hideQuickPills);',
-              '  setTimeout(hideQuickPills, 300);',
+              '  setTimeout(hideQuickPills, 200);',
+              '  setTimeout(hideQuickPills, 800);',
               '  new MutationObserver(hideQuickPills).observe(document.documentElement, { childList: true, subtree: true });',
               '})();',
               '</script>'
             ].join('\n');
             if (!html.includes('hideQuickPills')) {
-              html = html.replace('</body>', hideScript + '\n</body>');
+              if (html.includes('</body>')) {
+                html = html.replace('</body>', hideScript + '\n</body>');
+              } else {
+                html = html + '\n' + hideScript;
+              }
               fs.writeFileSync(htmlPath, html, 'utf8');
-              console.log('Quick pills hidden in www/index.html!');
+              console.log('Entire quick pills bar hidden in www/index.html!');
             }
           }
           EOF
