@@ -29,6 +29,47 @@ jobs:
       - name: Prepare web assets into www/
         run: npm run prepare:www
 
+      - name: Hide Quick Marathi Pills on Home Screen
+        run: |
+          node << 'EOF'
+          const fs = require('fs');
+          const htmlPath = 'www/index.html';
+          if (fs.existsSync(htmlPath)) {
+            let html = fs.readFileSync(htmlPath, 'utf8');
+            const hideScript = [
+              '<script>',
+              '(function(){',
+              '  var targets = ["मराठीत भाषांतर करा", "अर्ज लिहा", "आजचा हिशोब"];',
+              '  function hideQuickPills() {',
+              '    document.querySelectorAll("button, a, div, span").forEach(function(el) {',
+              '      var t = (el.textContent || "").trim();',
+              '      if (t.length > 0 && t.length <= 35 && targets.some(function(x){ return t.indexOf(x) !== -1; })) {',
+              '        var btn = el.closest("button") || el;',
+              '        if ((btn.textContent || "").trim().length <= 40) {',
+              '          btn.style.display = "none";',
+              '          var parent = btn.parentElement;',
+              '          if (parent && parent.children.length >= 2 && parent.children.length <= 4) {',
+              '            var allHidden = Array.from(parent.children).every(function(c) { return c.style.display === "none"; });',
+              '            if (allHidden) parent.style.display = "none";',
+              '          }',
+              '        }',
+              '      }',
+              '    });',
+              '  }',
+              '  document.addEventListener("DOMContentLoaded", hideQuickPills);',
+              '  setTimeout(hideQuickPills, 300);',
+              '  new MutationObserver(hideQuickPills).observe(document.documentElement, { childList: true, subtree: true });',
+              '})();',
+              '</script>'
+            ].join('\n');
+            if (!html.includes('hideQuickPills')) {
+              html = html.replace('</body>', hideScript + '\n</body>');
+              fs.writeFileSync(htmlPath, html, 'utf8');
+              console.log('Quick pills hidden in www/index.html!');
+            }
+          }
+          EOF
+
       - name: Initialize & Sync Capacitor Android Platform
         run: |
           if [ ! -d "android" ]; then
@@ -174,7 +215,7 @@ jobs:
           console.log('AndroidManifest.xml patched!');
           EOF
 
-      - name: Patch MainActivity for External Intents & Back Button Exit
+      - name: Patch MainActivity for External Intents & Step-by-Step Back Button
         run: |
           node << 'EOF'
           const fs = require('fs');
@@ -205,15 +246,39 @@ jobs:
               '        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {',
               '            @Override',
               '            public void handleOnBackPressed() {',
-              '                long now = System.currentTimeMillis();',
-              '                if (now - lastBackPressTime < 2000) {',
-              '                    finish();',
+              '                if (MainActivity.this.bridge != null && MainActivity.this.bridge.getWebView() != null) {',
+              '                    String js = "(function(){" +',
+              '                        "var btns = Array.from(document.querySelectorAll(\x27button, [role=button], a\x27));" +',
+              '                        "for (var i = 0; i < btns.length; i++) {" +',
+              '                        "  var b = btns[i];" +',
+              '                        "  var r = b.getBoundingClientRect();" +',
+              '                        "  if (r.width === 0 || r.height === 0 || r.top > 130) continue;" +',
+              '                        "  var st = window.getComputedStyle(b);" +',
+              '                        "  if (st.display === \x27none\x27 || st.visibility === \x27hidden\x27 || st.opacity === \x270\x27) continue;" +',
+              '                        "  var txt = (b.innerText || \x27\x27).trim();" +',
+              '                        "  var lbl = ((b.getAttribute(\x27aria-label\x27) || \x27\x27) + \x27 \x27 + (b.getAttribute(\x27title\x27) || \x27\x27) + \x27 \x27 + (b.id || \x27\x27) + \x27 \x27 + (b.className || \x27\x27) + \x27 \x27 + (b.getAttribute(\x27onclick\x27) || \x27\x27)).toLowerCase();" +',
+              '                        "  var isTopLeftArrow = (r.left >= 42 && r.left <= 140 && r.width <= 64 && r.height <= 64 && txt === \x27\x27 && b.querySelector(\x27svg\x27));" +',
+              '                        "  if (txt === \x27\\u2190\x27 || txt === \x27<\x27 || txt === \x27\\u2039\x27 || lbl.indexOf(\x27back\x27) !== -1 || isTopLeftArrow) {" +',
+              '                        "    b.click(); return \x27HANDLED\x27;" +',
+              '                        "  }" +',
+              '                        "}" +',
+              '                        "return \x27EXIT\x27;" +',
+              '                        "})();";',
+              '                    MainActivity.this.bridge.getWebView().evaluateJavascript(js, value -> {',
+              '                        if (value != null && value.contains("HANDLED")) {',
+              '                            return;',
+              '                        }',
+              '                        long now = System.currentTimeMillis();',
+              '                        if (now - lastBackPressTime < 2000) {',
+              '                            finish();',
+              '                        } else {',
+              '                            lastBackPressTime = now;',
+              '                            MainActivity.this.bridge.getWebView().evaluateJavascript("document.dispatchEvent(new KeyboardEvent(\x27keydown\x27, {key: \x27Escape\x27, bubbles: true}));", null);',
+              '                            Toast.makeText(MainActivity.this, "Press Back again to exit", Toast.LENGTH_SHORT).show();',
+              '                        }',
+              '                    });',
               '                } else {',
-              '                    lastBackPressTime = now;',
-              '                    if (MainActivity.this.bridge != null && MainActivity.this.bridge.getWebView() != null) {',
-              '                        MainActivity.this.bridge.getWebView().evaluateJavascript("document.dispatchEvent(new KeyboardEvent(\x27keydown\x27, {key: \x27Escape\x27, bubbles: true}));", null);',
-              '                    }',
-              '                    Toast.makeText(MainActivity.this, "Press Back again to exit", Toast.LENGTH_SHORT).show();',
+              '                    finish();',
               '                }',
               '            }',
               '        });',
