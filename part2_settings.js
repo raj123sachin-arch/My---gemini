@@ -34,6 +34,8 @@ const SettingsUI = {
       tasks: () => this._renderTaskSettings(),
       voice: () => this._renderVoice(),
       notebook_settings: () => this._renderNotebookSettings(),
+      pin_lock: () => this._renderPinLock(),
+      import_history: () => this._renderImportHistory(),
       import_memory: () => this._renderImportMemory(),
       activity: () => this._renderActivity(),
       about: () => this._renderAbout()
@@ -137,10 +139,40 @@ const SettingsUI = {
             <div class="settings-row-left"><i data-lucide="book-open"></i><span class="settings-label">Gemini Notebook</span></div>
             <i data-lucide="chevron-right" style="width:18px;height:18px;color:var(--text-secondary)"></i>
           </button>
+          <button class="settings-row clickable" onclick="SettingsUI.render('pin_lock')">
+            <div class="settings-row-left">
+              <i data-lucide="lock"></i>
+              <div>
+                <div class="settings-label">App PIN Lock (4-Digit)</div>
+                <div class="settings-desc">${typeof PinLock !== 'undefined' && PinLock.isEnabled() ? '🔒 चालू (API Key व चॅट्स सुरक्षित)' : 'बंद — ४-अंकी पासवर्ड लॉक लावा'}</div>
+              </div>
+            </div>
+            <i data-lucide="chevron-right" style="width:18px;height:18px;color:var(--text-secondary)"></i>
+          </button>
+          <div class="settings-row">
+            <div class="settings-row-left">
+              <i data-lucide="smartphone"></i>
+              <div>
+                <div class="settings-label">Mobile Haptics</div>
+                <div class="settings-desc">बटने दाबताना व उत्तर पूर्ण झाल्यावर हलके व्हायब्रेशन</div>
+              </div>
+            </div>
+            <button type="button" class="switch ${Store.state.settings.haptics !== false ? 'on' : ''}" onclick="SettingsUI.toggleHaptics()"></button>
+          </div>
         </div>
 
         <div class="section-heading">Data and privacy</div>
         <div class="settings-group">
+          <button class="settings-row clickable" onclick="SettingsUI.render('import_history')">
+            <div class="settings-row-left">
+              <i data-lucide="file-up"></i>
+              <div>
+                <div class="settings-label">Import Chat History (JSON/HTML)</div>
+                <div class="settings-desc">Google Takeout मधील जुनी Gemini हिस्ट्री (HTML/JSON) अपलोड करा</div>
+              </div>
+            </div>
+            <i data-lucide="chevron-right" style="width:18px;height:18px;color:var(--text-secondary)"></i>
+          </button>
           <button class="settings-row clickable" onclick="SettingsUI.render('import_memory')">
             <div class="settings-row-left"><i data-lucide="upload"></i><span class="settings-label">Import memory</span></div>
             <i data-lucide="chevron-right" style="width:18px;height:18px;color:var(--text-secondary)"></i>
@@ -1047,12 +1079,288 @@ const SettingsUI = {
     document.getElementById('input-json-import')?.click();
   },
 
+  toggleHaptics() {
+    Store.state.settings.haptics = !(Store.state.settings.haptics !== false);
+    Store.save();
+    if (Store.state.settings.haptics) App.haptic(15);
+    this.render('main');
+  },
+
+  /* ---------- 4-DIGIT APP PIN LOCK SETTINGS ---------- */
+  _renderPinLock() {
+    const enabled = typeof PinLock !== 'undefined' && PinLock.isEnabled();
+    return `
+      ${this._topBar('App PIN Lock (4-Digit)')}
+      <div class="page-scroll">
+        <div class="card">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px">
+            <div>
+              <div style="font-size:16px;font-weight:600">${enabled ? '🔒 PIN Lock चालू आहे' : '🔓 PIN Lock बंद आहे'}</div>
+              <div style="font-size:13px;color:var(--text-secondary);margin-top:3px">
+                ॲप उघडताना ४-अंकी PIN विचारला जाईल — तुझी API Key, वैयक्तिक मेमरी व चॅट्स सुरक्षित राहतील.
+              </div>
+            </div>
+          </div>
+          ${enabled ? `
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+              <button type="button" class="btn btn-primary btn-sm" onclick="PinLock.showLockScreen()">🔒 आत्ताच लॉक करा</button>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="SettingsUI.openSetPinModal(true)">PIN बदला</button>
+              <button type="button" class="btn btn-danger btn-sm" onclick="SettingsUI.openRemovePinModal()">PIN काढा</button>
+            </div>
+          ` : `
+            <button type="button" class="btn btn-primary btn-block" style="margin-top:10px" onclick="SettingsUI.openSetPinModal(false)">
+              ४-अंकी PIN सेट करा
+            </button>
+          `}
+        </div>
+        <div class="card" style="font-size:12.5px;color:var(--text-secondary);line-height:1.55">
+          <strong>टीप:</strong> हा PIN फक्त या डिव्हाइसवर हॅश स्वरूपात सेव्ह असतो. लक्षात राहील असा ४-अंकी नंबर निवडा.
+        </div>
+      </div>
+    `;
+  },
+
+  openSetPinModal(isChange = false) {
+    App.openModal(isChange ? '४-अंकी PIN बदला' : 'नवीन ४-अंकी PIN सेट करा', `
+      ${isChange ? `
+        <div class="field">
+          <label>सध्याचा जुना PIN</label>
+          <input id="pin-old-in" type="password" inputmode="numeric" maxlength="4" class="input" placeholder="••••" />
+        </div>
+      ` : ''}
+      <div class="field">
+        <label>नवीन ४-अंकी PIN</label>
+        <input id="pin-new-in" type="password" inputmode="numeric" maxlength="4" class="input" placeholder="उदा. 1234" />
+      </div>
+      <div class="field">
+        <label>पुन्हा टाका (Confirm PIN)</label>
+        <input id="pin-conf-in" type="password" inputmode="numeric" maxlength="4" class="input" placeholder="••••" />
+      </div>
+      <button type="button" class="btn btn-primary btn-block" onclick="SettingsUI.saveNewPin(${isChange ? 'true' : 'false'})">PIN सेव्ह करा</button>
+    `);
+  },
+
+  saveNewPin(isChange = false) {
+    if (isChange) {
+      const oldP = (document.getElementById('pin-old-in')?.value || '').trim();
+      if (PinLock.hashPin(oldP) !== Store.state.settings.pinLock.hash) {
+        return App.toast('जुना PIN चुकला आहे.');
+      }
+    }
+    const p1 = (document.getElementById('pin-new-in')?.value || '').trim();
+    const p2 = (document.getElementById('pin-conf-in')?.value || '').trim();
+    if (!/^\d{4}$/.test(p1)) return App.toast('फक्त ४ अंकी (0-9) PIN टाका.');
+    if (p1 !== p2) return App.toast('दोन्ही PIN जुळले नाहीत.');
+
+    Store.state.settings.pinLock = { enabled: true, hash: PinLock.hashPin(p1) };
+    Store.save();
+    App.closeModal();
+    this.render('pin_lock');
+    App.toast('🔒 ४-अंकी App PIN Lock सुरू झालं!');
+  },
+
+  openRemovePinModal() {
+    App.openModal('PIN Lock बंद करा', `
+      <div class="field">
+        <label>खात्रीसाठी सध्याचा ४-अंकी PIN टाका</label>
+        <input id="pin-rem-in" type="password" inputmode="numeric" maxlength="4" class="input" placeholder="••••" />
+      </div>
+      <button type="button" class="btn btn-danger btn-block" onclick="SettingsUI.confirmRemovePin()">PIN काढा</button>
+    `);
+  },
+
+  confirmRemovePin() {
+    const p = (document.getElementById('pin-rem-in')?.value || '').trim();
+    if (PinLock.hashPin(p) !== Store.state.settings.pinLock.hash) {
+      return App.toast('चुकीचा PIN.');
+    }
+    Store.state.settings.pinLock = { enabled: false, hash: '' };
+    Store.save();
+    App.closeModal();
+    this.render('pin_lock');
+    App.toast('🔓 App PIN Lock बंद केलं');
+  },
+
+  /* ---------- IMPORT GEMINI CHAT HISTORY (GOOGLE TAKEOUT HTML / JSON) ---------- */
+  _renderImportHistory() {
+    return `
+      ${this._topBar('Import Chat History')}
+      <div class="page-scroll">
+        <div class="card">
+          <div style="font-size:16px;font-weight:600;margin-bottom:6px">Google Takeout मधील जुनी Gemini हिस्ट्री आणा</div>
+          <div style="font-size:13.5px;color:var(--text-secondary);line-height:1.6;margin-bottom:14px">
+            <strong>takeout.google.com</strong> वरून <em>My Activity &rarr; Gemini Apps</em> ची डाऊनलोड केलेली <code>MyActivity.html</code> किंवा <code>MyActivity.json</code> (किंवा Cherry / ChatGPT JSON) फाईल निवडा. सर्व जुनी संभाषणे थेट डाव्या साईडबारमध्ये सेव्ह होऊन वाचता येतील!
+          </div>
+          <button type="button" class="btn btn-primary btn-block" onclick="SettingsUI.triggerJsonImport('history')">
+            <i data-lucide="upload" style="width:16px;height:16px"></i>
+            <span>Import Chat History (JSON / HTML)</span>
+          </button>
+        </div>
+
+        <div class="card" style="font-size:13px;color:var(--text-secondary);line-height:1.65">
+          <div style="font-weight:600;color:var(--text-primary);margin-bottom:6px">समर्थित फाईल फॉरमॅट्स (Supported Formats):</div>
+          <div>1. <strong>Google Takeout HTML:</strong> <code>MyActivity.html</code> (Gemini Apps Activity)</div>
+          <div>2. <strong>Google Takeout JSON:</strong> <code>MyActivity.json</code> (Gemini Apps Activity)</div>
+          <div>3. <strong>Cherry AI / ChatGPT JSON:</strong> <code>conversations.json</code> किंवा Cherry बॅकअप</div>
+        </div>
+      </div>
+    `;
+  },
+
+  _parseGoogleTakeoutHtml(htmlText) {
+    const doc = new DOMParser().parseFromString(htmlText, 'text/html');
+    const cells = Array.from(doc.querySelectorAll('.outer-cell, .mdl-grid'));
+    const imported = [];
+    const seen = new Set();
+
+    for (const cell of cells) {
+      const contentCell = cell.querySelector('.content-cell') || cell;
+      const rawLines = (contentCell.innerText || contentCell.textContent || '')
+        .split(/\n+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (rawLines.length === 0) continue;
+
+      const promptLine = rawLines.find((l) => /^Prompted\s+/i.test(l)) || rawLines[0];
+      const promptClean = promptLine.replace(/^Prompted\s+/i, '').trim();
+      if (!promptClean || promptClean.length < 2) continue;
+
+      const dateLine = rawLines.find((l) => /\b\d{4}\b.*(?:AM|PM|GMT|IST|UTC|\d{2}:\d{2})/i.test(l)) || '';
+      const ts = dateLine ? (Date.parse(dateLine) || Date.now()) : Date.now();
+
+      const rest = rawLines.filter((l) =>
+        l !== promptLine &&
+        l !== dateLine &&
+        !/^(Products?:|Gemini Apps|Why is this here|Details:?)/i.test(l)
+      );
+      const replyClean = rest.join('\n\n').trim() || '(Takeout entry imported — response text not included in this cell)';
+
+      const dedupKey = promptClean.slice(0, 60) + '|' + dateLine;
+      if (seen.has(dedupKey)) continue;
+      seen.add(dedupKey);
+
+      imported.push({
+        id: Store.uid('chat'),
+        title: `📜 ${promptClean.slice(0, 40)}`,
+        pinned: false,
+        unread: false,
+        updatedAt: ts,
+        messages: [
+          { id: Store.uid('m'), role: 'user', text: promptClean, ts },
+          { id: Store.uid('m'), role: 'model', text: replyClean, modelLabel: 'Gemini Takeout', ts: ts + 1000 }
+        ]
+      });
+    }
+    return imported;
+  },
+
+  _parseGoogleTakeoutJson(arr) {
+    const imported = [];
+    const stripHtml = (h) => {
+      try {
+        const d = new DOMParser().parseFromString(String(h || ''), 'text/html');
+        return (d.body.innerText || d.body.textContent || '').trim();
+      } catch (_) {
+        return String(h || '').replace(/<[^>]+>/g, ' ').trim();
+      }
+    };
+
+    for (const item of arr) {
+      if (!item || typeof item !== 'object') continue;
+
+      if (Array.isArray(item.messages) && item.messages.length > 0) {
+        imported.push({
+          id: Store.uid('chat'),
+          title: item.title || 'Imported chat',
+          pinned: !!item.pinned,
+          unread: false,
+          updatedAt: item.updatedAt || Date.now(),
+          messages: item.messages
+        });
+        continue;
+      }
+
+      if (item.mapping && typeof item.mapping === 'object') {
+        const msgs = [];
+        for (const node of Object.values(item.mapping)) {
+          const m = node?.message;
+          const role = m?.author?.role;
+          const parts = m?.content?.parts;
+          if ((role === 'user' || role === 'assistant') && Array.isArray(parts)) {
+            const txt = parts.filter((p) => typeof p === 'string').join('\n').trim();
+            if (txt) {
+              msgs.push({
+                id: Store.uid('m'),
+                role: role === 'user' ? 'user' : 'model',
+                text: txt,
+                modelLabel: role === 'assistant' ? 'Imported' : undefined,
+                ts: Math.round((m.create_time || Date.now() / 1000) * 1000)
+              });
+            }
+          }
+        }
+        if (msgs.length > 0) {
+          imported.push({
+            id: Store.uid('chat'),
+            title: `📜 ${(item.title || msgs[0].text || 'Imported chat').slice(0, 42)}`,
+            pinned: false,
+            unread: false,
+            updatedAt: Math.round((item.update_time || Date.now() / 1000) * 1000),
+            messages: msgs
+          });
+        }
+        continue;
+      }
+
+      if (typeof item.title === 'string' && (item.time || item.safeHtmlItem || item.header)) {
+        const promptClean = item.title.replace(/^Prompted\s+/i, '').trim();
+        if (!promptClean) continue;
+        const ts = item.time ? (Date.parse(item.time) || Date.now()) : Date.now();
+        let replyText = '';
+        if (Array.isArray(item.safeHtmlItem)) {
+          replyText = item.safeHtmlItem.map((x) => stripHtml(x?.html || '')).filter(Boolean).join('\n\n');
+        } else if (Array.isArray(item.subtitles)) {
+          replyText = item.subtitles.map((s) => s?.name || '').filter(Boolean).join('\n');
+        }
+        imported.push({
+          id: Store.uid('chat'),
+          title: `📜 ${promptClean.slice(0, 40)}`,
+          pinned: false,
+          unread: false,
+          updatedAt: ts,
+          messages: [
+            { id: Store.uid('m'), role: 'user', text: promptClean, ts },
+            { id: Store.uid('m'), role: 'model', text: replyText || '(Response not included in Takeout JSON)', modelLabel: 'Gemini Takeout', ts: ts + 1000 }
+          ]
+        });
+      }
+    }
+    return imported;
+  },
+
   handleJsonImportFile(file, inputEl) {
     if (!file) return;
+    const lowerName = (file.name || '').toLowerCase();
     const reader = new FileReader();
     reader.onload = () => {
+      const rawStr = String(reader.result || '');
       try {
-        const parsed = JSON.parse(reader.result);
+        // Branch 1: HTML file (Google Takeout MyActivity.html)
+        if (lowerName.endsWith('.html') || lowerName.endsWith('.htm') || /^\s*<!doctype\s+html|<html[\s>]/i.test(rawStr)) {
+          const importedChats = this._parseGoogleTakeoutHtml(rawStr);
+          if (importedChats.length === 0) {
+            App.toast('या HTML फाईलमध्ये Gemini चॅट नोंदी सापडल्या नाहीत.');
+            return;
+          }
+          Store.state.chats = [...importedChats.slice(0, 200), ...Store.state.chats];
+          Store.save();
+          ChatUI.renderSidebarChats();
+          App.toast(`✓ Google Takeout HTML मधून ${Math.min(importedChats.length, 200)} जुनी संभाषणे इम्पोर्ट झाली!`, 4200);
+          return;
+        }
+
+        // Branch 2: JSON file (Cherry Full Backup, Cherry Chats, ChatGPT, or Google Takeout MyActivity.json)
+        const parsed = JSON.parse(rawStr);
         if (this._jsonImportMode === 'full' && parsed.settings && Array.isArray(parsed.chats)) {
           const keepPrimary = Store.state.api.primaryKey;
           const keepSecondary = Store.state.api.secondaryKey;
@@ -1066,30 +1374,20 @@ const SettingsUI = {
           KnowledgeUI.renderSidebarNotebooks();
           App.toast('Full workspace restored!');
           this.render('activity');
-        } else if (Array.isArray(parsed.chats) || Array.isArray(parsed)) {
-          const arr = Array.isArray(parsed) ? parsed : parsed.chats;
-          let count = 0;
-          for (const c of arr) {
-            if (c && Array.isArray(c.messages)) {
-              Store.state.chats.push({
-                id: Store.uid('chat'),
-                title: c.title || 'Imported chat',
-                pinned: !!c.pinned,
-                unread: false,
-                updatedAt: c.updatedAt || Date.now(),
-                messages: c.messages
-              });
-              count++;
-            }
+        } else {
+          const arr = Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.chats) ? parsed.chats : []);
+          const importedChats = this._parseGoogleTakeoutJson(arr);
+          if (importedChats.length === 0) {
+            App.toast('या JSON फाईलमध्ये समर्थित चॅट हिस्ट्री सापडली नाही.');
+            return;
           }
+          Store.state.chats = [...importedChats.slice(0, 200), ...Store.state.chats];
           Store.save();
           ChatUI.renderSidebarChats();
-          App.toast(`Imported ${count} chats!`);
-        } else {
-          App.toast('Unsupported JSON format.');
+          App.toast(`✓ ${Math.min(importedChats.length, 200)} जुनी संभाषणे साईडबारमध्ये इम्पोर्ट झाली!`, 4000);
         }
       } catch (err) {
-        App.toast('Invalid JSON file.');
+        App.toast(`Import error: ${err.message || 'Invalid JSON/HTML file'}`);
       }
     };
     reader.readAsText(file);

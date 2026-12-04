@@ -3011,3 +3011,307 @@ button {
   font-size: 12.5px;
   color: var(--text-secondary);
 }
+
+
+/* ===== STAGE 7 (v33): GEMINI UX POLISH, 4-COLOR RING, THINKING ACCORDION, QUICK CHIPS, TEMP CHAT & PIN LOCK ===== */
+
+/* 1. 4-Color Google Profile Ring (Blue, Red, Yellow, Green) */
+.top-avatar-ring,
+.avatar-ring-wrap {
+  padding: 2.5px;
+  border-radius: 50%;
+  background: conic-gradient(from -45deg, #4285f4 0deg 95deg, #34a853 95deg 185deg, #fbbc05 185deg 268deg, #ea4335 268deg 360deg);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.top-avatar-ring { margin-left: 4px; }
+.top-avatar-ring .top-avatar-btn {
+  margin-left: 0 !important;
+  border: 2px solid var(--bg-pure) !important;
+  width: 30px !important;
+  height: 30px !important;
+  box-shadow: none !important;
+}
+.avatar-ring-wrap .avatar-circle {
+  border: 2px solid var(--bg-pure) !important;
+  width: 32px !important;
+  height: 32px !important;
+}
+
+/* 2. Animated Gemini 4-Point Sparkle */
+.gem-msg-sparkle {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  display: inline-block;
+  transition: transform 0.3s ease, filter 0.3s ease;
+}
+.gem-msg-sparkle.is-thinking {
+  animation: cherrySparkleSpin 1.8s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite, cherrySparkleGlow 1.3s ease-in-out infinite alternate;
+}
+@keyframes cherrySparkleSpin {
+  0% { transform: rotate(0deg) scale(1); }
+  50% { transform: rotate(180deg) scale(1.18); }
+  100% { transform: rotate(360deg) scale(1); }
+}
+@keyframes cherrySparkleGlow {
+  0% { filter: drop-shadow(0 0 3px rgba(66,133,244,0.75)) drop-shadow(0 0 6px rgba(155,114,203,0.45)); }
+  100% { filter: drop-shadow(0 0 8px rgba(155,114,203,0.95)) drop-shadow(0 0 14px rgba(66,133,244,0.75)); }
+}
+
+/* 3. Smooth Word Fade-In Streaming */
+.stream-word-in {
+  animation: cherryWordFade 0.32s ease-out both;
+}
+@keyframes cherryWordFade {
+  from { opacity: 0.12; filter: blur(1px); }
+  to { opacity: 1; filter: blur(0); }
+}
+
+/* 4. 'Show Thinking' Collapsible Accordion */
+.thinking-accordion {
+  margin: 2px 0 8px;
+  border-radius: 14px;
+  background: rgba(138, 180, 248, 0.06);
+  border: 1px solid rgba(138, 180, 248, 0.18);
+  overflow: hidden;
+}
+[data-theme="light"] .thinking-accordion {
+  background: rgba(26, 115, 232, 0.05);
+  border-color: rgba(26, 115, 232, 0.18);
+}
+.thinking-accordion > summary {
+  list-style: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 13px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  user-select: none;
+}
+.thinking-accordion > summary::-webkit-details-marker { display: none; }
+.thinking-sum-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.thinking-chevron {
+  width: 15px;
+  height: 15px;
+  transition: transform 0.2s ease;
+}
+.thinking-accordion[open] .thinking-chevron {
+  transform: rotate(180deg);
+}
+.thinking-body {
+  padding: 0 13px 11px;
+  font-size: 13px;
+  line-height: 1.58;
+  color: var(--text-secondary);
+  border-top: 1px solid rgba(138, 180, 248, 0.12);
+  padding-top: 9px;
+  max-height: 280px;
+  overflow-y: auto;
+}
+.thinking-body p { margin: 0 0 7px; }
+.thinking-body p:last-child { margin-bottom: 0; }
+
+/* 5. Gemini Response Toolbar (Thumbs Up/Down + Modify Response) */
+.ai-action-icon-btn.liked { color: var(--success) !important; background: rgba(52, 168, 83, 0.16); }
+.ai-action-icon-btn.disliked { color: var(--danger) !important; background: rgba(234, 67, 53, 0.14); }
+.ai-modify-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  transition: background 0.15s, color 0.15s;
+}
+.ai-modify-chip:hover, .ai-modify-chip:active {
+  background: var(--bg-card-hover);
+  color: var(--text-primary);
+}
+.ai-modify-chip svg { width: 13.5px; height: 13.5px; }
+
+/* 6. Temporary Chat (Incognito) Mode */
+.icon-btn.temp-on {
+  background: rgba(197, 138, 249, 0.2) !important;
+  color: #d7aefb !important;
+  border: 1px dashed rgba(197, 138, 249, 0.65);
+}
+[data-theme="light"] .icon-btn.temp-on {
+  color: #7b1fa2 !important;
+  border-color: rgba(123, 31, 162, 0.5);
+}
+.temp-chat-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 12px;
+  margin-bottom: 6px;
+  border-radius: 12px;
+  background: rgba(197, 138, 249, 0.14);
+  border: 1px dashed rgba(197, 138, 249, 0.45);
+  color: #d7aefb;
+  font-size: 12.5px;
+  font-weight: 500;
+}
+[data-theme="light"] .temp-chat-banner {
+  color: #6a1b9a;
+  background: rgba(123, 31, 162, 0.08);
+}
+.view-pane.is-temp-chat .prompt-capsule {
+  border: 1.5px dashed rgba(197, 138, 249, 0.55) !important;
+}
+
+/* 7. Horizontal Scroll Quick Prompt Chips Bar */
+.quick-prompt-strip {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  overflow-x: auto;
+  padding: 2px 2px 8px;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.quick-prompt-strip::-webkit-scrollbar { display: none; }
+.quick-prompt-chip {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background 0.14s, transform 0.1s;
+}
+.quick-prompt-chip:hover, .quick-prompt-chip:active {
+  background: var(--bg-card-hover);
+  border-color: var(--border-strong);
+}
+.quick-prompt-chip:active { transform: scale(0.96); }
+
+/* 8. 4-Digit App PIN Lock Full-Screen Overlay */
+.pin-lock-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 999;
+  background: radial-gradient(circle at 50% 25%, rgba(26,115,232,0.18), #000000 72%);
+  color: #f1f3f4;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 18px;
+}
+[data-theme="light"] .pin-lock-overlay {
+  background: radial-gradient(circle at 50% 25%, rgba(26,115,232,0.12), #ffffff 74%);
+  color: #1f1f1f;
+}
+.pin-dots {
+  display: flex;
+  gap: 16px;
+  margin: 22px 0 10px;
+}
+.pin-dot {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  border: 2px solid var(--accent);
+  background: transparent;
+  transition: background 0.15s, transform 0.15s;
+}
+.pin-dot.filled {
+  background: var(--accent);
+  transform: scale(1.12);
+}
+.pin-dots.shake {
+  animation: pinShake 0.36s ease;
+}
+@keyframes pinShake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-10px); }
+  40% { transform: translateX(10px); }
+  60% { transform: translateX(-7px); }
+  80% { transform: translateX(7px); }
+}
+.pin-keypad {
+  display: grid;
+  grid-template-columns: repeat(3, 72px);
+  gap: 14px;
+  margin-top: 18px;
+}
+.pin-key {
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: inherit;
+  font-size: 24px;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.12s, transform 0.1s;
+}
+[data-theme="light"] .pin-key {
+  background: rgba(0, 0, 0, 0.05);
+  border-color: rgba(0, 0, 0, 0.1);
+}
+.pin-key:active {
+  background: var(--accent-bg);
+  transform: scale(0.93);
+}
+.pin-key.ghost {
+  background: transparent;
+  border-color: transparent;
+  font-size: 16px;
+}
+
+/* 9. @Hisob & @Phone Action Cards */
+.tc-hisob-card {
+  background: linear-gradient(135deg, rgba(253,214,99,0.14), rgba(52,168,83,0.1));
+  border: 1px solid rgba(253,214,99,0.34);
+  border-radius: 16px;
+  padding: 13px 14px;
+}
+.tc-hisob-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid rgba(255,255,255,0.07);
+  font-size: 13px;
+}
+.tc-hisob-row:last-child { border-bottom: none; }
+.tc-phone-card {
+  background: linear-gradient(135deg, rgba(52,168,83,0.16), rgba(66,133,244,0.12));
+  border: 1px solid rgba(129,201,149,0.35);
+  border-radius: 16px;
+  padding: 13px 14px;
+}
+.tc-phone-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}

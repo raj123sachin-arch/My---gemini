@@ -22,6 +22,16 @@ const ChatUI = {
   activeToolMode: null, // null | 'images' | 'guided' | 'canvas'
   editingMsgIdx: null,
   homeTab: 'chat', // 'chat' | 'task'
+  isTempChat: false,
+  tempChat: null,
+  _quickChips: [
+    { id: 'translate', icon: '🌐', label: 'मराठीत भाषांतर करा', mode: 'prefix', prompt: 'याचा नैसर्गिक मराठीत भाषांतर कर:\n' },
+    { id: 'letter', icon: '📝', label: 'अर्ज लिहा', mode: 'prefix', prompt: 'या विषयावर औपचारिक मराठी अर्ज लिहून दे: ' },
+    { id: 'hisob', icon: '📒', label: 'आजचा हिशोब', mode: 'send', prompt: '@Hisob आजचा आणि या महिन्याचा पूर्ण हिशोब व चार्ट दाखव' },
+    { id: 'summary', icon: '✨', label: 'सारांश द्या', mode: 'prefix', prompt: 'खालील मजकुराचा मुद्देसूद मराठी सारांश दे:\n' },
+    { id: 'weather', icon: '☀️', label: 'नागपूर हवामान', mode: 'send', prompt: '@Weather नागपूरचं आजचं हवामान आणि पुढील ३ दिवसांचा अंदाज सांग' },
+    { id: 'english', icon: '🗣️', label: 'इंग्रजी सुधारा', mode: 'prefix', prompt: 'हे इंग्रजी वाक्य नैसर्गिक आणि अचूक करून मराठीत समजावून सांग:\n' }
+  ],
   _holdTimer: null,
   _suppressNextClick: false,
 
@@ -38,6 +48,7 @@ const ChatUI = {
   },
 
   getActiveChat() {
+    if (this.isTempChat) return this.tempChat;
     if (!Store.state.activeChatId) return null;
     return Store.state.chats.find((c) => c.id === Store.state.activeChatId) || null;
   },
@@ -47,7 +58,44 @@ const ChatUI = {
     return this.getActiveChat();
   },
 
+  toggleTempChat() {
+    if (this.isGenerating) return App.toast('आधी चालू उत्तर पूर्ण होऊ दे.');
+    this.isTempChat = !this.isTempChat;
+    this.tempChat = null;
+    this.pendingAttachments = [];
+    this.editingMsgIdx = null;
+    if (this.isTempChat) {
+      Store.state.activeChatId = null;
+      App.toast('🕵️ Temporary Chat ON — ही चॅट हिस्ट्रीमध्ये सेव्ह होणार नाही');
+    } else {
+      App.toast('Temporary Chat बंद केली (नेहमीचा मोड सुरू)');
+    }
+    this.render();
+    this.renderSidebarChats();
+  },
+
+  useQuickChip(chipId) {
+    const chip = (this._quickChips || []).find((c) => c.id === chipId);
+    if (!chip) return;
+    const inp = document.getElementById('chat-input');
+    const existing = (inp?.value || '').trim();
+    if (chip.mode === 'send') {
+      this.sendMessage(chip.prompt);
+      return;
+    }
+    if (existing) {
+      this.sendMessage(chip.prompt + existing);
+    } else if (inp) {
+      inp.value = chip.prompt;
+      this.autoGrow(inp);
+      inp.focus();
+      inp.setSelectionRange(inp.value.length, inp.value.length);
+    }
+  },
+
   startNewChat(opts = {}) {
+    this.isTempChat = Boolean(opts.temp);
+    this.tempChat = null;
     Store.state.activeChatId = null;
     this.pendingAttachments = [];
     this.editingMsgIdx = null;
@@ -61,6 +109,8 @@ const ChatUI = {
   openChat(chatId) {
     const chat = Store.state.chats.find((c) => c.id === chatId);
     if (!chat) return;
+    this.isTempChat = false;
+    this.tempChat = null;
     chat.unread = false;
     Store.state.activeChatId = chatId;
     this.pendingAttachments = [];
@@ -292,6 +342,7 @@ const ChatUI = {
     const chat = this.getActiveChat();
     const isHome = !chat || !chat.messages || chat.messages.length === 0;
     pane.classList.toggle('is-home', isHome);
+    pane.classList.toggle('is-temp-chat', Boolean(this.isTempChat));
 
     const preset = GeminiAPI.resolvePreset();
     const thinkLvl = (Store.state.api.thinkingLevel || 'medium');
@@ -409,7 +460,7 @@ const ChatUI = {
       if (this.isGenerating && !this.streamingMsgId) {
         feedHtml += `
           <div class="msg-row-ai">
-            <div class="ai-meta"><span class="sparkle-dot" style="width:10px;height:10px"></span><span>Thinking...</span></div>
+            <div class="ai-meta">${this._sparkleSvgHtml(true)}<span>Thinking...</span></div>
             <div class="typing-dots"><span></span><span></span><span></span></div>
           </div>`;
       }
@@ -465,21 +516,39 @@ const ChatUI = {
           </button>
         </div>
         <div class="top-bar-right">
-          <button class="icon-btn" title="New chat" onclick="App.newChat()"><i data-lucide="square-pen"></i></button>
-          ${!isHome ? `<button class="icon-btn" title="Chat options" onclick="ChatUI.openChatMenu(event)"><i data-lucide="more-vertical"></i></button>` : ''}
-          <button type="button" class="top-avatar-btn" title="Quick Controls, Search, OpenRouter &amp; Cloud" style="background:${MD.escapeHtml(avatarBg)}" onclick="App.openQuickControlsSheet()">
-            ${MD.escapeHtml(avatarInitial)}${avatarDot}
+          <button class="icon-btn ${this.isTempChat ? 'temp-on' : ''}" title="${this.isTempChat ? 'Exit Temporary Chat' : 'Temporary Chat (Incognito)'}" onclick="ChatUI.toggleTempChat()">
+            <i data-lucide="${this.isTempChat ? 'eye-off' : 'ghost'}"></i>
           </button>
+          <button class="icon-btn" title="New chat" onclick="App.newChat()"><i data-lucide="square-pen"></i></button>
+          ${!isHome && !this.isTempChat ? `<button class="icon-btn" title="Chat options" onclick="ChatUI.openChatMenu(event)"><i data-lucide="more-vertical"></i></button>` : ''}
+          <div class="top-avatar-ring">
+            <button type="button" class="top-avatar-btn" title="Quick Controls, Search, OpenRouter &amp; Cloud" style="background:${MD.escapeHtml(avatarBg)}" onclick="App.openQuickControlsSheet()">
+              ${MD.escapeHtml(avatarInitial)}${avatarDot}
+            </button>
+          </div>
         </div>
       </header>
 
       <div id="chat-feed" class="chat-feed">${feedHtml}</div>
 
       <div class="prompt-dock">
+        ${this.isTempChat ? `
+          <div class="temp-chat-banner">
+            <span>🕵️ Temporary Chat (Incognito) — हिस्ट्रीमध्ये सेव्ह होणार नाही</span>
+            <button type="button" style="font-weight:700;font-size:15px" onclick="ChatUI.toggleTempChat()">&times;</button>
+          </div>
+        ` : ''}
         ${bannerHtml}
         <div id="voice-rec-slot"></div>
         <div id="at-mention-menu" class="at-mention-menu hidden"></div>
         ${attStrip}
+        <div class="quick-prompt-strip" aria-label="Quick shortcuts">
+          ${this._quickChips.map((qc) => `
+            <button type="button" class="quick-prompt-chip" onclick="ChatUI.useQuickChip('${qc.id}')">
+              <span>${qc.icon}</span><span>${MD.escapeHtml(qc.label)}</span>
+            </button>
+          `).join('')}
+        </div>
         ${homeTabsHtml}
         <div class="prompt-capsule">
           <button class="icon-btn sm" title="Add tools & files" onclick="ChatUI.openToolsSheet()"><i data-lucide="plus"></i></button>
@@ -557,15 +626,39 @@ const ChatUI = {
       ? ConnectorsEngine.renderToolCardsHtml(m.toolCards)
       : '';
 
+    const thoughtBlockHtml = (m.thoughtText && m.thoughtText.trim())
+      ? `<details class="thinking-accordion" id="stream-thought-box-${msgId}" ${isStreamingThis && !m.text ? 'open' : ''}>
+           <summary>
+             <span class="thinking-sum-left">
+               <i data-lucide="sparkles" style="width:14px;height:14px;color:#8ab4f8"></i>
+               <span>${isStreamingThis && !m.text ? 'Thinking...' : 'Show thinking'}</span>
+             </span>
+             <i data-lucide="chevron-down" class="thinking-chevron"></i>
+           </summary>
+           <div class="thinking-body" id="stream-thought-body-${msgId}">${MD.render(m.thoughtText)}</div>
+         </details>`
+      : `<div id="stream-thought-slot-${msgId}"></div>`;
+
     const bodyContent = isStreamingThis
-      ? (m.text ? `${MD.render(m.text)}<span class="stream-cursor"></span>` : `<div class="typing-dots"><span></span><span></span><span></span></div>`)
+      ? (m.text ? `${this._renderStreamingHtml(m.text)}<span class="stream-cursor"></span>` : `<div class="typing-dots"><span></span><span></span><span></span></div>`)
       : `${toolBadgesHtml}${toolCardsHtml}${MD.render(m.text || '')}${imgHtml}`;
 
     const hasRichCanvas = /```(?:html|jsx|tsx|react|css|js|javascript)/i.test(m.text || '') || (m.text || '').length > 420;
+    const fb = m.feedback || null;
     const actionsHtml = isStreamingThis
       ? ''
       : `<div class="ai-actions">
-          <div class="ai-actions-left">
+          <div class="ai-actions-left" style="flex-wrap:wrap">
+            <button type="button" class="ai-action-icon-btn ${fb === 'up' ? 'liked' : ''}" title="Good response" onclick="ChatUI.rateMsg(${idx}, 'up')">
+              <i data-lucide="thumbs-up"></i>
+            </button>
+            <button type="button" class="ai-action-icon-btn ${fb === 'down' ? 'disliked' : ''}" title="Bad response" onclick="ChatUI.rateMsg(${idx}, 'down')">
+              <i data-lucide="thumbs-down"></i>
+            </button>
+            <button type="button" class="ai-modify-chip" title="Modify response (Shorter, Longer, Simpler...)" onclick="ChatUI.openModifyResponseSheet(${idx})">
+              <i data-lucide="sliders-horizontal"></i>
+              <span>Modify</span>
+            </button>
             <button type="button" class="ai-action-icon-btn" title="Copy" onclick="ChatUI.copyMsgByIdx(${idx}, this)">
               <i data-lucide="copy"></i>
             </button>
@@ -575,10 +668,12 @@ const ChatUI = {
             <button type="button" class="ai-action-icon-btn" title="Share" onclick="ChatUI.shareSingleMsg(${idx})">
               <i data-lucide="share-2"></i>
             </button>
-            <button type="button" class="ai-canvas-pill ${hasRichCanvas ? 'highlight' : ''}" title="Open in Split-Screen Canvas" onclick="ChatUI.openMsgInCanvasByIdx(${idx})">
-              <i data-lucide="layout-panel-left"></i>
-              <span>Open Canvas</span>
-            </button>
+            ${hasRichCanvas ? `
+              <button type="button" class="ai-canvas-pill highlight" title="Open in Split-Screen Canvas" onclick="ChatUI.openMsgInCanvasByIdx(${idx})">
+                <i data-lucide="layout-panel-left"></i>
+                <span>Canvas</span>
+              </button>
+            ` : ''}
             <button type="button" class="ai-action-icon-btn" title="More options" onclick="ChatUI.openAiMsgMoreMenu(${idx})">
               <i data-lucide="more-horizontal"></i>
             </button>
@@ -591,13 +686,157 @@ const ChatUI = {
     return `
       <div class="msg-row-ai">
         <div class="ai-meta">
-          <span class="sparkle-dot" style="width:10px;height:10px"></span>
-          <span>${MD.escapeHtml(m.modelLabel || 'Cherry')}${isStreamingThis ? ' • live' : ''}</span>
+          ${this._sparkleSvgHtml(isStreamingThis)}
+          <span>${MD.escapeHtml(m.modelLabel || 'Cherry')}${isStreamingThis ? ' • streaming' : ''}</span>
         </div>
+        ${thoughtBlockHtml}
         <div class="ai-body" id="stream-body-${msgId}">${bodyContent}</div>
         ${actionsHtml}
       </div>
     `;
+  },
+
+  _sparkleSvgHtml(isThinking = false) {
+    return `<svg class="gem-msg-sparkle ${isThinking ? 'is-thinking' : ''}" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+      <defs>
+        <linearGradient id="gSpkGrad" x1="2" y1="2" x2="26" y2="26" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#4285F4"/>
+          <stop offset="52%" stop-color="#9B72CB"/>
+          <stop offset="100%" stop-color="#D96570"/>
+        </linearGradient>
+      </defs>
+      <path d="M14 2C15.1 9.1 18.9 12.9 26 14C18.9 15.1 15.1 18.9 14 26C12.9 18.9 9.1 15.1 2 14C9.1 12.9 12.9 9.1 14 2Z" fill="url(#gSpkGrad)"/>
+    </svg>`;
+  },
+
+  _renderStreamingHtml(fullText) {
+    const html = MD.render(fullText || '');
+    // Softly fade-in the latest trailing word inside the final text node without disturbing tags/blocks
+    return html.replace(/([^<>\s]+)(\s*<\/(?:p|li|strong|em|h\d)>)\s*$/i, '<span class="stream-word-in">$1</span>$2');
+  },
+
+  rateMsg(idx, vote) {
+    const chat = this.getActiveChat();
+    const msg = chat?.messages?.[idx];
+    if (!msg) return;
+    msg.feedback = (msg.feedback === vote) ? null : vote;
+    if (!this.isTempChat) Store.save();
+    this.render();
+    if (msg.feedback === 'up') App.toast('👍 आवडले — फीडबॅक नोंदवला');
+    else if (msg.feedback === 'down') App.toast('👎 फीडबॅक नोंदवला — Modify किंवा Regenerate वापरू शकता');
+  },
+
+  openModifyResponseSheet(idx) {
+    const chat = this.getActiveChat();
+    if (!chat?.messages?.[idx]) return;
+    const styles = [
+      { id: 'shorter', icon: 'minimize-2', title: 'Shorter (थोडक्यांत)', sub: 'उत्तर अधिक लहान आणि मुद्देसूद करा' },
+      { id: 'longer', icon: 'maximize-2', title: 'Longer (सविस्तर)', sub: 'अधिक उदाहरणांसह सखोल माहिती द्या' },
+      { id: 'simpler', icon: 'sparkles', title: 'Simpler (सोप्या भाषेत)', sub: 'अतिशय सोप्या दैनंदिन भाषेत समजावून सांगा' },
+      { id: 'casual', icon: 'smile', title: 'More Casual (मोकळ्या भाषेत)', sub: 'जवळच्या मित्रासारख्या सहज शैलीत लिहा' },
+      { id: 'professional', icon: 'briefcase', title: 'More Professional (व्यावसायिक)', sub: 'औपचारिक, प्रभावी व नेमक्या शैलीत लिहा' }
+    ];
+    App.openSheet(`
+      <div style="font-size:15.5px;font-weight:600;margin-bottom:10px">Modify response</div>
+      <div class="sheet-list">
+        ${styles.map((st) => `
+          <button type="button" class="sheet-row" onclick="ChatUI.modifyResponse(${idx}, '${st.id}')">
+            <div class="sheet-row-left">
+              <i data-lucide="${st.icon}" style="color:var(--accent)"></i>
+              <div>
+                <div class="sheet-row-title">${st.title}</div>
+                <div class="sheet-row-sub">${st.sub}</div>
+              </div>
+            </div>
+          </button>
+        `).join('')}
+      </div>
+    `);
+  },
+
+  async modifyResponse(idx, mode) {
+    App.closeAllSheets();
+    if (this.isGenerating) return App.toast('आधी चालू उत्तर पूर्ण होऊ दे.');
+    const chat = this.getActiveChat();
+    const targetMsg = chat?.messages?.[idx];
+    if (!targetMsg || targetMsg.role !== 'model') return;
+
+    const instructions = {
+      shorter: 'Rewrite the previous answer to be significantly SHORTER, tighter, and crisp while keeping all essential facts. Match the exact same language.',
+      longer: 'Expand the previous answer to be MORE DETAILED with practical examples, nuances, and clear structure. Match the exact same language.',
+      simpler: 'Rewrite the previous answer in MUCH SIMPLER, beginner-friendly everyday language so even a 10-year-old understands it effortlessly. Match the exact same language.',
+      casual: 'Rewrite the previous answer in a WARM, CASUAL, friendly conversational tone like talking to a close friend. Match the exact same language.',
+      professional: 'Rewrite the previous answer in a POLISHED, PROFESSIONAL, executive tone with crisp formatting. Match the exact same language.'
+    };
+    const labelMap = { shorter: 'Shorter', longer: 'Longer', simpler: 'Simpler', casual: 'Casual', professional: 'Professional' };
+    const prevText = targetMsg.text || '';
+
+    this.isGenerating = true;
+    this.streamingMsgId = targetMsg.id;
+    this.abortController = new AbortController();
+    targetMsg.text = '';
+    targetMsg.thoughtText = '';
+    targetMsg.modelLabel = `${GeminiAPI.resolvePreset().shortLabel} • ${labelMap[mode] || 'Modified'}`;
+    this.render();
+
+    try {
+      const reply = await GeminiAPI.streamGenerateContent({
+        contents: [{ role: 'user', parts: [{ text: `${instructions[mode]}
+
+ORIGINAL ANSWER:
+${prevText}` }] }],
+        useSearch: false,
+        onChunk: (partial) => {
+          targetMsg.text = partial;
+          const el = document.getElementById(`stream-body-${targetMsg.id}`);
+          if (el) el.innerHTML = `${this._renderStreamingHtml(partial)}<span class="stream-cursor"></span>`;
+        },
+        onThought: (th) => {
+          targetMsg.thoughtText = th;
+          this._paintLiveThought(targetMsg.id, th);
+        },
+        signal: this.abortController.signal
+      });
+      targetMsg.text = reply;
+      App.haptic([12, 30, 12]);
+    } catch (err) {
+      if (err?.name !== 'AbortError') {
+        targetMsg.text = prevText;
+        App.toast(`Modify error: ${err.message}`, 3800);
+      }
+    } finally {
+      this.isGenerating = false;
+      this.streamingMsgId = null;
+      this.abortController = null;
+      if (!this.isTempChat) Store.save();
+      this.render();
+    }
+  },
+
+  _paintLiveThought(msgId, thoughtText) {
+    if (!thoughtText) return;
+    let bodyEl = document.getElementById(`stream-thought-body-${msgId}`);
+    if (!bodyEl) {
+      const slot = document.getElementById(`stream-thought-slot-${msgId}`);
+      if (!slot) return;
+      slot.innerHTML = `
+        <details class="thinking-accordion" id="stream-thought-box-${msgId}" open>
+          <summary>
+            <span class="thinking-sum-left">
+              <i data-lucide="sparkles" style="width:14px;height:14px;color:#8ab4f8"></i>
+              <span>Thinking...</span>
+            </span>
+            <i data-lucide="chevron-down" class="thinking-chevron"></i>
+          </summary>
+          <div class="thinking-body" id="stream-thought-body-${msgId}"></div>
+        </details>`;
+      App.refreshIcons();
+      bodyEl = document.getElementById(`stream-thought-body-${msgId}`);
+    }
+    if (bodyEl) {
+      bodyEl.innerHTML = MD.render(thoughtText);
+      bodyEl.scrollTop = bodyEl.scrollHeight;
+    }
   },
 
   copyMsg(encoded) {
@@ -1918,19 +2157,24 @@ USER MESSAGE: ${userText}`;
     let chat = this.getActiveChat();
     if (!chat) {
       chat = {
-        id: Store.uid('chat'),
-        title: (text || this.pendingAttachments[0]?.name || 'New chat').slice(0, 42),
+        id: Store.uid(this.isTempChat ? 'temp' : 'chat'),
+        title: this.isTempChat ? 'Temporary Chat' : (text || this.pendingAttachments[0]?.name || 'New chat').slice(0, 42),
         pinned: false,
         unread: false,
+        temporary: Boolean(this.isTempChat),
         updatedAt: Date.now(),
         gemId: this._pendingGemId || null,
         mode: this.activeToolMode || null,
         messages: []
       };
-      if (Store.state.settings.autoSaveChats) {
-        Store.state.chats.unshift(chat);
+      if (this.isTempChat) {
+        this.tempChat = chat;
+      } else {
+        if (Store.state.settings.autoSaveChats) {
+          Store.state.chats.unshift(chat);
+        }
+        Store.state.activeChatId = chat.id;
       }
-      Store.state.activeChatId = chat.id;
     }
 
     // Store thumbnails/images safely in IndexedDB if attached
@@ -1956,7 +2200,7 @@ USER MESSAGE: ${userText}`;
     chat.updatedAt = Date.now();
     this.pendingAttachments = [];
     this.isGenerating = true;
-    Store.save();
+    if (!this.isTempChat) Store.save();
     this.renderSidebarChats();
     this.render();
 
@@ -2082,9 +2326,13 @@ Supported types: "bar", "line", "pie", "doughnut". Keep labels concise and numbe
           if (!bodyEl) return;
           const feed = document.getElementById('chat-feed');
           const nearBottom = !feed || (feed.scrollHeight - feed.scrollTop - feed.clientHeight < 140);
-          bodyEl.innerHTML = `${MD.render(aiMsg.text)}<span class="stream-cursor"></span>`;
+          bodyEl.innerHTML = `${this._renderStreamingHtml(aiMsg.text)}<span class="stream-cursor"></span>`;
           if (feed && nearBottom) feed.scrollTop = feed.scrollHeight;
           if (typeof opts.onStream === 'function') opts.onStream(aiMsg.text);
+        };
+        const onThought = (partialThought) => {
+          aiMsg.thoughtText = partialThought;
+          this._paintLiveThought(aiMsg.id, partialThought);
         };
 
         const onChunk = (partialText) => {
@@ -2116,6 +2364,7 @@ Supported types: "bar", "line", "pie", "doughnut". Keep labels concise and numbe
             systemInstruction: codeSys,
             builtInTools: [{ code_execution: {} }],
             onChunk,
+            onThought,
             onInlineImage: (imgObj) => { plotImg = imgObj; },
             signal: this.abortController.signal
           });
@@ -2160,6 +2409,7 @@ Supported types: "bar", "line", "pie", "doughnut". Keep labels concise and numbe
                 systemInstruction: extraSystem,
                 useSearch: forcedSearch ? true : null,
                 onChunk,
+                onThought,
                 signal: this.abortController.signal
               })
             : await GeminiAPI.generateContent({
@@ -2175,8 +2425,10 @@ Supported types: "bar", "line", "pie", "doughnut". Keep labels concise and numbe
         App.notify('Gemini Response Ready', reply.slice(0, 90), 'responses');
         this._lastReplyText = reply;
 
-        // Background Auto Long-Term Memory extraction (non-blocking)
-        if (text) {
+        App.haptic([12, 30, 12]);
+
+        // Background Auto Long-Term Memory extraction (skip during Temporary Chat!)
+        if (text && !this.isTempChat) {
           this._maybeAutoExtractMemory(text);
         }
 
@@ -2217,7 +2469,7 @@ Supported types: "bar", "line", "pie", "doughnut". Keep labels concise and numbe
       this.streamingMsgId = null;
       this.abortController = null;
       chat.updatedAt = Date.now();
-      Store.save();
+      if (!this.isTempChat) Store.save();
       this.renderSidebarChats();
       this.render();
     }

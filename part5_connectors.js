@@ -168,6 +168,30 @@ const CONNECTOR_DEFS = [
     logoSvg: `<svg viewBox="0 0 24 24" width="22" height="22"><circle cx="10" cy="10" r="4.5" fill="#FDD663"/><path d="M8 19h9.5a3.5 3.5 0 0 0 .4-7 5 5 0 0 0-9.6-1.2A3.5 3.5 0 0 0 8 19z" fill="#8AB4F8"/></svg>`
   },
   {
+    id: 'hisob',
+    handle: '@Hisob',
+    aliases: ['@Kharch', '@Diary'],
+    name: 'Hisob (खर्च व शेती डायरी)',
+    group: 'open',
+    desc: 'दैनिक खर्च, शेती/खत खर्च आणि उत्पन्न तारीख-श्रेणीसह सेव्ह करा आणि कधीही एकूण बेरीज + चार्ट बघा (Offline Local).',
+    needs: 'none',
+    badge: 'Local Diary',
+    color: '#fdd663',
+    logoSvg: `<svg viewBox="0 0 24 24" width="22" height="22"><rect x="3" y="3" width="18" height="18" rx="4" fill="#2c2411" stroke="#FDD663" stroke-width="1.5"/><path d="M8 8h8M8 12h6M10 12c2.2 0 3.2 1.2 3.2 2.5S12 17 10 17h4" fill="none" stroke="#FDD663" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+  },
+  {
+    id: 'phone',
+    handle: '@Phone',
+    aliases: ['@Call', '@WhatsApp', '@Alarm', '@SMS'],
+    name: 'Phone Actions (Call / WA / Alarm)',
+    group: 'open',
+    desc: 'चॅटमधून थेट फोन कॉल, WhatsApp मेसेज, SMS किंवा अलार्म (Android Intent) लावा आणि जवळील नंबर सेव्ह ठेवा.',
+    needs: 'phone_contacts',
+    badge: 'Android Intent',
+    color: '#34a853',
+    logoSvg: `<svg viewBox="0 0 24 24" width="22" height="22"><rect x="3" y="3" width="18" height="18" rx="4" fill="#10291b" stroke="#34A853" stroke-width="1.5"/><path d="M8.5 7.5c.4-.4 1-.4 1.4 0l1.4 1.4c.4.4.4 1 0 1.4l-.8.8a6.8 6.8 0 0 0 2.4 2.4l.8-.8c.4-.4 1-.4 1.4 0l1.4 1.4c.4.4.4 1 0 1.4l-.7.7c-1 .9-2.6.8-4.4-.2a12.5 12.5 0 0 1-3.4-3.4c-1-1.8-1.1-3.4-.2-4.4l.7-.7z" fill="#81C995"/></svg>`
+  },
+  {
     id: 'wiki',
     handle: '@Wiki',
     aliases: ['@Wikipedia'],
@@ -243,6 +267,8 @@ function createDefaultConnectorsState() {
       indiainfo: true,
       finance: true,
       github: true,
+      phone: true,
+      hisob: true,
       earth: true,
       notebooklm: true,
       youtube: false,
@@ -1228,6 +1254,62 @@ const ConnectorsEngine = {
         required: ['city']
       }
     },
+    hisob: [
+      {
+        name: 'hisob_add_entry',
+        description: 'Save a daily expense or income entry (including farm/fertilizer/household/business expenses) into local Hisob Diary. Use whenever the user reports spending or earning money (e.g. "खत ₹2000", "डीझेल 500 खर्च", "दूध 120", "धान्य विक्री उत्पन्न 15000") or uses @Hisob.',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            type: { type: 'STRING', description: 'Either "expense" (खर्च) or "income" (उत्पन्न), default "expense"' },
+            amount: { type: 'NUMBER', description: 'Numeric rupee amount (e.g. 2000)' },
+            category: { type: 'STRING', description: 'Category in Marathi/English (e.g. "शेती / खत", "घरखर्च", "व्यापार", "प्रवास / पेट्रोल", "आरोग्य", "उत्पन्न", "इतर")' },
+            note: { type: 'STRING', description: 'Short item/description note (e.g. "खत DAP गोणी", "भाजीपाला")' },
+            date: { type: 'STRING', description: 'Optional YYYY-MM-DD date; leave empty for today' }
+          },
+          required: ['amount', 'note']
+        }
+      },
+      {
+        name: 'hisob_get_report',
+        description: 'Retrieve saved Hisob expense & income records, calculate totals by category, and return data for a visual chart. Use whenever user asks "हिशोब दाखव", "आजचा हिशोब", "या महिन्याचा खर्च", or uses @Hisob to view summary.',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            period: { type: 'STRING', description: 'Filter period: "today", "week", "month", or "all" (default "month")' },
+            category: { type: 'STRING', description: 'Optional category keyword filter' }
+          }
+        }
+      },
+      {
+        name: 'hisob_delete_entry',
+        description: 'Delete the most recent Hisob entry or a specific entry by ID when user asks to undo/delete a logged expense.',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            deleteLast: { type: 'BOOLEAN', description: 'Set true to remove the latest logged entry' },
+            entryId: { type: 'STRING', description: 'Optional specific entry ID to delete' }
+          }
+        }
+      }
+    ],
+    phone: {
+      name: 'phone_action',
+      description: 'Trigger native Android phone actions via deep links / Intents: place a phone call (tel:), open WhatsApp chat with prefilled message (wa.me), open SMS, set an Android Alarm, or save/list quick contacts. Use for @Phone, @Call, @WhatsApp, @Alarm, @SMS, or requests like "आईला कॉल लाव", "WhatsApp मेसेज कर", "सकाळी ६ चा अलार्म लाव".',
+      parameters: {
+        type: 'OBJECT',
+        properties: {
+          action: { type: 'STRING', description: 'One of: "call", "whatsapp", "sms", "alarm", "save_contact", "list_contacts"' },
+          contactName: { type: 'STRING', description: 'Contact name in Marathi or English (e.g. "आई", "भाऊ", "Raj")' },
+          phoneNumber: { type: 'STRING', description: 'Phone number with or without country code (e.g. "9822012345" or "+919822012345")' },
+          message: { type: 'STRING', description: 'Message text for WhatsApp or SMS' },
+          alarmHour: { type: 'INTEGER', description: '24-hour clock hour (0-23) for alarm' },
+          alarmMinute: { type: 'INTEGER', description: 'Minutes (0-59) for alarm' },
+          alarmLabel: { type: 'STRING', description: 'Label/title for the alarm (e.g. "सकाळचा व्यायाम")' }
+        },
+        required: ['action']
+      }
+    },
     wiki: {
       name: 'search_wikipedia',
       description: 'Search and fetch detailed factual articles from English and/or Marathi Wikipedia REST API (zero-key). Use whenever user asks for encyclopedic info, biography, history, science topic, or uses @Wiki / @Wikipedia.',
@@ -1346,6 +1428,10 @@ const ConnectorsEngine = {
     read_google_doc: 'docs',
     search_maps_places: 'maps',
     get_weather: 'weather',
+    hisob_add_entry: 'hisob',
+    hisob_get_report: 'hisob',
+    hisob_delete_entry: 'hisob',
+    phone_action: 'phone',
     search_wikipedia: 'wiki',
     lookup_india_pincode: 'indiainfo',
     lookup_india_ifsc: 'indiainfo',
@@ -1366,6 +1452,8 @@ const ConnectorsEngine = {
     docs: /\b(google\s*docs?|gdoc)\b|(गुगल\s*डॉक)/i,
     maps: /\b(google\s*maps?|directions?|nearby|near\s+me|location|address|route)\b|(नकाशा|मॅप|जवळच|जवळचे|ठिकाण|पत्ता)/i,
     weather: /\b(weather|temperature|forecast|rain|humidity|climate\s+today)\b|(हवामान|तापमान|पाऊस|थंडी|उष्णता)/i,
+    hisob: /\b(hisob|kharch|expense|expenses|income|ledger|budget\s*log)\b|(हिशोब|हिशेब|खर्च|उत्पन्न|खत\s*₹?\d+|₹\s*\d+\s*(?:खर्च|दिले|मिळाले|उत्पन्न))/i,
+    phone: /\b(call\s+\w+|dial\s+\d+|whatsapp|send\s+sms|set\s+alarm|wake\s+me\s+at)\b|(कॉल\s*लाव|फोन\s*लाव|व्हॉट्सॲप|वॉट्सॲप|अलार्म\s*लाव|गजर\s*लाव|मेसेज\s*कर)/i,
     wiki: /\b(wikipedia|wiki)\b|(विकिपीडिया|विकी)/i,
     indiainfo: /\b(pin\s*code|pincode|postal\s*code|post\s*office|ifsc|\d{6}\b|[A-Z]{4}0[A-Z0-9]{6}\b)\b|(पिन\s*कोड|पिनकोड|पोस्ट\s*ऑफिस|आयएफएससी)/i,
     finance: /\b(currency|exchange\s*rate|forex|convert\s+\d+|usd\s+to\s+inr|inr\s+to\s+usd|eur\s+to\s+inr|gbp\s+to\s+inr|dollar\s+rate|euro\s+rate)\b|(करन्सी|विनिमय\s*दर|डॉलर\s*भाव|डॉलर\s*दर|रुपये\s*किती)/i,
@@ -1569,6 +1657,10 @@ const ConnectorsEngine = {
       if (fnName === 'read_google_doc') return await this._execDocs(args);
       if (fnName === 'search_maps_places') return await this._execMaps(args);
       if (fnName === 'get_weather') return await this._execWeather(args);
+      if (fnName === 'hisob_add_entry') return await this._execHisobAdd(args);
+      if (fnName === 'hisob_get_report') return await this._execHisobReport(args);
+      if (fnName === 'hisob_delete_entry') return await this._execHisobDelete(args);
+      if (fnName === 'phone_action') return await this._execPhoneAction(args);
       if (fnName === 'search_wikipedia') return await this._execWikipedia(args);
       if (fnName === 'lookup_india_pincode') return await this._execIndiaPincode(args);
       if (fnName === 'lookup_india_ifsc') return await this._execIndiaIfsc(args);
@@ -2408,6 +2500,292 @@ Return the latest available dates, APMC market names, variety (if available), Mi
     return { data: card, cards: [card] };
   },
 
+  /* --- 7Y. @Hisob (Daily Expense & Farm Ledger Diary — LocalStorage + Chart.js) --- */
+  _ensureHisobList() {
+    if (!Array.isArray(Store.state.hisobEntries)) Store.state.hisobEntries = [];
+    return Store.state.hisobEntries;
+  },
+
+  async _execHisobAdd({ type = 'expense', amount = 0, category = 'इतर', note = '', date = '' }) {
+    const amt = Number(amount);
+    if (!amt || amt <= 0) {
+      return { data: { error: 'कृपया अचूक रक्कम सांगा (उदा. खत ₹2000).' }, cards: [] };
+    }
+    const list = this._ensureHisobList();
+    const today = new Date().toISOString().slice(0, 10);
+    const dt = /^\d{4}-\d{2}-\d{2}$/.test(String(date || '').trim()) ? String(date).trim() : today;
+    const entryType = String(type || 'expense').toLowerCase() === 'income' ? 'income' : 'expense';
+    const entry = {
+      id: Store.uid('hsb'),
+      type: entryType,
+      amount: Math.round(amt * 100) / 100,
+      category: String(category || (entryType === 'income' ? 'उत्पन्न' : 'इतर')).trim(),
+      note: String(note || category || 'नोंद').trim(),
+      date: dt,
+      ts: Date.now()
+    };
+    list.unshift(entry);
+    Store.save();
+
+    const monthPrefix = today.slice(0, 7);
+    const monthItems = list.filter((e) => (e.date || '').startsWith(monthPrefix));
+    const monthExp = monthItems.filter((e) => e.type !== 'income').reduce((s, e) => s + Number(e.amount || 0), 0);
+    const monthInc = monthItems.filter((e) => e.type === 'income').reduce((s, e) => s + Number(e.amount || 0), 0);
+
+    return {
+      data: {
+        saved: true,
+        entry,
+        thisMonthExpense: monthExp,
+        thisMonthIncome: monthInc,
+        thisMonthNet: monthInc - monthExp
+      },
+      cards: [{
+        type: 'hisob_summary',
+        title: entryType === 'income' ? '✅ उत्पन्न नोंदवले' : '✅ खर्च नोंदवला',
+        periodLabel: `महिना ${monthPrefix}`,
+        totalExpense: monthExp,
+        totalIncome: monthInc,
+        netBalance: monthInc - monthExp,
+        entries: [entry]
+      }]
+    };
+  },
+
+  async _execHisobReport({ period = 'month', category = '' }) {
+    const list = this._ensureHisobList();
+    const today = new Date();
+    const todayStr = today.toISOString().slice(0, 10);
+    const weekAgo = new Date(today.getTime() - 7 * 86400000).toISOString().slice(0, 10);
+    const monthPrefix = todayStr.slice(0, 7);
+
+    const p = String(period || 'month').toLowerCase();
+    let filtered = list.filter((e) => {
+      const d = e.date || '';
+      if (p === 'today') return d === todayStr;
+      if (p === 'week') return d >= weekAgo;
+      if (p === 'month') return d.startsWith(monthPrefix);
+      return true;
+    });
+
+    const catQ = String(category || '').trim().toLowerCase();
+    if (catQ) {
+      filtered = filtered.filter((e) =>
+        (e.category || '').toLowerCase().includes(catQ) || (e.note || '').toLowerCase().includes(catQ)
+      );
+    }
+
+    const totalExpense = filtered.filter((e) => e.type !== 'income').reduce((s, e) => s + Number(e.amount || 0), 0);
+    const totalIncome = filtered.filter((e) => e.type === 'income').reduce((s, e) => s + Number(e.amount || 0), 0);
+
+    const byCategory = {};
+    for (const e of filtered) {
+      if (e.type === 'income') continue;
+      const k = e.category || 'इतर';
+      byCategory[k] = (byCategory[k] || 0) + Number(e.amount || 0);
+    }
+    const catBreakdown = Object.entries(byCategory)
+      .sort((a, b) => b[1] - a[1])
+      .map(([cat, total]) => ({ category: cat, total }));
+
+    const periodNames = { today: 'आजचा हिशोब', week: 'मागील ७ दिवसांचा हिशोब', month: 'या महिन्याचा हिशोब', all: 'एकूण सर्व हिशोब' };
+    const pLabel = periodNames[p] || 'हिशोब';
+
+    return {
+      data: {
+        period: pLabel,
+        count: filtered.length,
+        totalExpense,
+        totalIncome,
+        netBalance: totalIncome - totalExpense,
+        categoryBreakdown: catBreakdown,
+        recentEntries: filtered.slice(0, 20),
+        chartInstruction: catBreakdown.length > 0
+          ? 'Summarize the Hisob clearly in Marathi AND include a fenced ```chart JSON block (type "bar" or "doughnut") plotting the categoryBreakdown totals so the user sees a live visual chart!'
+          : 'No expenses found for this period yet; tell the user they can say "@Hisob खत ₹2000" to log an entry.'
+      },
+      cards: [{
+        type: 'hisob_summary',
+        title: `📒 ${pLabel}`,
+        periodLabel: `${filtered.length} नोंद(ी)`,
+        totalExpense,
+        totalIncome,
+        netBalance: totalIncome - totalExpense,
+        entries: filtered.slice(0, 8)
+      }]
+    };
+  },
+
+  async _execHisobDelete({ deleteLast = true, entryId = '' }) {
+    const list = this._ensureHisobList();
+    if (list.length === 0) return { data: { error: 'काढण्यासाठी कोणतीही हिशोब नोंद नाही.' }, cards: [] };
+    let removed = null;
+    if (entryId) {
+      const idx = list.findIndex((e) => e.id === entryId);
+      if (idx >= 0) removed = list.splice(idx, 1)[0];
+    } else if (deleteLast) {
+      removed = list.shift();
+    }
+    Store.save();
+    return {
+      data: removed ? { deleted: true, removed } : { error: 'ती नोंद सापडली नाही.' },
+      cards: []
+    };
+  },
+
+  /* --- 7Z. @Phone (Native Android Intents: Call, WhatsApp, SMS, Alarm + Quick Contacts) --- */
+  _getPhoneContacts() {
+    if (!Array.isArray(Store.state.settings.phoneContacts)) Store.state.settings.phoneContacts = [];
+    return Store.state.settings.phoneContacts;
+  },
+
+  _cleanPhone(raw) {
+    return String(raw || '').replace(/[^+\d]/g, '');
+  },
+
+  _findPhoneContact(nameOrNum = '') {
+    const q = String(nameOrNum || '').trim().toLowerCase();
+    if (!q) return null;
+    const contacts = this._getPhoneContacts();
+    return contacts.find((c) =>
+      (c.name || '').toLowerCase() === q ||
+      (c.name || '').toLowerCase().includes(q) ||
+      q.includes((c.name || '').toLowerCase())
+    ) || null;
+  },
+
+  async _execPhoneAction({ action = 'call', contactName = '', phoneNumber = '', message = '', alarmHour = null, alarmMinute = 0, alarmLabel = 'Cherry AI Alarm' }) {
+    const act = String(action || 'call').toLowerCase();
+    const contacts = this._getPhoneContacts();
+
+    if (act === 'list_contacts') {
+      return {
+        data: { count: contacts.length, contacts },
+        cards: []
+      };
+    }
+
+    if (act === 'save_contact') {
+      const nm = String(contactName || '').trim();
+      const num = this._cleanPhone(phoneNumber);
+      if (!nm || num.length < 7) {
+        return { data: { error: 'संपर्क सेव्ह करण्यासाठी नाव आणि अचूक मोबाईल नंबर दोन्ही आवश्यक आहेत.' }, cards: [] };
+      }
+      const existing = contacts.find((c) => c.name.toLowerCase() === nm.toLowerCase());
+      if (existing) existing.phone = num;
+      else contacts.push({ id: Store.uid('cnt'), name: nm, phone: num });
+      Store.save();
+      return {
+        data: { saved: true, contactName: nm, phoneNumber: num },
+        cards: [{
+          type: 'phone_action',
+          action: 'saved',
+          title: `👤 संपर्क सेव्ह झाला: ${nm}`,
+          sub: num,
+          buttons: [
+            { label: '📞 Call', href: `tel:${num}`, primary: true },
+            { label: '💬 WhatsApp', href: `https://wa.me/${num.replace(/^\+/, '').length === 10 ? '91' + num.replace(/^\+/, '') : num.replace(/^\+/, '')}` }
+          ]
+        }]
+      };
+    }
+
+    if (act === 'alarm') {
+      const hr = Math.max(0, Math.min(23, Number(alarmHour ?? 6)));
+      const mn = Math.max(0, Math.min(59, Number(alarmMinute ?? 0)));
+      const lbl = String(alarmLabel || 'Cherry AI Alarm').trim();
+      const intentUri = `intent:#Intent;action=android.intent.action.SET_ALARM;i.android.intent.extra.alarm.HOUR=${hr};i.android.intent.extra.alarm.MINUTES=${mn};S.android.intent.extra.alarm.MESSAGE=${encodeURIComponent(lbl)};B.android.intent.extra.alarm.SKIP_UI=false;end`;
+      const timeTxt = `${String(hr).padStart(2, '0')}:${String(mn).padStart(2, '0')}`;
+      return {
+        data: { action: 'alarm', time: timeTxt, label: lbl, intentUri },
+        cards: [{
+          type: 'phone_action',
+          action: 'alarm',
+          title: `⏰ अलार्म: ${timeTxt}`,
+          sub: lbl,
+          autoHref: intentUri,
+          buttons: [
+            { label: `⏰ ${timeTxt} अलार्म सेट करा`, href: intentUri, primary: true }
+          ]
+        }]
+      };
+    }
+
+    // Resolve phone number from argument or saved quick contacts
+    let resolvedNum = this._cleanPhone(phoneNumber);
+    let resolvedName = String(contactName || '').trim();
+    if (!resolvedNum && resolvedName) {
+      const found = this._findPhoneContact(resolvedName);
+      if (found) {
+        resolvedNum = this._cleanPhone(found.phone);
+        resolvedName = found.name;
+      }
+    }
+
+    if (!resolvedNum) {
+      return {
+        data: {
+          needsNumber: true,
+          contactName: resolvedName,
+          savedContacts: contacts.map((c) => c.name),
+          error: `"${resolvedName || 'या व्यक्तीचा'}" फोन नंबर अजून सेव्ह नाही. नंबर सांग (उदा. "@Phone आई चा नंबर 98XXXXXXXX सेव्ह कर") किंवा Connectors → @Phone मधून नंबर जोडा.`
+        },
+        cards: [{
+          type: 'phone_action',
+          action: 'need_contact',
+          title: `📱 "${resolvedName || 'Contact'}" चा नंबर सेव्ह नाही`,
+          sub: 'खालील बटणावरून झटपट नंबर सेव्ह करा.',
+          buttons: [
+            { label: '➕ Contact सेव्ह करा', onclick: `ConnectorsUI.openPhoneContactsModal()` }
+          ]
+        }]
+      };
+    }
+
+    const digitsOnly = resolvedNum.replace(/^\+/, '');
+    const waDigits = digitsOnly.length === 10 ? `91${digitsOnly}` : digitsOnly;
+    const msgTxt = String(message || '').trim();
+    const callHref = `tel:${resolvedNum}`;
+    const waHref = `https://wa.me/${waDigits}${msgTxt ? `?text=${encodeURIComponent(msgTxt)}` : ''}`;
+    const smsHref = `sms:${resolvedNum}${msgTxt ? `?body=${encodeURIComponent(msgTxt)}` : ''}`;
+
+    const primaryHref = act === 'whatsapp' ? waHref : (act === 'sms' ? smsHref : callHref);
+    const titleMap = {
+      call: `📞 कॉल: ${resolvedName || resolvedNum}`,
+      whatsapp: `💬 WhatsApp: ${resolvedName || resolvedNum}`,
+      sms: `✉️ SMS: ${resolvedName || resolvedNum}`
+    };
+
+    // Gently trigger native link on mobile/APK if user explicitly invoked action
+    setTimeout(() => {
+      try {
+        if (act === 'whatsapp') window.open(waHref, '_blank');
+        else window.location.href = primaryHref;
+      } catch (_) {}
+    }, 350);
+
+    return {
+      data: {
+        action: act,
+        contactName: resolvedName || resolvedNum,
+        phoneNumber: resolvedNum,
+        message: msgTxt || null,
+        link: primaryHref
+      },
+      cards: [{
+        type: 'phone_action',
+        action: act,
+        title: titleMap[act] || `📱 ${resolvedName || resolvedNum}`,
+        sub: `${resolvedNum}${msgTxt ? ' • ' + msgTxt : ''}`,
+        buttons: [
+          { label: '📞 Call', href: callHref, primary: act === 'call' },
+          { label: '💬 WhatsApp', href: waHref, primary: act === 'whatsapp', external: true },
+          { label: '✉️ SMS', href: smsHref, primary: act === 'sms' }
+        ]
+      }]
+    };
+  },
+
   /* --- 7A. Wikipedia REST & MediaWiki API (English + Marathi, 100% Zero-Key & CORS-Free) --- */
   async _fetchWikiSingle(langCode, rawQuery) {
     const q = String(rawQuery || '').trim();
@@ -2903,7 +3281,7 @@ Return the latest available dates, APMC market names, variety (if available), Mi
     const model = GeminiAPI.resolveModel();
     const fullSystem = GeminiAPI.buildSystemPrompt(
       (systemInstruction ? systemInstruction + '\n\n' : '') +
-      'CONNECTORS MODE: You have real external tools attached. When a tool can answer the user request (e.g. @Wiki, @IndiaInfo, @Finance, @GitHub repo/file reader, @NotebookLM, @Earth, @Agri, @YouTube, @Weather, @Maps, @Gmail, @Drive, @Calendar, @Docs, @Notion), call the appropriate function(s) first, then summarize ONLY the real returned data cleanly and concisely in the user language. For APMC mandi rates, pin codes, or currency tables, format cleanly.'
+      'CONNECTORS MODE: You have real external tools attached. When a tool can answer the user request (e.g. @Hisob expense/farm ledger, @Phone call/WhatsApp/alarm, @Wiki, @IndiaInfo, @Finance, @GitHub repo/file reader, @NotebookLM, @Earth, @Agri, @YouTube, @Weather, @Maps, @Gmail, @Drive, @Calendar, @Docs, @Notion), call the appropriate function(s) first, then summarize ONLY the real returned data cleanly and concisely in the user language. For @Hisob reports with categoryBreakdown, also include a fenced ```chart JSON block so a live chart renders.'
     );
 
     const workingContents = JSON.parse(JSON.stringify(contents || []));
@@ -2999,6 +3377,8 @@ Return the latest available dates, APMC market names, variety (if available), Mi
     EarthMapWidget.injectStyles();
 
     const nbCards = cards.filter((c) => c.type === 'notebook_ref');
+    const hisobCards = cards.filter((c) => c.type === 'hisob_summary');
+    const phoneCards = cards.filter((c) => c.type === 'phone_action');
     const earthCards = cards.filter((c) => c.type === 'earth_agri');
     const wikiCards = cards.filter((c) => c.type === 'wiki');
     const pinCards = cards.filter((c) => c.type === 'india_pincode');
@@ -3009,6 +3389,49 @@ Return the latest available dates, APMC market names, variety (if available), Mi
     const linkCards = cards.filter((c) => c.type === 'link');
 
     let out = '<div class="tool-cards-wrap">';
+
+    if (hisobCards.length > 0) {
+      out += hisobCards.map((hc) => `
+        <div class="tc-hisob-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+            <strong style="font-size:14.5px">${MD.escapeHtml(hc.title || '📒 हिशोब')}</strong>
+            <div style="display:flex;gap:6px;align-items:center">
+              <span style="font-size:11.5px;color:var(--text-secondary)">${MD.escapeHtml(hc.periodLabel || '')}</span>
+              <button type="button" class="tc-earth-btn" onclick="ConnectorsUI.exportHisobCsv()">CSV ↓</button>
+            </div>
+          </div>
+          <div class="tc-india-grid" style="margin-bottom:8px">
+            <div class="tc-india-kv"><span>एकूण खर्च (Expense)</span><strong style="color:#f28b82">₹${Number(hc.totalExpense || 0).toLocaleString('en-IN')}</strong></div>
+            <div class="tc-india-kv"><span>एकूण उत्पन्न (Income)</span><strong style="color:#81c995">₹${Number(hc.totalIncome || 0).toLocaleString('en-IN')}</strong></div>
+            <div class="tc-india-kv"><span>शिल्लक (Net)</span><strong>₹${Number(hc.netBalance || 0).toLocaleString('en-IN')}</strong></div>
+          </div>
+          ${Array.isArray(hc.entries) && hc.entries.length > 0 ? hc.entries.map((e) => `
+            <div class="tc-hisob-row">
+              <div>
+                <strong>${MD.escapeHtml(e.note)}</strong>
+                <div style="font-size:11px;color:var(--text-secondary)">${MD.escapeHtml(e.date)} &bull; ${MD.escapeHtml(e.category)}</div>
+              </div>
+              <strong style="color:${e.type === 'income' ? '#81c995' : '#f28b82'}">${e.type === 'income' ? '+' : '-'}₹${Number(e.amount || 0).toLocaleString('en-IN')}</strong>
+            </div>
+          `).join('') : ''}
+        </div>
+      `).join('');
+    }
+
+    if (phoneCards.length > 0) {
+      out += phoneCards.map((pc) => `
+        <div class="tc-phone-card">
+          <div style="font-size:15px;font-weight:600;color:var(--text-primary)">${MD.escapeHtml(pc.title || '📱 Phone Action')}</div>
+          ${pc.sub ? `<div style="font-size:12.5px;color:var(--text-secondary);margin-top:2px">${MD.escapeHtml(pc.sub)}</div>` : ''}
+          <div class="tc-phone-actions">
+            ${(pc.buttons || []).map((b) => b.onclick
+              ? `<button type="button" class="tc-earth-btn primary" onclick="${b.onclick}">${MD.escapeHtml(b.label)}</button>`
+              : `<a class="tc-earth-btn ${b.primary ? 'primary' : ''}" href="${MD.escapeHtml(b.href)}" ${b.external ? 'target="_blank" rel="noopener noreferrer"' : ''}>${MD.escapeHtml(b.label)}</a>`
+            ).join('')}
+          </div>
+        </div>
+      `).join('');
+    }
 
     if (wikiCards.length > 0) {
       out += wikiCards.map((wc) => `
@@ -3291,6 +3714,10 @@ const ConnectorsUI = {
           ? `<span class="conn-badge ok">Key set</span>`
           : `<span class="conn-badge warn">Add API Key</span>`;
       }
+      if (d.needs === 'phone_contacts') {
+        const cnt = (Store.state.settings.phoneContacts || []).length;
+        return `<span class="conn-badge ok">${cnt > 0 ? cnt + ' Contact(s)' : 'Ready'}</span>`;
+      }
       if (d.needs === 'optional_key') {
         return ConnectorsStore.getKey(d.keyField)
           ? `<span class="conn-badge ok">Key set</span>`
@@ -3331,7 +3758,7 @@ const ConnectorsUI = {
             ${d.needs !== 'none' ? `
               <button type="button" class="btn btn-secondary btn-sm" onclick="ConnectorsUI.openConfigModal('${d.id}')">
                 <i data-lucide="${d.needs === 'oauth' ? 'key-round' : 'sliders-horizontal'}" style="width:14px;height:14px"></i>
-                <span>${d.needs === 'oauth' ? 'Workspace OAuth' : 'Setup Key'}</span>
+                <span>${d.needs === 'oauth' ? 'Workspace OAuth' : (d.needs === 'phone_contacts' ? 'Quick Contacts' : 'Setup Key')}</span>
               </button>
             ` : (d.id === 'notebooklm' ? `
               <div style="display:flex;gap:6px;flex-wrap:wrap">
@@ -3434,6 +3861,10 @@ const ConnectorsUI = {
     if (!d) return;
     if (d.needs === 'oauth') {
       this.openWorkspaceOAuthModal();
+      return;
+    }
+    if (d.needs === 'phone_contacts') {
+      this.openPhoneContactsModal();
       return;
     }
 
@@ -3541,6 +3972,70 @@ const ConnectorsUI = {
     if (App.currentView === 'gems') KnowledgeUI.renderGems();
     if (App.currentView === 'settings') SettingsUI.render('connectors');
     App.toast('Google Account डिस्कनेक्ट झाले');
+  },
+
+  openPhoneContactsModal() {
+    const list = Array.isArray(Store.state.settings.phoneContacts) ? Store.state.settings.phoneContacts : [];
+    const rows = list.length === 0
+      ? `<div style="font-size:12.5px;color:var(--text-secondary);padding:8px 2px">अजून कोणताही नंबर सेव्ह नाही. खाली नाव व नंबर टाकून सेव्ह करा — मग चॅटमध्ये "आईला कॉल लाव" म्हणताच थेट कॉल लागेल!</div>`
+      : list.map((c) => `
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:10px;background:var(--bg-card);margin-bottom:6px">
+            <div>
+              <div style="font-size:14px;font-weight:600">${MD.escapeHtml(c.name)}</div>
+              <div style="font-size:12px;color:var(--text-secondary)">${MD.escapeHtml(c.phone)}</div>
+            </div>
+            <button type="button" class="icon-btn sm" onclick="ConnectorsUI.deletePhoneContact('${c.id}')">
+              <i data-lucide="trash-2" style="color:var(--danger)"></i>
+            </button>
+          </div>
+        `).join('');
+
+    App.openModal('📱 @Phone Quick Contacts', `
+      <div class="field">
+        <label>नाव (उदा. आई, भाऊ, डॉक्टर)</label>
+        <input id="ph-cnt-name" class="input" placeholder="आई" />
+      </div>
+      <div class="field">
+        <label>मोबाईल नंबर</label>
+        <input id="ph-cnt-num" type="tel" class="input" placeholder="98220XXXXX" />
+      </div>
+      <button type="button" class="btn btn-primary btn-block" style="margin-bottom:14px" onclick="ConnectorsUI.savePhoneContactFromModal()">+ Save Contact</button>
+      <div>${rows}</div>
+    `);
+  },
+
+  savePhoneContactFromModal() {
+    const nm = (document.getElementById('ph-cnt-name')?.value || '').trim();
+    const num = (document.getElementById('ph-cnt-num')?.value || '').replace(/[^+\d]/g, '');
+    if (!nm || num.length < 7) return App.toast('योग्य नाव आणि मोबाईल नंबर टाका.');
+    if (!Array.isArray(Store.state.settings.phoneContacts)) Store.state.settings.phoneContacts = [];
+    Store.state.settings.phoneContacts.push({ id: Store.uid('cnt'), name: nm, phone: num });
+    Store.save();
+    this.openPhoneContactsModal();
+    App.toast(`✓ ${nm} सेव्ह झाले!`);
+  },
+
+  deletePhoneContact(id) {
+    Store.state.settings.phoneContacts = (Store.state.settings.phoneContacts || []).filter((c) => c.id !== id);
+    Store.save();
+    this.openPhoneContactsModal();
+  },
+
+  exportHisobCsv() {
+    const list = Array.isArray(Store.state.hisobEntries) ? Store.state.hisobEntries : [];
+    if (list.length === 0) return App.toast('डाऊनलोडसाठी हिशोब नोंदी नाहीत.');
+    const lines = ['Date,Type,Category,Amount_INR,Note'];
+    for (const e of list) {
+      const esc = (v) => '"' + String(v || '').replace(/"/g, '""') + '"';
+      lines.push([esc(e.date), esc(e.type), esc(e.category), Number(e.amount || 0), esc(e.note)].join(','));
+    }
+    const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `cherry-hisob-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+    App.toast('✓ हिशोब CSV (Excel) डाऊनलोड झाला!');
   },
 
   downloadEnvTemplate() {

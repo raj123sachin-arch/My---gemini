@@ -111,6 +111,9 @@ function createDefaultState() {
     },
     settings: {
       theme: 'dark', // dark | light | system
+      haptics: true,
+      pinLock: { enabled: false, hash: '' },
+      phoneContacts: [],
       googleSearchEnabled: true,
       memoryEnabled: true,
       autoExtractMemory: true,
@@ -158,6 +161,8 @@ function createDefaultState() {
           indiainfo: true,
           finance: true,
           github: true,
+          phone: true,
+          hisob: true,
           earth: true,
           notebooklm: true,
           youtube: false,
@@ -251,6 +256,7 @@ function createDefaultState() {
       { id: 'style_2', name: 'Marathi Friendly Mentor', prompt: 'Respond in natural Devanagari Marathi with English technical terms in brackets. Friendly, direct peer tone.' }
     ],
     scheduled: [], // { id, title, prompt, intervalMin, enabled, lastRunAt, nextRunAt }
+    hisobEntries: [], // { id, type:'expense'|'income', amount, category, note, date, ts }
     feedbackNotes: [] // local feedback log
   };
 }
@@ -276,6 +282,8 @@ const Store = {
             tasks: { ...def.settings.tasks, ...(parsed.settings?.tasks || {}) },
             voice: { ...def.settings.voice, ...(parsed.settings?.voice || {}) },
             notebook: { ...def.settings.notebook, ...(parsed.settings?.notebook || {}) },
+            pinLock: { ...def.settings.pinLock, ...(parsed.settings?.pinLock || {}) },
+            phoneContacts: Array.isArray(parsed.settings?.phoneContacts) ? parsed.settings.phoneContacts : [],
             cloudSync: { ...def.settings.cloudSync, ...(parsed.settings?.cloudSync || {}) },
             connectors: {
               enabled: { ...def.settings.connectors.enabled, ...(parsed.settings?.connectors?.enabled || {}) },
@@ -739,13 +747,16 @@ const GeminiAPI = {
       cfg.temperature = temperature;
     }
     if (!opts.noThinking) {
+      const incT = opts.noIncludeThoughts ? false : true;
       if (isG4 || isG3) {
         cfg.thinkingConfig = {
-          thinkingLevel: this.getThinkingLevelForModel(model)
+          thinkingLevel: this.getThinkingLevelForModel(model),
+          ...(incT ? { includeThoughts: true } : {})
         };
       } else if (model.includes('2.5')) {
         cfg.thinkingConfig = {
-          thinkingBudget: this.getThinkingBudget()
+          thinkingBudget: this.getThinkingBudget(),
+          ...(incT ? { includeThoughts: true } : {})
         };
       }
     }
@@ -1080,7 +1091,7 @@ const GeminiAPI = {
     return fullText.trim() || 'OpenRouter कडून रिकामा प्रतिसाद आला. दुसरे मॉडेल निवडून पुन्हा प्रयत्न कर.';
   },
 
-  async streamGenerateContent({ contents, systemInstruction = '', presetOverride = null, temperature = 0.7, useSearch = null, builtInTools = null, onChunk = null, onInlineImage = null, signal = null }) {
+  async streamGenerateContent({ contents, systemInstruction = '', presetOverride = null, temperature = 0.7, useSearch = null, builtInTools = null, onChunk = null, onThought = null, onInlineImage = null, signal = null }) {
     if (Store.state.api.provider === 'openrouter') {
       return this.streamViaOpenRouter({ contents, systemInstruction, temperature, onChunk, signal });
     }
@@ -1135,10 +1146,12 @@ const GeminiAPI = {
           }
 
           const hasExplicitBuiltIn = Array.isArray(builtInTools) && builtInTools.length > 0;
-          if (res.status === 400 && (msg.toLowerCase().includes('thinking') || (!hasExplicitBuiltIn && (msg.toLowerCase().includes('tool') || msg.toLowerCase().includes('search'))))) {
+          const lowMsg = msg.toLowerCase();
+          if (res.status === 400 && (lowMsg.includes('includethought') || lowMsg.includes('thinking') || (!hasExplicitBuiltIn && (lowMsg.includes('tool') || lowMsg.includes('search'))))) {
             const retryPayload = buildPayload({
-              noThinking: msg.toLowerCase().includes('thinking'),
-              noTools: !hasExplicitBuiltIn && (msg.toLowerCase().includes('tool') || msg.toLowerCase().includes('search'))
+              noIncludeThoughts: lowMsg.includes('includethought'),
+              noThinking: lowMsg.includes('thinking') && !lowMsg.includes('includethought'),
+              noTools: !hasExplicitBuiltIn && (lowMsg.includes('tool') || lowMsg.includes('search'))
             });
             res = await fetch(url, {
               method: 'POST',
@@ -1166,6 +1179,7 @@ const GeminiAPI = {
         const decoder = new TextDecoder('utf-8');
         let buffer = '';
         let fullText = '';
+        let fullThought = '';
         const seenUrls = new Set();
         const sources = [];
 
@@ -1176,8 +1190,11 @@ const GeminiAPI = {
             if (!cand) return;
             const parts = cand?.content?.parts || [];
             let delta = '';
+            let thoughtDelta = '';
             for (const p of parts) {
-              if (typeof p.text === 'string' && !p.thought) {
+              if (typeof p.text === 'string' && p.thought) {
+                thoughtDelta += p.text;
+              } else if (typeof p.text === 'string' && !p.thought) {
                 delta += p.text;
               } else if (p.executableCode && p.executableCode.code) {
                 const lang = String(p.executableCode.language || 'python').toLowerCase();
@@ -1193,6 +1210,10 @@ const GeminiAPI = {
                   });
                 }
               }
+            }
+            if (thoughtDelta) {
+              fullThought += thoughtDelta;
+              if (onThought) onThought(fullThought);
             }
             if (delta) {
               fullText += delta;
@@ -2106,7 +2127,10 @@ const App = {
       this.navigate('chat', null, { fromBack: true });
       this.initBackNavigation();
       this.initSidebarGestures();
+      this.initHaptics();
       this.refreshIcons();
+      if (typeof PinLock !== 'undefined') PinLock.checkOnStartup();
+      if (typeof ShareInbox !== 'undefined') ShareInbox.consumePendingShare();
 
       if (window.matchMedia) {
         const mq = window.matchMedia('(prefers-color-scheme: dark)');
@@ -3542,6 +3566,26 @@ const App = {
     setTimeout(() => { el.remove(); }, ms);
   },
 
+  haptic(pattern = 10) {
+    if (Store?.state?.settings?.haptics === false) return;
+    try {
+      if (navigator && typeof navigator.vibrate === 'function') {
+        navigator.vibrate(pattern);
+      }
+    } catch (_) {}
+  },
+
+  initHaptics() {
+    if (this._hapticsInit) return;
+    this._hapticsInit = true;
+    document.addEventListener('click', (e) => {
+      const target = e.target && e.target.closest
+        ? e.target.closest('button, .icon-btn, .switch, .quick-prompt-chip, .chip-btn, .nav-item, .pin-key, .ai-action-icon-btn')
+        : null;
+      if (target) this.haptic(10);
+    }, { passive: true, capture: true });
+  },
+
   notify(title, body, type = 'responses') {
     if (!Store.state.settings.notifications[type]) return;
     if ('Notification' in window && Notification.permission === 'granted') {
@@ -3557,3 +3601,201 @@ if (document.readyState === 'loading') {
 } else {
   App.init();
 }
+
+
+/* ---------- 4-Digit App PIN Lock Security Module ---------- */
+const PinLock = {
+  _buf: '',
+  _locked: false,
+
+  hashPin(pin4) {
+    const str = 'cherry_pin_v1_' + String(pin4 || '').trim();
+    let h = 2166136261;
+    for (let i = 0; i < str.length; i++) {
+      h ^= str.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return 'h1_' + (h >>> 0).toString(16).padStart(8, '0');
+  },
+
+  isEnabled() {
+    const cfg = Store.state.settings.pinLock;
+    return Boolean(cfg && cfg.enabled && cfg.hash);
+  },
+
+  checkOnStartup() {
+    if (this.isEnabled()) {
+      this.showLockScreen();
+    }
+  },
+
+  showLockScreen() {
+    if (!this.isEnabled()) return;
+    this._locked = true;
+    this._buf = '';
+    const old = document.getElementById('pin-lock-overlay');
+    if (old) old.remove();
+
+    const wrap = document.createElement('div');
+    wrap.id = 'pin-lock-overlay';
+    wrap.className = 'pin-lock-overlay';
+    wrap.innerHTML = `
+      <div style="width:52px;height:52px;border-radius:16px;background:rgba(76,141,246,0.16);border:1px solid rgba(76,141,246,0.4);display:flex;align-items:center;justify-content:center;color:var(--accent);margin-bottom:14px">
+        <i data-lucide="lock" style="width:26px;height:26px"></i>
+      </div>
+      <div style="font-size:20px;font-weight:600">Cherry AI लॉक आहे</div>
+      <div id="pin-lock-sub" style="font-size:13px;color:var(--text-secondary);margin-top:4px">अनलॉक करण्यासाठी ४-अंकी PIN टाका</div>
+      <div id="pin-dots" class="pin-dots">
+        <span class="pin-dot"></span><span class="pin-dot"></span><span class="pin-dot"></span><span class="pin-dot"></span>
+      </div>
+      <div class="pin-keypad">
+        ${['1','2','3','4','5','6','7','8','9'].map((d) => `<button type="button" class="pin-key" onclick="PinLock.pressDigit('${d}')">${d}</button>`).join('')}
+        <button type="button" class="pin-key ghost" onclick="PinLock.clearBuf()">Clear</button>
+        <button type="button" class="pin-key" onclick="PinLock.pressDigit('0')">0</button>
+        <button type="button" class="pin-key ghost" onclick="PinLock.backspace()">⌫</button>
+      </div>
+    `;
+    document.body.appendChild(wrap);
+    App.refreshIcons();
+  },
+
+  _syncDots() {
+    const dots = document.querySelectorAll('#pin-dots .pin-dot');
+    dots.forEach((el, idx) => el.classList.toggle('filled', idx < this._buf.length));
+  },
+
+  pressDigit(d) {
+    if (!this._locked || this._buf.length >= 4) return;
+    this._buf += String(d);
+    this._syncDots();
+    if (this._buf.length === 4) {
+      const ok = this.hashPin(this._buf) === Store.state.settings.pinLock.hash;
+      if (ok) {
+        this._locked = false;
+        this._buf = '';
+        App.haptic([10, 25, 10]);
+        document.getElementById('pin-lock-overlay')?.remove();
+      } else {
+        App.haptic([35, 45, 35]);
+        const dotsWrap = document.getElementById('pin-dots');
+        const sub = document.getElementById('pin-lock-sub');
+        if (sub) {
+          sub.textContent = 'चुकीचा PIN — पुन्हा प्रयत्न करा';
+          sub.style.color = 'var(--danger)';
+        }
+        if (dotsWrap) {
+          dotsWrap.classList.remove('shake');
+          void dotsWrap.offsetWidth;
+          dotsWrap.classList.add('shake');
+        }
+        setTimeout(() => {
+          this._buf = '';
+          this._syncDots();
+        }, 380);
+      }
+    }
+  },
+
+  backspace() {
+    if (!this._buf.length) return;
+    this._buf = this._buf.slice(0, -1);
+    this._syncDots();
+  },
+
+  clearBuf() {
+    this._buf = '';
+    this._syncDots();
+  }
+};
+
+/* ---------- Android Web Share Target & Native Share Inbox Consumer ---------- */
+const ShareInbox = {
+  async consumePendingShare() {
+    try {
+      const params = new URLSearchParams(window.location.search || '');
+      const hasSharedFlag = params.get('shared') === '1';
+      const getTitle = (params.get('title') || '').trim();
+      const getText = (params.get('text') || '').trim();
+      const getUrl = (params.get('url') || '').trim();
+
+      let sharedParts = [];
+      const attachedImages = [];
+
+      if (hasSharedFlag && 'caches' in window) {
+        const shareCache = await caches.open('cherry-share-inbox-v1');
+        const metaRes = await shareCache.match('./__cherry_shared_meta.json');
+        if (metaRes && metaRes.ok) {
+          const meta = await metaRes.json();
+          if (meta.title) sharedParts.push(meta.title);
+          if (meta.text && meta.text !== meta.title) sharedParts.push(meta.text);
+          if (meta.url && !sharedParts.join(' ').includes(meta.url)) sharedParts.push(meta.url);
+
+          for (const f of (meta.files || [])) {
+            const fRes = await shareCache.match(f.key);
+            if (fRes && fRes.ok) {
+              const blob = await fRes.blob();
+              const dataUrl = await new Promise((resolve) => {
+                const fr = new FileReader();
+                fr.onload = () => resolve(String(fr.result || ''));
+                fr.onerror = () => resolve('');
+                fr.readAsDataURL(blob);
+              });
+              if (dataUrl) {
+                attachedImages.push({
+                  id: Store.uid('att'),
+                  name: f.name || 'shared-image.jpg',
+                  kind: 'image',
+                  mimeType: f.type || blob.type || 'image/jpeg',
+                  dataUrl,
+                  base64: dataUrl.split(',')[1] || ''
+                });
+              }
+            }
+          }
+          const keys = await shareCache.keys();
+          await Promise.all(keys.map((k) => shareCache.delete(k)));
+        }
+      }
+
+      if (getTitle) sharedParts.push(getTitle);
+      if (getText && getText !== getTitle) sharedParts.push(getText);
+      if (getUrl && !sharedParts.join(' ').includes(getUrl)) sharedParts.push(getUrl);
+
+      if (hasSharedFlag || getTitle || getText || getUrl) {
+        const cleanUrl = window.location.pathname + window.location.hash;
+        try { history.replaceState(history.state, '', cleanUrl); } catch (_) {}
+      }
+
+      const combinedText = sharedParts.join('\n').trim();
+      if (combinedText || attachedImages.length > 0) {
+        this._deliverToChat(combinedText, attachedImages);
+      }
+    } catch (_) {}
+  },
+
+  receiveNativeText(sharedText) {
+    const txt = String(sharedText || '').trim();
+    if (txt) this._deliverToChat(txt, []);
+  },
+
+  _deliverToChat(text, images = []) {
+    if (typeof App !== 'undefined' && App.currentView !== 'chat') {
+      App.navigate('chat');
+    }
+    if (typeof ChatUI !== 'undefined' && images.length > 0) {
+      ChatUI.pendingAttachments.push(...images);
+      ChatUI.render();
+    }
+    setTimeout(() => {
+      const inp = document.getElementById('chat-input');
+      if (inp && text) {
+        inp.value = (inp.value ? inp.value + '\n' : '') + text;
+        if (typeof ChatUI !== 'undefined') ChatUI.autoGrow(inp);
+        inp.focus();
+      }
+      App.toast(images.length > 0
+        ? `📤 शेअर केलेली इमेज (${images.length}) व मजकूर चॅटमध्ये आला!`
+        : '📤 शेअर केलेला मजकूर / लिंक चॅटमध्ये आली!');
+    }, 140);
+  }
+};

@@ -1,5 +1,6 @@
-/* Cherry AI Service Worker v32 — Network-First with Auto Cache Cleanup */
-const CACHE_NAME = 'cherry-ai-cache-v32';
+/* Cherry AI Service Worker v33 — Network-First + Android Web Share Target */
+const CACHE_NAME = 'cherry-ai-cache-v33';
+const SHARE_CACHE = 'cherry-share-inbox-v1';
 const PRECACHE_ASSETS = [
   './',
   './index.html',
@@ -31,17 +32,77 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(
+        keys
+          .filter((k) => k !== CACHE_NAME && k !== SHARE_CACHE)
+          .map((k) => caches.delete(k))
+      ))
       .then(() => self.clients.claim())
   );
 });
 
+async function handleShareTargetPost(request) {
+  try {
+    const formData = await request.formData();
+    const title = String(formData.get('title') || '').trim();
+    const text = String(formData.get('text') || '').trim();
+    const url = String(formData.get('url') || '').trim();
+    const mediaFiles = formData.getAll('media').filter((f) => f && typeof f === 'object' && f.size > 0);
+
+    const shareCache = await caches.open(SHARE_CACHE);
+    const oldKeys = await shareCache.keys();
+    await Promise.all(oldKeys.map((k) => shareCache.delete(k)));
+
+    const fileEntries = [];
+    for (let i = 0; i < Math.min(mediaFiles.length, 4); i++) {
+      const f = mediaFiles[i];
+      const keyPath = `./__cherry_shared_file_${i}`;
+      await shareCache.put(
+        new Request(keyPath),
+        new Response(f, {
+          headers: { 'Content-Type': f.type || 'image/jpeg' }
+        })
+      );
+      fileEntries.push({
+        key: keyPath,
+        name: f.name || `shared-image-${i + 1}.jpg`,
+        type: f.type || 'image/jpeg'
+      });
+    }
+
+    const meta = { title, text, url, files: fileEntries, ts: Date.now() };
+    await shareCache.put(
+      new Request('./__cherry_shared_meta.json'),
+      new Response(JSON.stringify(meta), {
+        headers: { 'Content-Type': 'application/json' }
+      })
+    );
+  } catch (err) {
+    // Still redirect cleanly even if formData parsing failed
+  }
+  return Response.redirect('./index.html?shared=1', 303);
+}
+
 self.addEventListener('fetch', (event) => {
   const req = event.request;
-  if (req.method !== 'GET') return;
-
   const url = new URL(req.url);
+
+  // Intercept Android Web Share Target POST
+  if (req.method === 'POST' && url.origin === self.location.origin && url.pathname.endsWith('/share-target')) {
+    event.respondWith(handleShareTargetPost(req));
+    return;
+  }
+
+  if (req.method !== 'GET') return;
   if (url.origin !== self.location.origin) return;
+
+  // Serve internal shared inbox payloads directly from SHARE_CACHE
+  if (url.pathname.includes('__cherry_shared_')) {
+    event.respondWith(
+      caches.open(SHARE_CACHE).then((c) => c.match(req)).then((hit) => hit || new Response('', { status: 404 }))
+    );
+    return;
+  }
 
   // Network-First: always fetch latest code from GitHub Pages; use cache only if offline
   event.respondWith(
