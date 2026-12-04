@@ -1354,6 +1354,11 @@ const ChatUI = {
         return;
       }
 
+      const isExcel = /\.(xlsx|xls|ods)$/.test(lower) ||
+        file.type === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' ||
+        file.type === 'application/vnd.ms-excel';
+      const isCsv = lower.endsWith('.csv') || file.type === 'text/csv';
+
       const reader = new FileReader();
       if (isPdf) {
         reader.onload = () => {
@@ -1368,14 +1373,48 @@ const ChatUI = {
           this.render();
         };
         reader.readAsDataURL(file);
+      } else if (isExcel) {
+        reader.onload = () => {
+          try {
+            if (typeof window.XLSX === 'undefined') {
+              throw new Error('Excel library loading — कृपया २ सेकंदांनी पुन्हा अपलोड कर.');
+            }
+            const data = new Uint8Array(reader.result);
+            const wb = window.XLSX.read(data, { type: 'array' });
+            const sheetChunks = [];
+            let totalRows = 0;
+            for (const sName of wb.SheetNames.slice(0, 6)) {
+              const ws = wb.Sheets[sName];
+              const csv = window.XLSX.utils.sheet_to_csv(ws, { blankrows: false });
+              const rows = csv.split(/\r?\n/).filter((r) => r.replace(/,/g, '').trim().length > 0);
+              totalRows += rows.length;
+              sheetChunks.push(`### Sheet: ${sName} (${rows.length} rows)\n${rows.slice(0, 250).join('\n')}`);
+            }
+            const parsedText = sheetChunks.join('\n\n').slice(0, 85000);
+            this.pendingAttachments.push({
+              id: Store.uid('att'),
+              name: file.name,
+              kind: 'table',
+              mimeType: 'text/csv',
+              sizeLabel: `${wb.SheetNames.length} sheet(s), ${totalRows} rows`,
+              textContent: parsedText
+            });
+            this.render();
+            App.toast(`📊 Excel वाचली: ${file.name} (${wb.SheetNames.length} sheet, ${totalRows} rows)`);
+          } catch (err) {
+            App.toast(`Excel error: ${err.message}`, 4000);
+          }
+        };
+        reader.readAsArrayBuffer(file);
       } else {
         reader.onload = () => {
+          const rawTxt = String(reader.result || '').slice(0, 80000);
           this.pendingAttachments.push({
             id: Store.uid('att'),
             name: file.name,
-            kind: 'text',
-            mimeType: 'text/plain',
-            textContent: String(reader.result || '').slice(0, 80000)
+            kind: isCsv ? 'table' : 'text',
+            mimeType: isCsv ? 'text/csv' : 'text/plain',
+            textContent: rawTxt
           });
           this.render();
         };
@@ -1928,8 +1967,9 @@ USER MESSAGE: ${userText}`;
             });
           } else if (a.kind === 'image' || a.kind === 'pdf') {
             userParts.push({ inlineData: { mimeType: a.mimeType, data: a.base64 } });
-          } else if (a.kind === 'text') {
-            userParts.push({ text: `[Attached Document: ${a.name}]\n${a.textContent}` });
+          } else if (a.kind === 'text' || a.kind === 'table') {
+            const label = a.kind === 'table' ? 'Attached Spreadsheet / CSV Data' : 'Attached Document';
+            userParts.push({ text: `[${label}: ${a.name}]\n${a.textContent}` });
           }
         }
         if (chat.gemId) {
@@ -1949,6 +1989,13 @@ USER MESSAGE: ${userText}`;
         }
         if (this._pendingStylePrompt) {
           extraSystem += `RESPONSE STYLE:\n${this._pendingStylePrompt}\n\n`;
+        }
+        const hasTableData = attCopies.some((a) => a.kind === 'table');
+        const wantsChart = /\b(chart|graph|plot|visuali[sz]e|bar\s*chart|line\s*chart|pie\s*chart)\b|(चार्ट|ग्राफ|आलेख)/i.test(text || '');
+        if (hasTableData || wantsChart) {
+          extraSystem += `DATA VISUALIZATION CAPABILITY: Whenever numeric comparison, trends, or spreadsheet data analysis benefits from a visual chart, include a fenced \`\`\`chart code block containing ONLY valid JSON in this exact schema:
+{"type":"bar","title":"Chart Title","labels":["A","B","C"],"datasets":[{"label":"Metric","data":[10,25,18]}]}
+Supported types: "bar", "line", "pie", "doughnut". Keep labels concise and numbers numeric.\n\n`;
         }
         if (opts.isLiveVoice) {
           extraSystem += 'VOICE CONVERSATION MODE: Reply naturally and concisely (2-5 crisp sentences unless user asks for full detail), matching the user language.\n\n';

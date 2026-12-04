@@ -2459,11 +2459,40 @@ ${goal}`;
     if (g) App.toast(`Skill सुरू: ${g.name}`);
   },
 
-  /* ---------- STUDENTS / GUIDED LEARNING HUB (Gemini Layout + Integrated Study Notebooks) ---------- */
+  /* ---------- STUDENTS / GUIDED LEARNING HUB (Interactive MCQ Quiz + 3D Flip Flashcards + Study Notebooks) ---------- */
+  stuLab: {
+    activeView: 'hub', // 'hub' | 'quiz' | 'flashcards'
+    sourceFiles: [], // { id, name, kind: 'image'|'pdf'|'text', mimeType, base64?, dataUrl?, textContent? }
+    sourceText: '',
+    lang: 'Marathi',
+    count: 6,
+    generating: false,
+    // Quiz state
+    quizTitle: '',
+    quizItems: [], // { question, options: [A,B,C,D], answerIdx, explanation }
+    quizCur: 0,
+    quizAnswers: {}, // { idx: chosenOptionIdx }
+    quizFinished: false,
+    // Flashcards state
+    fcTitle: '',
+    fcCards: [], // { front, back, hint, known: false }
+    fcCur: 0,
+    fcFlipped: false
+  },
+
   renderStudents() {
     const pane = document.getElementById('view-students');
     if (!pane) return;
     pane.classList.add('is-studio-glow');
+
+    if (this.stuLab.activeView === 'quiz') {
+      this._renderStudentQuizView(pane);
+      return;
+    }
+    if (this.stuLab.activeView === 'flashcards') {
+      this._renderStudentFlashcardsView(pane);
+      return;
+    }
 
     const nbs = [...(Store.state.notebooks || [])].sort((a, b) => {
       const aStu = a.category === 'study' ? 1 : 0;
@@ -2503,6 +2532,15 @@ ${goal}`;
           `;
         }).join('');
 
+    const lab = this.stuLab;
+    const filesChips = (lab.sourceFiles || []).map((f) => `
+      <span class="stu-file-chip">
+        ${f.kind === 'image' ? '🖼️' : (f.kind === 'pdf' ? '📄' : '📝')}
+        <span>${MD.escapeHtml(f.name.slice(0, 24))}</span>
+        <button type="button" onclick="KnowledgeUI.removeStuLabFile('${f.id}')">&times;</button>
+      </span>
+    `).join('');
+
     pane.innerHTML = `
       <header class="top-bar" style="background:transparent">
         <div class="top-bar-left">
@@ -2515,9 +2553,65 @@ ${goal}`;
       </header>
 
       <div class="page-scroll" style="padding-top:2px;padding-bottom:18px">
-        <div class="studio-hero-head" style="padding-bottom:14px">
+        <div class="studio-hero-head" style="padding-bottom:12px">
           <div class="stu-cap-icon"><i data-lucide="graduation-cap"></i></div>
-          <div class="studio-hero-title" style="font-size:24px">Level up your studying</div>
+          <div class="studio-hero-title" style="font-size:24px">Students Study Mode</div>
+        </div>
+
+        <!-- Interactive MCQ Quiz & Flip Flashcards Generator Card -->
+        <div class="card stu-lab-card">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;flex-wrap:wrap">
+            <div style="font-size:15.5px;font-weight:600">🎯 Interactive Quiz &amp; Flashcards Lab</div>
+            <div style="display:flex;gap:6px">
+              ${lab.quizItems.length ? `<button type="button" class="btn btn-secondary btn-sm" onclick="KnowledgeUI.openStuLabView('quiz')">Last Quiz (${lab.quizItems.length})</button>` : ''}
+              ${lab.fcCards.length ? `<button type="button" class="btn btn-secondary btn-sm" onclick="KnowledgeUI.openStuLabView('flashcards')">Flashcards (${lab.fcCards.length})</button>` : ''}
+            </div>
+          </div>
+          <div style="font-size:12.5px;color:var(--text-secondary);margin-bottom:10px;line-height:1.45">
+            कोणतीही <strong>PDF, नोट्स किंवा पुस्तकाच्या पानाचा फोटो</strong> अपलोड करा (किंवा विषय लिहा) आणि एका क्लिकवर <strong>MCQ Quiz</strong> किंवा <strong>Flip Flashcards</strong> बनवा.
+          </div>
+
+          <div class="stu-upload-row">
+            <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('stu-lab-file-in')?.click()">
+              <i data-lucide="file-up" style="width:14px;height:14px"></i> PDF / Notes
+            </button>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('stu-lab-cam-in')?.click()">
+              <i data-lucide="camera" style="width:14px;height:14px"></i> पुस्तकाचा फोटो
+            </button>
+            <select class="select" style="width:auto;padding:6px 9px;font-size:12.5px" onchange="KnowledgeUI.stuLab.lang=this.value">
+              <option value="Marathi" ${lab.lang === 'Marathi' ? 'selected' : ''}>मराठी</option>
+              <option value="English" ${lab.lang === 'English' ? 'selected' : ''}>English</option>
+              <option value="Hindi" ${lab.lang === 'Hindi' ? 'selected' : ''}>हिन्दी</option>
+            </select>
+            <select class="select" style="width:auto;padding:6px 9px;font-size:12.5px" onchange="KnowledgeUI.stuLab.count=Number(this.value)">
+              <option value="5" ${lab.count === 5 ? 'selected' : ''}>5 items</option>
+              <option value="6" ${lab.count === 6 ? 'selected' : ''}>6 items</option>
+              <option value="8" ${lab.count === 8 ? 'selected' : ''}>8 items</option>
+              <option value="10" ${lab.count === 10 ? 'selected' : ''}>10 items</option>
+            </select>
+          </div>
+
+          <input type="file" id="stu-lab-file-in" class="hidden" accept=".pdf,.txt,.md,image/*,application/pdf,text/plain" multiple onchange="KnowledgeUI.handleStuLabFiles(this.files, this)" />
+          <input type="file" id="stu-lab-cam-in" class="hidden" accept="image/*" capture="environment" onchange="KnowledgeUI.handleStuLabFiles(this.files, this)" />
+
+          ${filesChips ? `<div class="stu-files-strip">${filesChips}</div>` : ''}
+
+          <textarea id="stu-lab-text" class="textarea" style="min-height:66px;margin-top:8px;margin-bottom:10px" placeholder="अभ्यासाचा विषय किंवा नोट्स इथे लिहा/पेस्ट करा (उदा. Photosynthesis, English Tenses, Indian Constitution)..." oninput="KnowledgeUI.stuLab.sourceText=this.value">${MD.escapeHtml(lab.sourceText || '')}</textarea>
+
+          ${lab.generating
+            ? `<div style="text-align:center;padding:10px;font-size:13.5px;color:var(--accent)">
+                 अभ्यास साहित्य वाचून प्रश्न/कार्ड्स तयार करत आहे...
+                 <div class="typing-dots"><span></span><span></span><span></span></div>
+               </div>`
+            : `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+                 <button type="button" class="btn btn-primary btn-sm" onclick="KnowledgeUI.generateStudentStudy('quiz')">
+                   <i data-lucide="list-checks" style="width:15px;height:15px"></i> Generate MCQ Quiz
+                 </button>
+                 <button type="button" class="btn btn-secondary btn-sm" onclick="KnowledgeUI.generateStudentStudy('flashcards')">
+                   <i data-lucide="layers" style="width:15px;height:15px"></i> Flip Flashcards
+                 </button>
+               </div>`
+          }
         </div>
 
         <div class="stu-cards-scroll">
@@ -2546,8 +2640,8 @@ ${goal}`;
 
       <div class="prompt-dock" style="background:transparent">
         <div class="prompt-capsule studio-capsule">
-          <button type="button" class="icon-btn sm" title="Add study material" onclick="KnowledgeUI.handleStudentCard('upload')"><i data-lucide="plus"></i></button>
-          <textarea id="student-topic-input" class="prompt-textarea" rows="1" placeholder="Ask Cherry" oninput="KnowledgeUI.syncStudentPromptBtn(this)" onkeydown="if(event.key==='Enter'&&!event.shiftKey&&window.innerWidth>=768){event.preventDefault();KnowledgeUI.startGuidedTopic();}"></textarea>
+          <button type="button" class="icon-btn sm" title="Upload PDF / Photo" onclick="document.getElementById('stu-lab-file-in')?.click()"><i data-lucide="plus"></i></button>
+          <textarea id="student-topic-input" class="prompt-textarea" rows="1" placeholder="Ask Cherry to teach any topic..." oninput="KnowledgeUI.syncStudentPromptBtn(this)" onkeydown="if(event.key==='Enter'&&!event.shiftKey&&window.innerWidth>=768){event.preventDefault();KnowledgeUI.startGuidedTopic();}"></textarea>
           <button type="button" class="icon-btn sm" title="Voice input" onclick="KnowledgeUI.toggleStudentMic()"><i data-lucide="mic"></i></button>
           <button type="button" class="prompt-send-btn live-idle" id="btn-stu-primary" data-mode="live" title="Live Voice / Start Studying" onclick="KnowledgeUI.handleStudentPrimaryAction()">
             <i data-lucide="audio-lines"></i>
@@ -2558,13 +2652,347 @@ ${goal}`;
     App.refreshIcons();
   },
 
+  openStuLabView(view) {
+    this.stuLab.activeView = view;
+    this.renderStudents();
+  },
+
+  handleStuLabFiles(fileList, inputEl) {
+    if (!fileList || !fileList.length) return;
+    Array.from(fileList).forEach((file) => {
+      const lower = (file.name || '').toLowerCase();
+      const isImg = (file.type || '').startsWith('image/') || /\.(png|jpg|jpeg|webp)$/.test(lower);
+      const isPdf = file.type === 'application/pdf' || lower.endsWith('.pdf');
+      const reader = new FileReader();
+      if (isImg || isPdf) {
+        reader.onload = () => {
+          const dataUrl = String(reader.result || '');
+          this.stuLab.sourceFiles.push({
+            id: Store.uid('stuf'),
+            name: file.name,
+            kind: isImg ? 'image' : 'pdf',
+            mimeType: file.type || (isPdf ? 'application/pdf' : 'image/jpeg'),
+            dataUrl: isImg ? dataUrl : '',
+            base64: dataUrl.split(',')[1] || ''
+          });
+          this.renderStudents();
+          App.toast(`✓ जोडले: ${file.name}`);
+        };
+        reader.readAsDataURL(file);
+      } else {
+        reader.onload = () => {
+          this.stuLab.sourceFiles.push({
+            id: Store.uid('stuf'),
+            name: file.name,
+            kind: 'text',
+            mimeType: 'text/plain',
+            textContent: String(reader.result || '').slice(0, 60000)
+          });
+          this.renderStudents();
+          App.toast(`✓ नोट्स जोडल्या: ${file.name}`);
+        };
+        reader.readAsText(file);
+      }
+    });
+    if (inputEl) inputEl.value = '';
+  },
+
+  removeStuLabFile(id) {
+    this.stuLab.sourceFiles = (this.stuLab.sourceFiles || []).filter((f) => f.id !== id);
+    this.renderStudents();
+  },
+
+  async generateStudentStudy(mode) {
+    const lab = this.stuLab;
+    if (lab.generating) return;
+    const textVal = (document.getElementById('stu-lab-text')?.value ?? lab.sourceText ?? '').trim();
+    lab.sourceText = textVal;
+
+    if (!textVal && lab.sourceFiles.length === 0) {
+      return App.toast('आधी PDF / फोटो अपलोड करा किंवा अभ्यासाचा विषय लिहा.');
+    }
+
+    lab.generating = true;
+    this.renderStudents();
+
+    try {
+      const parts = [];
+      for (const f of lab.sourceFiles) {
+        if ((f.kind === 'image' || f.kind === 'pdf') && f.base64) {
+          parts.push({ inlineData: { mimeType: f.mimeType, data: f.base64 } });
+        } else if (f.textContent) {
+          parts.push({ text: `[STUDY MATERIAL: ${f.name}]\n${f.textContent}` });
+        }
+      }
+      if (textVal) parts.push({ text: `[TOPIC / NOTES]:\n${textVal}` });
+
+      const count = lab.count || 6;
+      const lang = lab.lang || 'Marathi';
+
+      if (mode === 'quiz') {
+        parts.push({
+          text: `Generate an interactive multiple-choice quiz of exactly ${count} high-quality conceptual questions strictly from the provided study material/topic in ${lang}.
+Return ONLY a valid JSON object (no markdown fences, no commentary) with this exact structure:
+{"title":"Short Quiz Title","questions":[{"question":"Question text?","options":["Option A","Option B","Option C","Option D"],"answerIndex":0,"explanation":"Clear 1-2 sentence explanation why this answer is right"}]}`
+        });
+        const raw = await GeminiAPI.generateContent({
+          contents: [{ role: 'user', parts }],
+          systemInstruction: 'Output strict valid JSON only. Never wrap in markdown code fences.',
+          useSearch: false,
+          temperature: 0.35
+        });
+        const m = raw.match(/\{[\s\S]*\}/);
+        const parsed = m ? JSON.parse(m[0]) : null;
+        const qs = Array.isArray(parsed?.questions) ? parsed.questions.filter((q) => q && q.question && Array.isArray(q.options) && q.options.length >= 2) : [];
+        if (qs.length === 0) throw new Error('Quiz नीट तयार झाली नाही — पुन्हा प्रयत्न कर.');
+
+        lab.quizTitle = parsed.title || textVal.slice(0, 40) || 'Interactive Study Quiz';
+        lab.quizItems = qs.map((q) => ({
+          question: String(q.question),
+          options: q.options.slice(0, 4).map(String),
+          answerIdx: Math.max(0, Math.min(q.options.length - 1, Number(q.answerIndex) || 0)),
+          explanation: String(q.explanation || '')
+        }));
+        lab.quizCur = 0;
+        lab.quizAnswers = {};
+        lab.quizFinished = false;
+        lab.activeView = 'quiz';
+      } else {
+        parts.push({
+          text: `Create exactly ${count} high-retention Flip-Style Study Flashcards from the provided study material/topic in ${lang}.
+Return ONLY a valid JSON object (no markdown fences, no commentary) with this exact structure:
+{"title":"Short Deck Title","cards":[{"front":"Crisp question, concept, or term","back":"Clear concise answer + quick memory hook","hint":"Optional short clue"}]}`
+        });
+        const raw = await GeminiAPI.generateContent({
+          contents: [{ role: 'user', parts }],
+          systemInstruction: 'Output strict valid JSON only. Never wrap in markdown code fences.',
+          useSearch: false,
+          temperature: 0.35
+        });
+        const m = raw.match(/\{[\s\S]*\}/);
+        const parsed = m ? JSON.parse(m[0]) : null;
+        const cards = Array.isArray(parsed?.cards) ? parsed.cards.filter((c) => c && c.front && c.back) : [];
+        if (cards.length === 0) throw new Error('Flashcards नीट तयार झाल्या नाहीत — पुन्हा प्रयत्न कर.');
+
+        lab.fcTitle = parsed.title || textVal.slice(0, 40) || 'Study Flashcards';
+        lab.fcCards = cards.map((c) => ({
+          front: String(c.front),
+          back: String(c.back),
+          hint: String(c.hint || ''),
+          known: false
+        }));
+        lab.fcCur = 0;
+        lab.fcFlipped = false;
+        lab.activeView = 'flashcards';
+      }
+    } catch (err) {
+      App.toast(err.message === 'NO_API_KEY' ? 'आधी Settings मधून API Key जोडा.' : `Study Lab error: ${err.message}`, 4500);
+    } finally {
+      lab.generating = false;
+      this.renderStudents();
+    }
+  },
+
+  _renderStudentQuizView(pane) {
+    const lab = this.stuLab;
+    const items = lab.quizItems || [];
+    const total = items.length;
+    const answeredCount = Object.keys(lab.quizAnswers || {}).length;
+    let score = 0;
+    items.forEach((q, i) => {
+      if (lab.quizAnswers[i] === q.answerIdx) score++;
+    });
+
+    let body = '';
+    if (total === 0) {
+      body = `<div class="card" style="text-align:center">No quiz generated yet.</div>`;
+    } else if (lab.quizFinished) {
+      const pct = Math.round((score / total) * 100);
+      body = `
+        <div class="card" style="text-align:center;padding:24px 16px">
+          <div style="font-size:38px;margin-bottom:6px">${pct >= 80 ? '🏆' : (pct >= 50 ? '👍' : '📚')}</div>
+          <div style="font-size:22px;font-weight:700">तुझा स्कोअर: ${score} / ${total} (${pct}%)</div>
+          <div style="font-size:13.5px;color:var(--text-secondary);margin:8px 0 18px">
+            ${pct >= 80 ? 'अप्रतिम! संकल्पना पूर्ण स्पष्ट झाल्या आहेत.' : 'छान प्रयत्न! चुकलेल्या प्रश्नांचं स्पष्टीकरण पुन्हा वाच.'}
+          </div>
+          <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap">
+            <button type="button" class="btn btn-primary btn-sm" onclick="KnowledgeUI.retryStuQuiz()">पुन्हा सोडवा (Retry)</button>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="KnowledgeUI.stuLab.quizFinished=false;KnowledgeUI.stuLab.quizCur=0;KnowledgeUI.renderStudents()">उत्तरे तपासा</button>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="KnowledgeUI.openStuLabView('hub')">← Study Hub</button>
+          </div>
+        </div>
+        <div class="card">
+          <div style="font-size:15px;font-weight:600;margin-bottom:10px">सर्व प्रश्नांचा आढावा</div>
+          ${items.map((q, i) => {
+            const chosen = lab.quizAnswers[i];
+            const ok = chosen === q.answerIdx;
+            return `
+              <div style="padding:10px 0;border-bottom:1px solid var(--border-subtle)">
+                <div style="font-weight:600;font-size:14px">${i + 1}. ${MD.escapeHtml(q.question)}</div>
+                <div style="font-size:13px;margin-top:4px;color:${ok ? 'var(--success)' : 'var(--danger)'}">
+                  ${ok ? '✓ बरोबर:' : '✕ तुझे उत्तर:'} ${MD.escapeHtml(q.options[chosen] ?? 'Skipped')}
+                </div>
+                ${!ok ? `<div style="font-size:13px;color:var(--success)">✓ योग्य उत्तर: ${MD.escapeHtml(q.options[q.answerIdx])}</div>` : ''}
+                ${q.explanation ? `<div style="font-size:12.5px;color:var(--text-secondary);margin-top:4px">${MD.escapeHtml(q.explanation)}</div>` : ''}
+              </div>`;
+          }).join('')}
+        </div>`;
+    } else {
+      const q = items[lab.quizCur];
+      const chosen = lab.quizAnswers[lab.quizCur];
+      const hasAnswered = chosen !== undefined;
+      const letters = ['A', 'B', 'C', 'D'];
+
+      body = `
+        <div class="stu-quiz-bar">
+          <span>प्रश्न ${lab.quizCur + 1} / ${total}</span>
+          <span style="color:var(--success);font-weight:600">स्कोअर: ${score} / ${answeredCount}</span>
+        </div>
+        <div class="card">
+          <div style="font-size:16px;font-weight:600;line-height:1.45;margin-bottom:14px">${MD.escapeHtml(q.question)}</div>
+          <div class="stu-mcq-list">
+            ${q.options.map((opt, oi) => {
+              let cls = 'stu-mcq-opt';
+              if (hasAnswered) {
+                if (oi === q.answerIdx) cls += ' correct';
+                else if (oi === chosen) cls += ' wrong';
+              }
+              return `
+                <button type="button" class="${cls}" ${hasAnswered ? 'disabled' : ''} onclick="KnowledgeUI.answerStuQuiz(${lab.quizCur}, ${oi})">
+                  <span class="stu-mcq-badge">${letters[oi] || oi + 1}</span>
+                  <span>${MD.escapeHtml(opt)}</span>
+                </button>`;
+            }).join('')}
+          </div>
+          ${hasAnswered && q.explanation ? `
+            <div class="stu-mcq-explain">
+              <strong>${chosen === q.answerIdx ? '✅ बरोबर!' : '❌ चूक — योग्य उत्तर ' + (letters[q.answerIdx] || '') + ':'}</strong>
+              <div>${MD.escapeHtml(q.explanation)}</div>
+            </div>` : ''}
+        </div>
+        <div style="display:flex;justify-content:space-between;gap:10px">
+          <button type="button" class="btn btn-secondary btn-sm" ${lab.quizCur === 0 ? 'disabled' : ''} onclick="KnowledgeUI.stuLab.quizCur--;KnowledgeUI.renderStudents()">← मागचा</button>
+          ${lab.quizCur < total - 1
+            ? `<button type="button" class="btn btn-primary btn-sm" onclick="KnowledgeUI.stuLab.quizCur++;KnowledgeUI.renderStudents()">पुढचा प्रश्न →</button>`
+            : `<button type="button" class="btn btn-primary btn-sm" onclick="KnowledgeUI.stuLab.quizFinished=true;KnowledgeUI.renderStudents()">निकाल पाहा (Finish)</button>`
+          }
+        </div>`;
+    }
+
+    pane.innerHTML = `
+      <header class="top-bar">
+        <div class="top-bar-left">
+          <button class="icon-btn" onclick="KnowledgeUI.openStuLabView('hub')"><i data-lucide="arrow-left"></i></button>
+          <span class="top-bar-title">${MD.escapeHtml(lab.quizTitle || 'MCQ Quiz')}</span>
+        </div>
+      </header>
+      <div class="page-scroll">${body}</div>
+    `;
+    App.refreshIcons();
+  },
+
+  answerStuQuiz(qIdx, optIdx) {
+    if (this.stuLab.quizAnswers[qIdx] !== undefined) return;
+    this.stuLab.quizAnswers[qIdx] = optIdx;
+    this.renderStudents();
+  },
+
+  retryStuQuiz() {
+    this.stuLab.quizAnswers = {};
+    this.stuLab.quizCur = 0;
+    this.stuLab.quizFinished = false;
+    this.renderStudents();
+  },
+
+  _renderStudentFlashcardsView(pane) {
+    const lab = this.stuLab;
+    const cards = lab.fcCards || [];
+    const total = cards.length;
+    const knownCount = cards.filter((c) => c.known).length;
+
+    let body = '';
+    if (total === 0) {
+      body = `<div class="card" style="text-align:center">No flashcards generated yet.</div>`;
+    } else {
+      const card = cards[lab.fcCur] || cards[0];
+      body = `
+        <div class="stu-quiz-bar">
+          <span>कार्ड ${lab.fcCur + 1} / ${total}</span>
+          <span style="color:var(--success);font-weight:600">लक्षात राहिलेले: ${knownCount} / ${total}</span>
+        </div>
+
+        <div class="stu-fc-scene" onclick="KnowledgeUI.flipStuCard()">
+          <div class="stu-fc-card ${lab.fcFlipped ? 'flipped' : ''}">
+            <div class="stu-fc-face stu-fc-front">
+              <div class="stu-fc-tag">QUESTION / CONCEPT (टॅप करून उलटा)</div>
+              <div class="stu-fc-text">${MD.escapeHtml(card.front)}</div>
+              ${card.hint ? `<div class="stu-fc-hint">💡 Hint: ${MD.escapeHtml(card.hint)}</div>` : ''}
+            </div>
+            <div class="stu-fc-face stu-fc-back">
+              <div class="stu-fc-tag">ANSWER &amp; MEMORY HOOK</div>
+              <div class="stu-fc-text">${MD.escapeHtml(card.back)}</div>
+            </div>
+          </div>
+        </div>
+
+        <div style="display:flex;justify-content:center;gap:8px;margin-top:14px;flex-wrap:wrap">
+          <button type="button" class="btn btn-secondary btn-sm" ${lab.fcCur === 0 ? 'disabled' : ''} onclick="KnowledgeUI.navStuCard(-1)">← Prev</button>
+          <button type="button" class="btn ${card.known ? 'btn-primary' : 'btn-secondary'} btn-sm" onclick="KnowledgeUI.toggleStuCardKnown()">
+            ${card.known ? '✓ Known' : 'Mark Known'}
+          </button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="KnowledgeUI.shuffleStuCards()">🔀 Shuffle</button>
+          <button type="button" class="btn btn-primary btn-sm" ${lab.fcCur >= total - 1 ? 'disabled' : ''} onclick="KnowledgeUI.navStuCard(1)">Next →</button>
+        </div>
+      `;
+    }
+
+    pane.innerHTML = `
+      <header class="top-bar">
+        <div class="top-bar-left">
+          <button class="icon-btn" onclick="KnowledgeUI.openStuLabView('hub')"><i data-lucide="arrow-left"></i></button>
+          <span class="top-bar-title">${MD.escapeHtml(lab.fcTitle || 'Flashcards')}</span>
+        </div>
+      </header>
+      <div class="page-scroll">${body}</div>
+    `;
+    App.refreshIcons();
+  },
+
+  flipStuCard() {
+    this.stuLab.fcFlipped = !this.stuLab.fcFlipped;
+    this.renderStudents();
+  },
+
+  navStuCard(delta) {
+    const n = (this.stuLab.fcCards || []).length;
+    if (!n) return;
+    this.stuLab.fcCur = Math.max(0, Math.min(n - 1, this.stuLab.fcCur + delta));
+    this.stuLab.fcFlipped = false;
+    this.renderStudents();
+  },
+
+  toggleStuCardKnown() {
+    const c = this.stuLab.fcCards?.[this.stuLab.fcCur];
+    if (!c) return;
+    c.known = !c.known;
+    this.renderStudents();
+  },
+
+  shuffleStuCards() {
+    const arr = this.stuLab.fcCards || [];
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    this.stuLab.fcCur = 0;
+    this.stuLab.fcFlipped = false;
+    this.renderStudents();
+    App.toast('कार्ड्स शफल केली!');
+  },
+
   handleStudentCard(action) {
     if (action === 'upload') {
-      if (Store.state.notebooks.length === 0) {
-        this.openNewNotebookModal();
-      } else {
-        this.openNotebookPicker();
-      }
+      document.getElementById('stu-lab-file-in')?.click();
       return;
     }
     if (action === 'live') {
@@ -2572,21 +3000,20 @@ ${goal}`;
       else App.toast('Live Voice उपलब्ध नाही.');
       return;
     }
+    if (action === 'quiz' || action === 'flashcards') {
+      const ta = document.getElementById('stu-lab-text');
+      if (ta) {
+        ta.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        ta.focus();
+      }
+      App.toast(action === 'quiz' ? 'PDF/फोटो जोडा किंवा विषय लिहून "Generate MCQ Quiz" दाबा!' : 'PDF/फोटो जोडा किंवा विषय लिहून "Flip Flashcards" दाबा!');
+      return;
+    }
     const prompts = {
       explore: {
         title: 'Immersive Exploration',
         placeholder: 'कोणत्या विषयाचा खोलवर (First-Principles) अभ्यास करायचा आहे?',
         build: (t) => `Give me an immersive, visual first-principles exploration of "${t}". Use vivid real-world analogies, a clear breakdown of the underlying mechanism, and end with 2 thought-provoking follow-up paths I can explore next.`
-      },
-      quiz: {
-        title: 'Quiz Yourself',
-        placeholder: 'कोणत्या विषयावर क्विझ (Quiz) घ्यायची आहे? (उदा. English Tenses, Plant Science)',
-        build: (t) => `Start an interactive quiz on "${t}". Ask me 1 question at a time (starting easy and getting harder), wait for my answer, explain why it is right or wrong, and keep my score.`
-      },
-      flashcards: {
-        title: 'Create Flashcards',
-        placeholder: 'कोणत्या विषयाचे फ्लॅशकार्ड्स (Flashcards) बनवायचे आहेत?',
-        build: (t) => `Create 8 crisp, high-retention study flashcards for "${t}". Format each clearly with **Front (Question / Cue)** and **Back (Concise Answer + Memory Hook)**, then quiz me on them.`
       },
       guided: {
         title: 'Guided Learning',

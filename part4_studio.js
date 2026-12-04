@@ -998,32 +998,34 @@ const StudioUI = {
   },
 
   /* =========================================================================
-     4. DEEP RESEARCH (Editable 5-Step Plan + Structured Report)
+     4. DEEP RESEARCH AGENT (Editable Plan + Multi-Step Search + PDF/MD Export)
      ========================================================================= */
   renderResearch() {
     const pane = document.getElementById('view-research');
     if (!pane) return;
     const r = this.researchState;
+    if (!Array.isArray(r.sources)) r.sources = [];
+    if (!Array.isArray(r.stepFindings)) r.stepFindings = [];
 
     let body = '';
     if (r.phase === 'idle') {
       body = `
         <div class="card">
-          <div style="font-size:17px;font-weight:600;margin-bottom:6px">Deep Research Planner</div>
-          <div style="font-size:13.5px;color:var(--text-secondary);margin-bottom:14px">
-            Enter a complex topic. Gemini builds a 5-step research plan you can edit before generating a thorough multi-section report.
+          <div style="font-size:17px;font-weight:600;margin-bottom:6px">Deep Research Agent</div>
+          <div style="font-size:13.5px;color:var(--text-secondary);margin-bottom:14px;line-height:1.55">
+            कोणताही विषय लिहा. आधी ५-टप्प्यांचा <strong>Research Plan</strong> तयार होईल — तुझ्या संमतीनंतर प्रत्येक टप्प्यावर <strong>Google Search Grounding</strong> द्वारे माहिती गोळा करून PDF / Markdown मध्ये डाऊनलोड करता येणारा सखोल रिपोर्ट तयार होईल.
           </div>
           <div class="field">
-            <label>Research topic or question</label>
-            <textarea id="res-topic-input" class="textarea" placeholder="e.g. Compare DWC vs Media Bed Aquaponics for Nagpur summer climate (45°C)...">${MD.escapeHtml(r.topic)}</textarea>
+            <label>संशोधनाचा विषय किंवा प्रश्न (Research topic)</label>
+            <textarea id="res-topic-input" class="textarea" placeholder="उदा. नागपूरच्या ४५°C उन्हाळ्यात DWC विरुद्ध Media Bed Aquaponics तुलनात्मक अभ्यास...">${MD.escapeHtml(r.topic)}</textarea>
           </div>
-          <button class="btn btn-primary btn-block" onclick="StudioUI.generateResearchPlan()">Generate 5-Step Research Plan</button>
+          <button class="btn btn-primary btn-block" onclick="StudioUI.generateResearchPlan()">Generate Research Plan</button>
         </div>`;
     } else if (r.phase === 'plan') {
       body = `
         <div class="card">
-          <div style="font-size:16px;font-weight:600;margin-bottom:4px">Edit Research Plan</div>
-          <div style="font-size:13px;color:var(--text-secondary);margin-bottom:12px">Topic: <strong>${MD.escapeHtml(r.topic)}</strong></div>
+          <div style="font-size:16px;font-weight:600;margin-bottom:4px">संशोधन आराखडा तपासा व संमती द्या (Approve Plan)</div>
+          <div style="font-size:13px;color:var(--text-secondary);margin-bottom:12px">विषय: <strong>${MD.escapeHtml(r.topic)}</strong></div>
           ${r.steps.map((st, idx) => `
             <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px">
               <span style="font-weight:600;color:var(--accent);width:20px">${idx + 1}.</span>
@@ -1031,26 +1033,49 @@ const StudioUI = {
               <button class="icon-btn sm" onclick="StudioUI.removeResearchStep(${idx})"><i data-lucide="x"></i></button>
             </div>
           `).join('')}
+          <div style="font-size:12px;color:var(--text-secondary);margin:10px 0 4px">
+            🌐 सुरू केल्यावर प्रत्येक टप्प्यावर स्वतंत्र Google Search Grounding चालून स्त्रोतांसह (Sources) रिपोर्ट तयार होईल.
+          </div>
           <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
             <button class="btn btn-secondary btn-sm" onclick="StudioUI.addResearchStep()">+ Add Step</button>
             <button class="btn btn-secondary btn-sm" onclick="StudioUI.resetResearch()">Start Over</button>
-            <button class="btn btn-primary btn-sm" style="flex:1" onclick="StudioUI.executeResearchPlan()">Start Deep Research</button>
+            <button class="btn btn-primary btn-sm" style="flex:1" onclick="StudioUI.executeResearchPlan()">✓ संमती द्या व संशोधन सुरू करा</button>
           </div>
         </div>`;
     } else if (r.phase === 'running') {
+      const pct = Math.min(100, Math.max(5, Number(r.progressPct) || 12));
+      const logHtml = (r.stepLogs || []).length > 0
+        ? `<div class="dr-log-list">${r.stepLogs.map((lg) => `<div class="dr-log-item">${MD.escapeHtml(lg)}</div>`).join('')}</div>`
+        : '';
       body = `
-        <div class="card" style="text-align:center;padding:30px 16px">
-          <div style="font-size:16px;font-weight:600;margin-bottom:8px">${MD.escapeHtml(r.progressText || 'Researching...')}</div>
-          <div class="typing-dots"><span></span><span></span><span></span></div>
+        <div class="card" style="padding:22px 16px">
+          <div style="font-size:16px;font-weight:600;margin-bottom:8px;text-align:center">${MD.escapeHtml(r.progressText || 'Researching...')}</div>
+          <div class="dr-progress-track"><div class="dr-progress-fill" style="width:${pct}%"></div></div>
+          <div style="text-align:center;font-size:12px;color:var(--text-secondary);margin-top:6px">${pct}% पूर्ण</div>
+          ${logHtml}
+          <div style="text-align:center;margin-top:14px">
+            <button class="btn btn-secondary btn-sm" onclick="StudioUI.cancelResearch()">थांबवा (Cancel)</button>
+          </div>
         </div>`;
     } else {
+      const srcHtml = r.sources.length > 0
+        ? `<div class="card" style="margin-bottom:12px">
+             <div style="font-size:13.5px;font-weight:600;margin-bottom:8px">🌐 संकलित संदर्भ स्त्रोत (${r.sources.length} Web Sources)</div>
+             <div class="dr-sources-strip">
+               ${r.sources.map((s) => `<a class="dr-source-chip" href="${MD.escapeHtml(s.url)}" target="_blank" rel="noopener noreferrer">${MD.escapeHtml(s.label)} ↗</a>`).join('')}
+             </div>
+           </div>`
+        : '';
       body = `
         <div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap">
-          <button class="btn btn-primary btn-sm" onclick="StudioUI.saveResearchToLibrary()">Save to Library</button>
-          <button class="btn btn-secondary btn-sm" onclick="ChatUI.copyMsg('${encodeURIComponent(r.report)}')">Copy Report</button>
+          <button class="btn btn-primary btn-sm" onclick="StudioUI.downloadResearchPDF()">📄 PDF डाऊनलोड</button>
+          <button class="btn btn-secondary btn-sm" onclick="StudioUI.downloadResearchMarkdown()">⬇ Markdown (.md)</button>
+          <button class="btn btn-secondary btn-sm" onclick="StudioUI.saveResearchToLibrary()">Save to Library</button>
+          <button class="btn btn-secondary btn-sm" onclick="ChatUI.copyMsg('${encodeURIComponent(r.report)}')">Copy</button>
           <button class="btn btn-secondary btn-sm tts-btn" onclick="Voice.speak(decodeURIComponent('${encodeURIComponent(r.report)}'), 'deep_res', this)">Read Aloud</button>
-          <button class="btn btn-secondary btn-sm" onclick="StudioUI.resetResearch()">New Research</button>
+          <button class="btn btn-secondary btn-sm" onclick="StudioUI.resetResearch()">New</button>
         </div>
+        ${srcHtml}
         <div class="card ai-body">${MD.render(r.report)}</div>`;
     }
 
@@ -1068,23 +1093,32 @@ const StudioUI = {
 
   async generateResearchPlan() {
     const topic = document.getElementById('res-topic-input')?.value.trim();
-    if (!topic) return App.toast('Enter a research topic.');
-    this.researchState.topic = topic;
-    this.researchState.phase = 'running';
-    this.researchState.progressText = 'Creating 5-step research plan...';
+    if (!topic) return App.toast('संशोधनाचा विषय लिहा.');
+    this.researchState = {
+      topic,
+      steps: [],
+      report: '',
+      sources: [],
+      stepLogs: ['संशोधन आराखडा (Research Plan) तयार करत आहे...'],
+      progressPct: 20,
+      phase: 'running',
+      progressText: '५-टप्प्यांचा संशोधन आराखडा तयार होत आहे...',
+      cancelled: false
+    };
     this.renderResearch();
 
     try {
       const reply = await GeminiAPI.generateContent({
-        contents: [{ role: 'user', parts: [{ text: `Create exactly 5 concise, actionable research steps to thoroughly investigate: "${topic}". Output ONLY a numbered list of 5 lines.` }] }],
-        presetOverride: 'deeper'
+        contents: [{ role: 'user', parts: [{ text: `Create exactly 5 concise, actionable research sub-questions/steps to thoroughly investigate: "${topic}". Match the language of the topic. Output ONLY a numbered list of 5 lines with no extra text.` }] }],
+        presetOverride: 'everyday',
+        useSearch: false
       });
       const lines = reply.split('\n').map((l) => l.replace(/^\d+[.)]\s*/, '').trim()).filter(Boolean).slice(0, 5);
-      this.researchState.steps = lines.length ? lines : ['Core principles & mechanism', 'Key parameters & data', 'Indian/local conditions', 'Trade-offs & failure modes', 'Actionable roadmap'];
+      this.researchState.steps = lines.length ? lines : ['Core principles & mechanism', 'Key data, specs & numbers', 'Indian/local real-world conditions', 'Trade-offs, risks & failure modes', 'Actionable step-by-step roadmap'];
       this.researchState.phase = 'plan';
     } catch (err) {
       this.researchState.phase = 'idle';
-      App.toast(err.message === 'NO_API_KEY' ? 'Add API Key in Settings first.' : `Error: ${err.message}`, 4000);
+      App.toast(err.message === 'NO_API_KEY' ? 'आधी Settings मधून API Key जोडा.' : `Error: ${err.message}`, 4000);
     }
     this.renderResearch();
   },
@@ -1099,31 +1133,201 @@ const StudioUI = {
     this.renderResearch();
   },
 
-  resetResearch() {
-    this.researchState = { topic: '', steps: [], report: '', phase: 'idle', progressText: '' };
+  cancelResearch() {
+    this.researchState.cancelled = true;
+    this.researchState.phase = 'plan';
     this.renderResearch();
+    App.toast('संशोधन थांबवले');
+  },
+
+  resetResearch() {
+    this.researchState = { topic: '', steps: [], report: '', sources: [], stepLogs: [], progressPct: 0, phase: 'idle', progressText: '', cancelled: false };
+    this.renderResearch();
+  },
+
+  _extractMarkdownLinks(text) {
+    const out = [];
+    const seen = new Set();
+    const re = /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g;
+    let m;
+    while ((m = re.exec(String(text || ''))) !== null) {
+      const url = m[2];
+      if (!seen.has(url)) {
+        seen.add(url);
+        out.push({ label: m[1].slice(0, 48), url });
+      }
+    }
+    return out;
   },
 
   async executeResearchPlan() {
     const r = this.researchState;
+    const steps = (r.steps || []).map((s) => String(s || '').trim()).filter(Boolean);
+    if (steps.length === 0) return App.toast('किमान १ संशोधन टप्पा आवश्यक आहे.');
+
     r.phase = 'running';
-    r.progressText = `Analyzing ${r.steps.length} research steps with Deeper Analysis...`;
+    r.cancelled = false;
+    r.sources = [];
+    r.stepLogs = [];
+    r.progressPct = 8;
+    r.progressText = `टप्पा 1/${steps.length} वर Google Search सुरू...`;
     this.renderResearch();
 
+    const collectedFindings = [];
+    const allSourcesMap = new Map();
+
     try {
-      const planStr = r.steps.map((s, i) => `${i + 1}. ${s}`).join('\n');
+      // Phase A: Multi-step Google Search Grounding (one focused search pass per plan step)
+      for (let i = 0; i < steps.length; i++) {
+        if (r.cancelled) return;
+        const st = steps[i];
+        r.progressPct = Math.round(((i + 0.4) / (steps.length + 1)) * 100);
+        r.progressText = `🌐 शोध सुरू (${i + 1}/${steps.length}): ${st.slice(0, 52)}`;
+        r.stepLogs.push(`🔍 टप्पा ${i + 1}: ${st}`);
+        this.renderResearch();
+
+        const finding = await GeminiAPI.generateContent({
+          contents: [{
+            role: 'user',
+            parts: [{
+              text: `Research Topic: "${r.topic}"\nFocused Sub-Step ${i + 1}: "${st}"\n\nUse live Google Search to gather factual, up-to-date data, exact numbers, real examples, and caveats for THIS sub-step. Keep findings dense and factual (150-250 words).`
+            }]
+          }],
+          presetOverride: 'everyday',
+          useSearch: true,
+          temperature: 0.3
+        });
+
+        const foundLinks = this._extractMarkdownLinks(finding);
+        foundLinks.forEach((lk) => {
+          if (!allSourcesMap.has(lk.url)) allSourcesMap.set(lk.url, lk);
+        });
+
+        // Strip trailing sources block before feeding synthesis
+        const cleanBody = finding.replace(/---\s*\*\*🌐 Sources:\*\*[\s\S]*$/i, '').trim();
+        collectedFindings.push(`### Step ${i + 1}: ${st}\n${cleanBody}`);
+        r.stepLogs[r.stepLogs.length - 1] = `✓ टप्पा ${i + 1} पूर्ण (${foundLinks.length} स्त्रोत): ${st}`;
+      }
+
+      if (r.cancelled) return;
+
+      // Phase B: Final Deep Synthesis Report
+      r.progressPct = 90;
+      r.progressText = `🧠 सर्व ${allSourcesMap.size} स्त्रोतांमधून सविस्तर रिपोर्ट तयार होत आहे...`;
+      r.stepLogs.push('📝 अंतिम स्ट्रक्चर्ड रिपोर्ट संकलित करत आहे...');
+      this.renderResearch();
+
+      const planStr = steps.map((s, i) => `${i + 1}. ${s}`).join('\n');
+      const synthesisPrompt = `You are a Senior Research Analyst. Synthesize a comprehensive, publication-ready Deep Research Report on:
+"${r.topic}"
+
+Follow this exact structure:
+- Executive Summary (key findings in 4-5 crisp bullets)
+${planStr}
+- Comparison Table / Key Numbers Summary (Markdown table)
+- Practical Risks, Blind Spots & Actionable Checklist
+
+VERIFIED MULTI-STEP WEB RESEARCH FINDINGS:
+${collectedFindings.join('\n\n')}
+
+Write in the exact language of the research topic (Devanagari Marathi if topic is in Marathi, with English technical terms in brackets). Be thorough, objective, and grounded in the collected facts.`;
+
       const report = await GeminiAPI.generateContent({
-        contents: [{ role: 'user', parts: [{ text: `Conduct a comprehensive, first-principles Deep Research Report on:\n"${r.topic}"\n\nFollow these exact sections:\n${planStr}\n\nInclude concrete numbers, comparison tables where helpful, practical caveats/failure modes, and an actionable checklist.` }] }],
-        presetOverride: 'deeper'
+        contents: [{ role: 'user', parts: [{ text: synthesisPrompt }] }],
+        presetOverride: 'deeper',
+        useSearch: false,
+        temperature: 0.35
       });
-      r.report = report;
+
+      const finalSources = Array.from(allSourcesMap.values());
+      const srcMd = finalSources.length > 0
+        ? `\n\n---\n## संदर्भ स्त्रोत (References)\n${finalSources.map((s, idx) => `${idx + 1}. [${s.label}](${s.url})`).join('\n')}`
+        : '';
+
+      r.sources = finalSources;
+      r.report = report + srcMd;
+      r.progressPct = 100;
       r.phase = 'done';
       App.notify('Deep Research Complete', r.topic, 'responses');
     } catch (err) {
-      r.phase = 'plan';
-      App.toast(`Research failed: ${err.message}`, 4000);
+      if (!r.cancelled) {
+        r.phase = 'plan';
+        App.toast(`Research failed: ${err.message}`, 4500);
+      }
     }
     this.renderResearch();
+  },
+
+  downloadResearchMarkdown() {
+    const r = this.researchState;
+    if (!r.report) return App.toast('डाऊनलोडसाठी रिपोर्ट उपलब्ध नाही.');
+    const safeName = (r.topic || 'deep-research').replace(/[^a-zA-Z0-9\u0900-\u097F_-]+/g, '_').slice(0, 40) || 'deep-research';
+    const mdContent = `# Deep Research: ${r.topic}\n_Generated by Cherry AI on ${new Date().toLocaleDateString()}_\n\n${r.report}`;
+    const blob = new Blob([mdContent], { type: 'text/markdown;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `${safeName}.md`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+    App.toast('✓ Markdown (.md) रिपोर्ट डाऊनलोड झाला!');
+  },
+
+  downloadResearchPDF() {
+    const r = this.researchState;
+    if (!r.report) return App.toast('PDF साठी रिपोर्ट उपलब्ध नाही.');
+    const renderedHtml = MD.render(r.report);
+    const printableDoc = `<!DOCTYPE html>
+<html lang="mr">
+<head>
+<meta charset="UTF-8" />
+<title>Deep Research — ${MD.escapeHtml(r.topic)}</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@400;600;700&display=swap" rel="stylesheet" />
+<style>
+  @page { margin: 16mm; }
+  body { font-family: 'Noto Sans Devanagari', system-ui, -apple-system, sans-serif; color: #111827; background: #ffffff; line-height: 1.65; max-width: 820px; margin: 0 auto; padding: 24px; font-size: 14px; }
+  .pdf-head { border-bottom: 2px solid #1a73e8; padding-bottom: 12px; margin-bottom: 18px; }
+  .pdf-brand { font-size: 12px; color: #1a73e8; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; }
+  h1 { font-size: 22px; margin: 6px 0; color: #0f172a; }
+  h2 { font-size: 17px; margin-top: 20px; color: #1e3a8a; border-bottom: 1px solid #e5e7eb; padding-bottom: 4px; }
+  h3 { font-size: 15px; margin-top: 14px; color: #1f2937; }
+  table { width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 13px; }
+  th, td { border: 1px solid #cbd5e1; padding: 7px 9px; text-align: left; }
+  th { background: #f1f5f9; font-weight: 600; }
+  blockquote { border-left: 3px solid #1a73e8; margin: 10px 0; padding: 6px 12px; background: #f8fafc; }
+  code { background: #f1f5f9; padding: 1px 5px; border-radius: 4px; font-size: 12.5px; }
+  a { color: #1a73e8; word-break: break-all; }
+  .print-btn { position: fixed; top: 14px; right: 14px; padding: 8px 16px; border-radius: 999px; border: none; background: #1a73e8; color: #fff; font-weight: 600; cursor: pointer; }
+  @media print { .print-btn { display: none; } body { padding: 0; } }
+</style>
+</head>
+<body>
+  <button class="print-btn" onclick="window.print()">🖨️ Save as PDF</button>
+  <div class="pdf-head">
+    <div class="pdf-brand">Cherry AI &bull; Deep Research Report</div>
+    <h1>${MD.escapeHtml(r.topic)}</h1>
+    <div style="font-size:12px;color:#64748b">Generated on ${new Date().toLocaleString()}</div>
+  </div>
+  <div>${renderedHtml}</div>
+  <script>setTimeout(function(){ window.print(); }, 450);<\/script>
+</body>
+</html>`;
+
+    const win = window.open('', '_blank');
+    if (win && win.document) {
+      win.document.open();
+      win.document.write(printableDoc);
+      win.document.close();
+      App.toast('Print डायलॉगमध्ये "Save as PDF" निवडा!');
+    } else {
+      // Fallback if mobile popup blocker blocked window.open
+      const blob = new Blob([printableDoc], { type: 'text/html;charset=utf-8' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `deep-research-printable.html`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+      App.toast('Printable HTML डाऊनलोड झाली — Chrome मध्ये उघडून Save as PDF करा.');
+    }
   },
 
   saveResearchToLibrary() {
@@ -1137,55 +1341,107 @@ const StudioUI = {
       updatedAt: Date.now()
     });
     Store.save();
-    App.toast('Report saved to Library -> Artifacts');
+    App.toast('Report saved to Library -> Documents');
   },
 
   /* =========================================================================
-     5. SCHEDULED TASKS (Gemini Clean Layout + Suggested + Floating Task Bar)
+     5. SCHEDULED TASKS (Exact Time + Day-of-Week + Missed-Task Auto Catch-Up)
      ========================================================================= */
   schedFilter: 'all', // all | active | paused
   schedRecording: false,
   schedRecObj: null,
+  _runningTaskIds: new Set(),
+
+  _dayNamesMr: ['रवि', 'सोम', 'मंगळ', 'बुध', 'गुरु', 'शुक्र', 'शनि'],
 
   _suggestedTasks: [
     {
+      id: 'sug_news',
+      title: 'दररोज सकाळी ताज्या बातम्या',
+      desc: 'दररोज सकाळी ०८:०० वाजता भारत, महाराष्ट्र आणि टेक क्षेत्रातील ५ महत्त्वाच्या बातम्या.',
+      prompt: 'आजच्या भारत, महाराष्ट्र (विशेषतः नागपूर/विदर्भ) आणि टेक/सायन्स क्षेत्रातील ५ सर्वात महत्त्वाच्या ताज्या बातम्या थोडक्यात मराठीत दे.',
+      scheduleType: 'clock',
+      timeOfDay: '08:00',
+      daysOfWeek: [0, 1, 2, 3, 4, 5, 6],
+      intervalMin: 1440
+    },
+    {
       id: 'sug_oxford',
       title: 'Daily 5 Oxford Words',
-      desc: 'Get 5 everyday Oxford 3000 English words with Marathi meaning, memory hook & daily sentences.',
+      desc: 'दररोज सकाळी ०८:३० वाजता ५ रोजचे इंग्रजी शब्द, मराठी अर्थ आणि वाक्यांसह.',
       prompt: 'Give me 5 useful everyday Oxford 3000 English words with natural Marathi meaning, visual memory hook, and 1 daily-life conversational sentence each.',
+      scheduleType: 'clock',
+      timeOfDay: '08:30',
+      daysOfWeek: [0, 1, 2, 3, 4, 5, 6],
       intervalMin: 1440
     },
     {
       id: 'sug_science',
       title: 'Science & Tech Digest',
-      desc: 'Summarize 3 practical science, horticulture, or AI insights using live web search.',
+      desc: 'सोम, बुध, शुक्र सकाळी ०९:०० वाजता ३ उपयुक्त विज्ञान व AI घडामोडी.',
       prompt: 'Give me a crisp digest of 3 interesting, practical developments or first-principles insights across AI, science, and electronics in simple Marathi with key takeaways.',
+      scheduleType: 'clock',
+      timeOfDay: '09:00',
+      daysOfWeek: [1, 3, 5],
       intervalMin: 1440
     },
     {
       id: 'sug_review',
       title: 'Evening 3-Min Review',
-      desc: 'Reflect on today’s work with 3 sharp questions and lock in tomorrow’s top priority.',
+      desc: 'दररोज रात्री ०९:०० वाजता आजच्या कामाचा आढावा आणि उद्याचे ध्येय.',
       prompt: 'Ask me 3 sharp reflective questions in Marathi to review today’s productivity and help me lock in tomorrow’s single highest-impact priority.',
-      intervalMin: 1440
-    },
-    {
-      id: 'sug_english_drill',
-      title: 'Daily English Speaking Drill',
-      desc: 'Practice 5 natural daily-life English sentences with Marathi equivalents and a quick quiz.',
-      prompt: 'Give me 5 natural everyday spoken English sentences (universal daily conversation), their natural Marathi equivalents, 1 grammar tip, and a 2-question quick practice drill.',
+      scheduleType: 'clock',
+      timeOfDay: '21:00',
+      daysOfWeek: [0, 1, 2, 3, 4, 5, 6],
       intervalMin: 1440
     },
     {
       id: 'sug_garden',
       title: 'Weekly Plant & Pond Check',
-      desc: 'Get a seasonal care reminder tailored for Nagpur climate, terrace plants, and outdoor pond.',
+      desc: 'दर रविवारी सकाळी ०७:३० वाजता बाग व पाँड केअर चेकलिस्ट.',
       prompt: 'Give me a concise seasonal weekly care checklist for Nagpur weather covering Adeniums in cinder media, tropical waterlilies in a guppy pond, and terrace composting.',
+      scheduleType: 'clock',
+      timeOfDay: '07:30',
+      daysOfWeek: [0],
       intervalMin: 10080
     }
   ],
 
-  _fmtInterval(mins) {
+  _computeNextRun(task, fromMs = Date.now()) {
+    if (task.scheduleType === 'clock' && task.timeOfDay) {
+      const [hhStr, mmStr] = String(task.timeOfDay).split(':');
+      const hh = Math.max(0, Math.min(23, parseInt(hhStr, 10) || 8));
+      const mm = Math.max(0, Math.min(59, parseInt(mmStr, 10) || 0));
+      const days = Array.isArray(task.daysOfWeek) && task.daysOfWeek.length > 0
+        ? task.daysOfWeek.map(Number)
+        : [0, 1, 2, 3, 4, 5, 6];
+
+      const base = new Date(fromMs);
+      for (let addDays = 0; addDays <= 7; addDays++) {
+        const cand = new Date(base.getFullYear(), base.getMonth(), base.getDate() + addDays, hh, mm, 0, 0);
+        if (cand.getTime() > fromMs + 1000 && days.includes(cand.getDay())) {
+          return cand.getTime();
+        }
+      }
+      return fromMs + 86400000;
+    }
+    const mins = Number(task.intervalMin) || 1440;
+    return fromMs + mins * 60000;
+  },
+
+  _fmtScheduleLabel(t) {
+    if (t.scheduleType === 'clock' && t.timeOfDay) {
+      const days = Array.isArray(t.daysOfWeek) && t.daysOfWeek.length ? t.daysOfWeek : [0, 1, 2, 3, 4, 5, 6];
+      const dayTxt = days.length === 7
+        ? 'दररोज'
+        : days.map((d) => this._dayNamesMr[d] || '').filter(Boolean).join(', ');
+      const [h, m] = String(t.timeOfDay).split(':').map(Number);
+      const ampm = h >= 12 ? 'PM' : 'AM';
+      const h12 = ((h + 11) % 12) + 1;
+      const tStr = `${String(h12).padStart(2, '0')}:${String(m || 0).padStart(2, '0')} ${ampm}`;
+      return `🕒 ${dayTxt} • ${tStr}`;
+    }
+    const mins = Number(t.intervalMin) || 1440;
     if (mins >= 10080) return 'Weekly';
     if (mins >= 1440) return 'Daily';
     if (mins >= 60) return `Every ${Math.round(mins / 60)} hr(s)`;
@@ -1206,7 +1462,14 @@ const StudioUI = {
     const myTasksHtml = tasks.length > 0
       ? `<div class="sched-section-label">Your scheduled tasks (${tasks.length})</div>
          <div class="sched-stack">
-           ${tasks.map((t) => `
+           ${tasks.map((t) => {
+             const nextStr = t.nextRunAt
+               ? new Date(t.nextRunAt).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })
+               : 'Ready';
+             const lastStr = t.lastRunAt
+               ? `Last: ${new Date(t.lastRunAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+               : 'Not run yet';
+             return `
              <div class="sched-card">
                <div class="sched-card-top">
                  <div class="sched-card-title">${MD.escapeHtml(t.title)}</div>
@@ -1214,15 +1477,16 @@ const StudioUI = {
                </div>
                <div class="sched-card-desc">${MD.escapeHtml(t.prompt)}</div>
                <div class="sched-card-foot">
-                 <span class="sched-card-meta">${this._fmtInterval(t.intervalMin)} &bull; ${t.lastRunAt ? 'Last: ' + new Date(t.lastRunAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Ready'}</span>
+                 <span class="sched-card-meta">${MD.escapeHtml(this._fmtScheduleLabel(t))} &bull; Next: ${MD.escapeHtml(nextStr)} &bull; ${lastStr}</span>
                  <div style="display:flex;align-items:center;gap:6px">
+                   ${t.lastChatId ? `<button type="button" class="btn btn-secondary btn-sm" onclick="ChatUI.openChat('${t.lastChatId}')">उत्तर पाहा</button>` : ''}
                    <button type="button" class="btn btn-primary btn-sm" onclick="StudioUI.runTaskNow('${t.id}')">Run Now</button>
                    <button type="button" class="icon-btn sm" title="Edit task" onclick="StudioUI.openEditTaskModal('${t.id}')"><i data-lucide="pencil"></i></button>
                    <button type="button" class="icon-btn sm" title="Delete task" onclick="StudioUI.deleteTask('${t.id}')"><i data-lucide="trash-2" style="color:var(--danger)"></i></button>
                  </div>
                </div>
-             </div>
-           `).join('')}
+             </div>`;
+           }).join('')}
          </div>`
       : (allTasks.length > 0
           ? `<div class="sched-card" style="text-align:center;color:var(--text-secondary);margin-bottom:14px">No ${this.schedFilter} tasks right now.</div>`
@@ -1236,6 +1500,9 @@ const StudioUI = {
         </div>
         <span class="top-bar-title centered-title">Scheduled</span>
         <div class="top-bar-right">
+          <button type="button" class="icon-btn" title="Create scheduled task" onclick="StudioUI.openNewTaskModal()">
+            <i data-lucide="plus"></i>
+          </button>
           <button type="button" class="icon-btn" title="Filter &amp; Auto-run settings" onclick="StudioUI.openSchedFilterSheet()">
             <i data-lucide="filter"></i>
           </button>
@@ -1244,14 +1511,14 @@ const StudioUI = {
 
       <div class="page-scroll" style="padding-bottom:112px">
         <p class="sched-intro">
-          Let Cherry handle routines, track updates and take action for you.
+          ठराविक वेळ आणि वार सेट करा — Cherry आपोआप प्रॉम्प्ट चालवून त्याचं उत्तर सेव्ह ठेवेल.
           <button type="button" class="sched-learn-more" onclick="StudioUI.openSchedLearnMore()">Learn more</button>
         </p>
 
         ${filterLabel}
         ${myTasksHtml}
 
-        <div class="sched-section-label">Suggested</div>
+        <div class="sched-section-label">Suggested Routines</div>
         <div class="sched-stack">
           ${this._suggestedTasks.map((s) => `
             <button type="button" class="sched-card clickable" onclick="StudioUI.openSuggestedTaskModal('${s.id}')">
@@ -1268,7 +1535,7 @@ const StudioUI = {
             id="sched-describe-input"
             type="text"
             class="prompt-textarea sched-float-input"
-            placeholder="Describe a task"
+            placeholder="उदा. दररोज सकाळी ८ वाजता ताज्या बातम्या दे..."
             oninput="StudioUI.syncSchedPrimaryBtn(this)"
             onkeydown="if(event.key==='Enter'){event.preventDefault();StudioUI.handleSchedPrimaryAction();}"
           />
@@ -1311,8 +1578,8 @@ const StudioUI = {
           <div class="sheet-row-left">
             <i data-lucide="clock" style="color:var(--accent)"></i>
             <div>
-              <div class="sheet-row-title">Auto-run while app is open</div>
-              <div class="sheet-row-sub">Checks due tasks every 60s automatically</div>
+              <div class="sheet-row-title">Auto-run &amp; Missed Catch-Up</div>
+              <div class="sheet-row-sub">ठरलेल्या वेळी किंवा ॲप उघडताच राहिलेले टास्क आपोआप चालतात</div>
             </div>
           </div>
           <button class="switch ${autoOn ? 'on' : ''}" onclick="StudioUI.toggleSchedAutoRun(this)"></button>
@@ -1330,11 +1597,11 @@ const StudioUI = {
 
   openSchedLearnMore() {
     const autoOn = Boolean(Store.state.settings.tasks.autoRun);
-    App.openModal('How Scheduled Tasks Work', `
+    App.openModal('Scheduled Tasks कसे चालतात?', `
       <div style="font-size:13.5px;color:var(--text-secondary);line-height:1.6;display:flex;flex-direction:column;gap:10px">
-        <p><strong>1. वन-टॅप रूटीन (Run Now):</strong> कोणत्याही टास्कवरील <strong>Run Now</strong> दाबताच Cherry लगेच नवीन चॅटमध्ये ताजं उत्तर तयार करून देईल.</p>
-        <p><strong>2. Auto-Run (${autoOn ? 'ON' : 'OFF'}):</strong> ॲप उघडं असताना ठरलेल्या वेळेनुसार (दर तासाला / दररोज / आठवड्यातून एकदा) टास्क आपोआप चालतो.</p>
-        <p><strong>3. खाजगी आणि सुरक्षित:</strong> सर्व रूटीन्स फक्त तुझ्या फोनवर सेव्ह राहतात.</p>
+        <p><strong>1. अचूक वेळ आणि वार:</strong> कोणत्याही टास्कसाठी ठराविक वेळ (उदा. सकाळी ०८:००) आणि आवडीचे वार (दररोज किंवा सोम/बुध/शुक्र) निवडता येतात.</p>
+        <p><strong>2. Auto-Run &amp; Catch-Up (${autoOn ? 'ON' : 'OFF'}):</strong> ॲप उघडं असताना अचूक वेळेला टास्क चालतो. जर त्या वेळी फोनवर ॲप पूर्ण बंद असेल, तर नंतर Cherry AI उघडताच <strong>राहिलेला टास्क आपोआप चालून</strong> त्याचं उत्तर नवीन चॅटमध्ये सेव्ह होतं.</p>
+        <p><strong>3. वन-टॅप Run Now:</strong> कधीही त्वरित उत्तर हवं असल्यास <strong>Run Now</strong> वर टॅप करा.</p>
       </div>
     `);
   },
@@ -1342,32 +1609,80 @@ const StudioUI = {
   openSuggestedTaskModal(sugId) {
     const s = this._suggestedTasks.find((x) => x.id === sugId);
     if (!s) return;
-    this.openNewTaskModal(s.title, s.prompt, s.intervalMin);
+    this.openNewTaskModal({
+      title: s.title,
+      prompt: s.prompt,
+      scheduleType: s.scheduleType || 'clock',
+      timeOfDay: s.timeOfDay || '08:00',
+      daysOfWeek: s.daysOfWeek || [0, 1, 2, 3, 4, 5, 6],
+      intervalMin: s.intervalMin || 1440
+    });
   },
 
   openEditTaskModal(taskId) {
     const t = Store.state.scheduled.find((x) => x.id === taskId);
     if (!t) return;
-    this.openNewTaskModal(t.title, t.prompt, t.intervalMin, t.id);
+    this.openNewTaskModal(t, t.id);
   },
 
-  openNewTaskModal(prefillTitle = '', prefillPrompt = '', prefillInterval = 1440, editId = null) {
+  openNewTaskModal(prefill = {}, editId = null) {
+    // Support legacy positional arguments if called from anywhere
+    let cfg = prefill;
+    if (typeof prefill === 'string') {
+      cfg = { title: prefill, prompt: arguments[1] || '', intervalMin: arguments[2] || 1440, scheduleType: 'clock', timeOfDay: '08:00', daysOfWeek: [0,1,2,3,4,5,6] };
+      editId = arguments[3] || null;
+    }
+    const schedType = cfg.scheduleType || 'clock';
+    const timeVal = cfg.timeOfDay || '08:00';
+    const daysSel = Array.isArray(cfg.daysOfWeek) && cfg.daysOfWeek.length ? cfg.daysOfWeek : [0, 1, 2, 3, 4, 5, 6];
+    const intVal = Number(cfg.intervalMin) || 1440;
+
     App.openModal(editId ? 'Edit Scheduled Task' : 'Create Scheduled Task', `
-      <div class="field"><label>Task title</label><input id="task-title" class="input" value="${MD.escapeHtml(prefillTitle)}" placeholder="e.g. Morning Vocab Drill" /></div>
-      <div class="field"><label>Prompt to run</label><textarea id="task-prompt" class="textarea" placeholder="Exact prompt Cherry should run...">${MD.escapeHtml(prefillPrompt)}</textarea></div>
+      <div class="field"><label>टास्कचं नाव (Task title)</label><input id="task-title" class="input" value="${MD.escapeHtml(cfg.title || '')}" placeholder="उदा. सकाळच्या ताज्या बातम्या" /></div>
+      <div class="field"><label>ऑटोमेटिक प्रॉम्प्ट (Prompt to run)</label><textarea id="task-prompt" class="textarea" placeholder="Cherry ने नेमका कोणता प्रॉम्प्ट चालवायचा ते लिहा...">${MD.escapeHtml(cfg.prompt || '')}</textarea></div>
+
       <div class="field">
-        <label>Repeat interval</label>
-        <select id="task-interval" class="select">
-          <option value="15" ${prefillInterval === 15 ? 'selected' : ''}>Every 15 minutes (testing)</option>
-          <option value="60" ${prefillInterval === 60 ? 'selected' : ''}>Every 1 hour</option>
-          <option value="360" ${prefillInterval === 360 ? 'selected' : ''}>Every 6 hours</option>
-          <option value="1440" ${prefillInterval === 1440 ? 'selected' : ''}>Daily (24 hours)</option>
-          <option value="10080" ${prefillInterval === 10080 ? 'selected' : ''}>Weekly (7 days)</option>
+        <label>शेड्यूल प्रकार (Schedule mode)</label>
+        <select id="task-sched-type" class="select" onchange="StudioUI._toggleTaskSchedFields(this.value)">
+          <option value="clock" ${schedType === 'clock' ? 'selected' : ''}>ठराविक वेळ आणि वार (Exact Time &amp; Days)</option>
+          <option value="interval" ${schedType === 'interval' ? 'selected' : ''}>ठराविक अंतराने (Every X min / hr)</option>
         </select>
       </div>
-      <button class="btn btn-primary btn-block" onclick="StudioUI.saveNewTask('${editId || ''}')">${editId ? 'Save Changes' : 'Add Task'}</button>
+
+      <div id="task-clock-fields" class="${schedType === 'clock' ? '' : 'hidden'}">
+        <div class="field">
+          <label>वेळ निवडा (Time of day)</label>
+          <input id="task-time" type="time" class="input" value="${MD.escapeHtml(timeVal)}" />
+        </div>
+        <div class="field">
+          <label>कोणते वार? (Days of week)</label>
+          <div class="sched-days-row" id="task-days-row">
+            ${this._dayNamesMr.map((dn, idx) => `
+              <button type="button" class="sched-day-pill ${daysSel.includes(idx) ? 'active' : ''}" data-day="${idx}" onclick="this.classList.toggle('active')">${dn}</button>
+            `).join('')}
+          </div>
+        </div>
+      </div>
+
+      <div id="task-interval-fields" class="field ${schedType === 'interval' ? '' : 'hidden'}">
+        <label>Repeat interval</label>
+        <select id="task-interval" class="select">
+          <option value="15" ${intVal === 15 ? 'selected' : ''}>Every 15 minutes (testing)</option>
+          <option value="60" ${intVal === 60 ? 'selected' : ''}>Every 1 hour</option>
+          <option value="360" ${intVal === 360 ? 'selected' : ''}>Every 6 hours</option>
+          <option value="1440" ${intVal === 1440 ? 'selected' : ''}>Daily (24 hours)</option>
+          <option value="10080" ${intVal === 10080 ? 'selected' : ''}>Weekly (7 days)</option>
+        </select>
+      </div>
+
+      <button class="btn btn-primary btn-block" onclick="StudioUI.saveNewTask('${editId || ''}')">${editId ? 'Save Changes' : 'Save Scheduled Task'}</button>
     `);
     setTimeout(() => document.getElementById('task-title')?.focus(), 50);
+  },
+
+  _toggleTaskSchedFields(mode) {
+    document.getElementById('task-clock-fields')?.classList.toggle('hidden', mode !== 'clock');
+    document.getElementById('task-interval-fields')?.classList.toggle('hidden', mode !== 'interval');
   },
 
   syncSchedPrimaryBtn(el) {
@@ -1394,7 +1709,11 @@ const StudioUI = {
       const autoTitle = text.length > 36 ? text.slice(0, 36).trim() + '...' : text;
       inp.value = '';
       this.syncSchedPrimaryBtn(inp);
-      this.openNewTaskModal(autoTitle, text, 1440);
+      // Try to extract simple time like "8:00" or "८ वाजता"
+      let guessedTime = '08:00';
+      const tm = text.match(/\b([01]?\d|2[0-3]):([0-5]\d)\b/);
+      if (tm) guessedTime = `${String(tm[1]).padStart(2, '0')}:${tm[2]}`;
+      this.openNewTaskModal({ title: autoTitle, prompt: text, scheduleType: 'clock', timeOfDay: guessedTime, daysOfWeek: [0, 1, 2, 3, 4, 5, 6] });
     } else if (typeof LiveVoice !== 'undefined') {
       LiveVoice.open();
     }
@@ -1436,44 +1755,57 @@ const StudioUI = {
   saveNewTask(editId = '') {
     const title = document.getElementById('task-title')?.value.trim();
     const prompt = document.getElementById('task-prompt')?.value.trim();
+    const scheduleType = document.getElementById('task-sched-type')?.value || 'clock';
+    const timeOfDay = document.getElementById('task-time')?.value || '08:00';
     const intervalMin = Number(document.getElementById('task-interval')?.value) || 1440;
+    const dayBtns = Array.from(document.querySelectorAll('#task-days-row .sched-day-pill.active'));
+    const daysOfWeek = dayBtns.map((b) => Number(b.dataset.day));
+
     if (!title || !prompt) return App.toast('टास्कचं नाव आणि प्रॉम्प्ट दोन्ही भरा.');
+    if (scheduleType === 'clock' && daysOfWeek.length === 0) {
+      return App.toast('किमान एक वार निवडा.');
+    }
+
+    const baseObj = {
+      title,
+      prompt,
+      scheduleType,
+      timeOfDay,
+      daysOfWeek: daysOfWeek.length ? daysOfWeek : [0, 1, 2, 3, 4, 5, 6],
+      intervalMin
+    };
+
     if (editId) {
       const ex = Store.state.scheduled.find((x) => x.id === editId);
       if (ex) {
-        ex.title = title;
-        ex.prompt = prompt;
-        ex.intervalMin = intervalMin;
-        ex.nextRunAt = Date.now() + intervalMin * 60000;
+        Object.assign(ex, baseObj);
+        ex.nextRunAt = this._computeNextRun(ex);
       }
       Store.save();
       this.renderScheduled();
-      App.toast('टास्क अपडेट झाला');
+      App.toast('✓ टास्क अपडेट झाला');
     } else {
-      this.addStarterTask(title, prompt, intervalMin);
+      const newTask = {
+        id: Store.uid('task'),
+        ...baseObj,
+        enabled: true,
+        lastRunAt: null,
+        lastChatId: null
+      };
+      newTask.nextRunAt = this._computeNextRun(newTask);
+      Store.state.scheduled.unshift(newTask);
+      Store.save();
+      this.renderScheduled();
+      App.toast('✓ Scheduled task सेव्ह झाला!');
     }
     App.closeModal();
-  },
-
-  addStarterTask(title, prompt, intervalMin) {
-    Store.state.scheduled.unshift({
-      id: Store.uid('task'),
-      title,
-      prompt,
-      intervalMin,
-      enabled: true,
-      lastRunAt: null,
-      nextRunAt: Date.now() + intervalMin * 60000
-    });
-    Store.save();
-    this.renderScheduled();
-    App.toast('Scheduled task added');
   },
 
   toggleTask(id) {
     const t = Store.state.scheduled.find((x) => x.id === id);
     if (t) {
       t.enabled = !t.enabled;
+      if (t.enabled) t.nextRunAt = this._computeNextRun(t);
       Store.save();
       this.renderScheduled();
     }
@@ -1487,7 +1819,8 @@ const StudioUI = {
 
   async runTaskNow(id, silent = false) {
     const t = Store.state.scheduled.find((x) => x.id === id);
-    if (!t) return;
+    if (!t || this._runningTaskIds.has(id)) return;
+    this._runningTaskIds.add(id);
     if (!silent) App.toast(`Running "${t.title}"...`);
     try {
       const reply = await GeminiAPI.generateContent({
@@ -1495,7 +1828,7 @@ const StudioUI = {
         presetOverride: Store.state.settings.tasks.defaultModel || 'everyday'
       });
       t.lastRunAt = Date.now();
-      t.nextRunAt = Date.now() + t.intervalMin * 60000;
+      t.nextRunAt = this._computeNextRun(t, t.lastRunAt);
 
       const chat = {
         id: Store.uid('chat'),
@@ -1508,30 +1841,50 @@ const StudioUI = {
           { id: Store.uid('m'), role: 'model', text: reply, modelLabel: 'Scheduled', ts: Date.now() }
         ]
       };
+      t.lastChatId = chat.id;
       Store.state.chats.unshift(chat);
       Store.save();
       ChatUI.renderSidebarChats();
       if (App.currentView === 'scheduled') this.renderScheduled();
       App.notify(`Task Done: ${t.title}`, reply.slice(0, 90), 'scheduled');
-      if (!silent) ChatUI.openChat(chat.id);
+      if (silent) {
+        App.toast(`⏰ Scheduled task पूर्ण: "${t.title}" — Chats मध्ये सेव्ह झालं!`, 4200);
+      } else {
+        ChatUI.openChat(chat.id);
+      }
     } catch (err) {
       if (!silent) App.toast(err.message === 'NO_API_KEY' ? 'Add API Key in Settings first.' : `Task error: ${err.message}`, 4000);
+    } finally {
+      this._runningTaskIds.delete(id);
+    }
+  },
+
+  _checkAndRunDueTasks() {
+    if (!Store.state.settings.tasks.autoRun) return;
+    if (GeminiAPI.getOrderedKeys().length === 0 && Store.state.api.provider !== 'openrouter') return;
+    const now = Date.now();
+    for (const t of (Store.state.scheduled || [])) {
+      if (t.enabled && t.nextRunAt && now >= t.nextRunAt && !this._runningTaskIds.has(t.id)) {
+        t.nextRunAt = this._computeNextRun(t, now);
+        Store.save();
+        this.runTaskNow(t.id, true);
+      }
     }
   },
 
   startSchedulerLoop() {
     if (this.schedulerTimer) clearInterval(this.schedulerTimer);
-    this.schedulerTimer = setInterval(() => {
-      if (!Store.state.settings.tasks.autoRun) return;
-      if (GeminiAPI.getOrderedKeys().length === 0) return;
-      const now = Date.now();
-      for (const t of Store.state.scheduled) {
-        if (t.enabled && t.nextRunAt && now >= t.nextRunAt) {
-          t.nextRunAt = now + t.intervalMin * 60000;
-          Store.save();
-          this.runTaskNow(t.id, true);
+    // Run missed-task catch-up shortly after app launch
+    setTimeout(() => this._checkAndRunDueTasks(), 3500);
+    // Also catch up whenever user switches back to the PWA tab
+    if (!this._visListenerAdded) {
+      this._visListenerAdded = true;
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') {
+          this._checkAndRunDueTasks();
         }
-      }
-    }, 60000);
+      });
+    }
+    this.schedulerTimer = setInterval(() => this._checkAndRunDueTasks(), 30000);
   }
 };

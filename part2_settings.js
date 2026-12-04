@@ -1090,7 +1090,13 @@ const SettingsUI = {
         </div>
 
         <div class="card">
-          <div style="font-size:15px;font-weight:600;margin-bottom:8px">Install as Full-Screen Android App (PWA)</div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px">
+            <div>
+              <div style="font-size:15px;font-weight:600">Install as Full-Screen App (PWA)</div>
+              <div style="font-size:12px;color:var(--text-secondary)">${App._pwaInstalled ? '✓ App Installed (Standalone Mode)' : (App._deferredInstallPrompt ? 'Ready to install with one tap' : 'Install via Chrome menu -> Install app')}</div>
+            </div>
+            <button type="button" class="btn btn-primary btn-sm" onclick="App.promptInstallPWA()">${App._pwaInstalled ? 'Installed ✓' : 'Install App'}</button>
+          </div>
           <ol style="margin:0;padding-left:18px;font-size:13.5px;color:var(--text-secondary);line-height:1.7">
             <li>Host this folder on <strong>Netlify Drop</strong> (app.netlify.com/drop) or <strong>GitHub Pages</strong>.</li>
             <li>Open your HTTPS URL in Android Chrome.</li>

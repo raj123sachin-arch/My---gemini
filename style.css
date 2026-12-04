@@ -2752,3 +2752,262 @@ button {
   display: flex;
   flex-direction: column;
 }
+
+
+/* ===== STAGE 3 (v29): LIVE CHARTS, DEEP RESEARCH, STUDENTS QUIZ/FLASHCARDS & SCHEDULED DAYS ===== */
+.cherry-chart-box {
+  margin: 12px 0;
+  border-radius: 16px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  overflow: hidden;
+}
+.cherry-chart-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px;
+  background: var(--bg-elevated);
+  border-bottom: 1px solid var(--border-subtle);
+}
+.cherry-chart-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.cherry-chart-body {
+  position: relative;
+  height: 240px;
+  padding: 12px;
+}
+.cherry-chart-canvas {
+  width: 100% !important;
+  height: 100% !important;
+}
+
+/* Deep Research Progress & Sources */
+.dr-progress-track {
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+}
+.dr-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #4285f4, #81c995);
+  border-radius: 999px;
+  transition: width 0.35s ease;
+}
+.dr-log-list {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.dr-log-item {
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: var(--bg-elevated);
+}
+.dr-sources-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.dr-source-chip {
+  font-size: 12px;
+  color: var(--accent);
+  background: var(--accent-bg);
+  padding: 4px 10px;
+  border-radius: 999px;
+  text-decoration: none;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Scheduled Day-of-Week Pills */
+.sched-days-row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.sched-day-pill {
+  padding: 7px 11px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 500;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+.sched-day-pill.active {
+  background: var(--accent-solid);
+  border-color: var(--accent-solid);
+  color: #ffffff;
+}
+
+/* Students Interactive Lab (MCQ Quiz + 3D Flip Flashcards) */
+.stu-lab-card {
+  margin-bottom: 16px;
+  border-color: rgba(76, 141, 246, 0.3);
+}
+.stu-upload-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.stu-files-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.stu-file-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  background: var(--accent-bg);
+  color: var(--accent);
+}
+.stu-file-chip button {
+  font-weight: 700;
+  font-size: 14px;
+  color: inherit;
+}
+.stu-quiz-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13.5px;
+  color: var(--text-secondary);
+  margin: 2px 4px 10px;
+}
+.stu-mcq-list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.stu-mcq-opt {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 12px 13px;
+  border-radius: 14px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  text-align: left;
+  font-size: 14.5px;
+  color: var(--text-primary);
+  transition: background 0.15s, border-color 0.15s;
+}
+.stu-mcq-opt:not(:disabled):hover {
+  background: var(--bg-card-hover);
+  border-color: var(--accent);
+}
+.stu-mcq-opt.correct {
+  background: rgba(52, 168, 83, 0.2);
+  border-color: var(--success);
+  color: var(--text-primary);
+}
+.stu-mcq-opt.wrong {
+  background: rgba(234, 67, 53, 0.18);
+  border-color: var(--danger);
+  color: var(--text-primary);
+}
+.stu-mcq-badge {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--bg-card);
+  border: 1px solid var(--border-strong);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12.5px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+.stu-mcq-explain {
+  margin-top: 14px;
+  padding: 11px 13px;
+  border-radius: 12px;
+  background: var(--accent-bg);
+  border: 1px solid rgba(76, 141, 246, 0.32);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+/* 3D Flip Flashcards */
+.stu-fc-scene {
+  perspective: 1100px;
+  width: 100%;
+  min-height: 250px;
+  cursor: pointer;
+}
+.stu-fc-card {
+  position: relative;
+  width: 100%;
+  min-height: 250px;
+  transform-style: preserve-3d;
+  transition: transform 0.52s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.stu-fc-card.flipped {
+  transform: rotateY(180deg);
+}
+.stu-fc-face {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  border-radius: 22px;
+  padding: 22px 20px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-float);
+}
+.stu-fc-front {
+  background: linear-gradient(145deg, var(--bg-card), var(--bg-elevated));
+}
+.stu-fc-back {
+  background: linear-gradient(145deg, #162644, #141a28);
+  border-color: rgba(76, 141, 246, 0.45);
+  transform: rotateY(180deg);
+}
+[data-theme="light"] .stu-fc-back {
+  background: linear-gradient(145deg, #e8f0fe, #f4f8ff);
+}
+.stu-fc-tag {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--accent);
+  margin-bottom: 12px;
+}
+.stu-fc-text {
+  font-size: 17px;
+  font-weight: 500;
+  line-height: 1.5;
+  color: var(--text-primary);
+}
+.stu-fc-hint {
+  margin-top: 14px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}

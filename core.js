@@ -1454,8 +1454,32 @@ const MD = {
   render(mdText) {
     if (!mdText) return '';
     const codeBlocks = [];
-    let text = String(mdText).replace(/```(\w*)\n([\s\S]*?)```/g, (_, lang, code) => {
+    let text = String(mdText).replace(/```([\w-]*)\s*\n([\s\S]*?)```/g, (_, lang, code) => {
       const idx = codeBlocks.length;
+      const lowLang = String(lang || '').toLowerCase();
+      const trimmed = code.replace(/\n$/, '').trim();
+      if (lowLang === 'chart' || lowLang === 'chartjs') {
+        try {
+          const parsed = JSON.parse(trimmed);
+          if (parsed && Array.isArray(parsed.labels) && Array.isArray(parsed.datasets)) {
+            const chartId = 'ch_' + Math.random().toString(36).slice(2, 9);
+            const payloadB64 = btoa(unescape(encodeURIComponent(trimmed)));
+            const titleText = this.escapeHtml(parsed.title || 'Data Chart');
+            codeBlocks.push(
+              `<div class="cherry-chart-box" data-chart-id="${chartId}" data-chart-b64="${payloadB64}">
+                <div class="cherry-chart-head">
+                  <span class="cherry-chart-title">📊 ${titleText}</span>
+                  <button type="button" class="ai-action-btn" onclick="ChartEngine.download('${chartId}')">PNG ↓</button>
+                </div>
+                <div class="cherry-chart-body">
+                  <canvas id="${chartId}" class="cherry-chart-canvas"></canvas>
+                </div>
+              </div>`
+            );
+            return `@@CODEBLOCK_${idx}@@`;
+          }
+        } catch (_) {}
+      }
       const safeLang = this.escapeHtml(lang || 'code');
       const safeCode = this.escapeHtml(code.replace(/\n$/, ''));
       codeBlocks.push(
@@ -1553,6 +1577,122 @@ const MD = {
       btn.textContent = 'Copied!';
       setTimeout(() => { btn.textContent = old; }, 1400);
     });
+  }
+};
+
+/* ---------- Live Interactive Chart Engine (Chart.js + Pure SVG Fallback) ---------- */
+const ChartEngine = {
+  _instances: {},
+  _palette: ['#4c8df6', '#81c995', '#fdd663', '#f28b82', '#c58af9', '#78d9ec', '#ff8bcb', '#ffab40'],
+
+  renderAll(rootEl = document) {
+    const boxes = (rootEl || document).querySelectorAll('.cherry-chart-box[data-chart-b64]');
+    if (!boxes || boxes.length === 0) return;
+
+    const isLight = document.documentElement.getAttribute('data-theme') === 'light';
+    const txtCol = isLight ? '#202124' : '#e8eaed';
+    const gridCol = isLight ? 'rgba(0,0,0,0.09)' : 'rgba(255,255,255,0.1)';
+
+    boxes.forEach((box) => {
+      if (box.dataset.rendered === '1') return;
+      const cid = box.dataset.chartId;
+      const b64 = box.dataset.chartB64;
+      if (!cid || !b64) return;
+
+      let spec = null;
+      try {
+        spec = JSON.parse(decodeURIComponent(escape(atob(b64))));
+      } catch (_) { return; }
+      if (!spec || !Array.isArray(spec.labels) || !Array.isArray(spec.datasets)) return;
+
+      box.dataset.rendered = '1';
+      const canvas = document.getElementById(cid);
+      if (!canvas) return;
+
+      const chartType = ['bar', 'line', 'pie', 'doughnut', 'radar'].includes(String(spec.type || '').toLowerCase())
+        ? String(spec.type).toLowerCase()
+        : 'bar';
+
+      if (typeof window.Chart === 'function') {
+        try {
+          if (this._instances[cid]) {
+            try { this._instances[cid].destroy(); } catch (_) {}
+          }
+          const datasets = spec.datasets.map((ds, i) => {
+            const col = this._palette[i % this._palette.length];
+            const isMultiSlice = chartType === 'pie' || chartType === 'doughnut';
+            return {
+              label: ds.label || `Series ${i + 1}`,
+              data: (ds.data || []).map((v) => Number(v) || 0),
+              backgroundColor: isMultiSlice
+                ? (spec.labels || []).map((_, k) => this._palette[k % this._palette.length])
+                : (chartType === 'line' ? col + '33' : col + 'cc'),
+              borderColor: isMultiSlice ? (isLight ? '#ffffff' : '#16181c') : col,
+              borderWidth: isMultiSlice ? 2 : 2,
+              borderRadius: chartType === 'bar' ? 6 : 0,
+              tension: 0.3,
+              fill: chartType === 'line'
+            };
+          });
+
+          const isRadial = chartType === 'pie' || chartType === 'doughnut';
+          this._instances[cid] = new window.Chart(canvas.getContext('2d'), {
+            type: chartType,
+            data: { labels: spec.labels, datasets },
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              plugins: {
+                legend: { labels: { color: txtCol, font: { size: 12 } } }
+              },
+              scales: isRadial ? {} : {
+                x: { ticks: { color: txtCol, font: { size: 11 } }, grid: { color: gridCol } },
+                y: { ticks: { color: txtCol, font: { size: 11 } }, grid: { color: gridCol } }
+              }
+            }
+          });
+          return;
+        } catch (_) {}
+      }
+
+      // Pure SVG Fallback if Chart.js is unavailable/offline
+      this._renderSvgFallback(box.querySelector('.cherry-chart-body'), spec, txtCol);
+    });
+  },
+
+  _renderSvgFallback(container, spec, txtCol) {
+    if (!container) return;
+    const vals = (spec.datasets?.[0]?.data || []).map((v) => Number(v) || 0);
+    const maxV = Math.max(1, ...vals.map((v) => Math.abs(v)));
+    const labels = spec.labels || [];
+    const w = 320;
+    const h = 190;
+    const padL = 36;
+    const padB = 34;
+    const bw = Math.max(14, Math.floor((w - padL - 16) / Math.max(1, vals.length)) - 8);
+    const bars = vals.map((v, i) => {
+      const bh = Math.round((Math.abs(v) / maxV) * (h - padB - 22));
+      const x = padL + i * (bw + 8);
+      const y = h - padB - bh;
+      const col = this._palette[i % this._palette.length];
+      const lbl = MD.escapeHtml(String(labels[i] || '').slice(0, 8));
+      return `<rect x="${x}" y="${y}" width="${bw}" height="${bh}" rx="4" fill="${col}" />
+              <text x="${x + bw / 2}" y="${h - 14}" fill="${txtCol}" font-size="10" text-anchor="middle">${lbl}</text>
+              <text x="${x + bw / 2}" y="${Math.max(12, y - 4)}" fill="${txtCol}" font-size="10" text-anchor="middle">${v}</text>`;
+    }).join('');
+    container.innerHTML = `<svg viewBox="0 0 ${w} ${h}" style="width:100%;height:200px;display:block">${bars}</svg>`;
+  },
+
+  download(cid) {
+    const canvas = document.getElementById(cid);
+    if (!canvas || typeof canvas.toDataURL !== 'function') {
+      return App.toast('चार्ट PNG उपलब्ध नाही.');
+    }
+    const a = document.createElement('a');
+    a.href = canvas.toDataURL('image/png');
+    a.download = `cherry-chart-${Date.now()}.png`;
+    a.click();
+    App.toast('✓ चार्ट PNG डाऊनलोड झाला!');
   }
 };
 
@@ -1792,6 +1932,7 @@ const App = {
       Store.state.activeChatId = null;
       this.applyTheme();
       this.registerServiceWorker();
+      this.initPwaInstall();
       this.renderProfileBadge();
 
       if (typeof ChatUI !== 'undefined') ChatUI.init();
@@ -1995,6 +2136,52 @@ const App = {
     if (window.lucide && typeof window.lucide.createIcons === 'function') {
       window.lucide.createIcons();
     }
+    if (typeof ChartEngine !== 'undefined' && ChartEngine.renderAll) {
+      ChartEngine.renderAll();
+    }
+  },
+
+  _deferredInstallPrompt: null,
+  _pwaInstalled: false,
+
+  initPwaInstall() {
+    if (this._pwaInitDone) return;
+    this._pwaInitDone = true;
+    const isStandalone = window.matchMedia?.('(display-mode: standalone)').matches || window.navigator.standalone === true;
+    if (isStandalone) this._pwaInstalled = true;
+
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      this._deferredInstallPrompt = e;
+    });
+    window.addEventListener('appinstalled', () => {
+      this._deferredInstallPrompt = null;
+      this._pwaInstalled = true;
+      this.toast('✓ Cherry AI होम-स्क्रीनवर इन्स्टॉल झालं!');
+    });
+  },
+
+  async promptInstallPWA() {
+    if (this._pwaInstalled) {
+      return this.toast('Cherry AI आधीपासूनच App म्हणून इन्स्टॉल आहे!');
+    }
+    if (this._deferredInstallPrompt) {
+      try {
+        this._deferredInstallPrompt.prompt();
+        const choice = await this._deferredInstallPrompt.userChoice;
+        this._deferredInstallPrompt = null;
+        if (choice?.outcome === 'accepted') {
+          this.toast('Cherry AI इन्स्टॉल होत आहे...');
+        }
+        return;
+      } catch (_) {}
+    }
+    this.openModal('Install Cherry AI App', `
+      <div style="font-size:13.5px;color:var(--text-secondary);line-height:1.6">
+        <p><strong>Android Chrome मध्ये:</strong> वरच्या उजव्या कोपऱ्यातील <code>&#8942;</code> (३ टिंबे) दाब &rarr; <strong>Add to Home screen / Install app</strong> निवडा.</p>
+        <p style="margin-top:8px"><strong>iPhone Safari मध्ये:</strong> खालील Share आयकॉन दाब &rarr; <strong>Add to Home Screen</strong> निवडा.</p>
+      </div>
+    `);
   },
 
   renderProfileBadge() {
@@ -2721,6 +2908,16 @@ const App = {
             <div>
               <div class="sheet-row-title">API Keys &amp; Manage Account</div>
               <div class="sheet-row-sub">Primary + Backup Gemini API keys सेट करा</div>
+            </div>
+          </div>
+        </button>
+
+        <button class="sheet-row" onclick="App.closeAllSheets();App.promptInstallPWA()">
+          <div class="sheet-row-left">
+            <i data-lucide="smartphone" style="color:#81c995"></i>
+            <div>
+              <div class="sheet-row-title">${this._pwaInstalled ? 'App Installed (PWA)' : 'Install Cherry AI App'}</div>
+              <div class="sheet-row-sub">${this._pwaInstalled ? 'Standalone मोडमध्ये चालू आहे' : 'होम-स्क्रीनवर खऱ्या ॲपसारखं इन्स्टॉल करा'}</div>
             </div>
           </div>
         </button>
