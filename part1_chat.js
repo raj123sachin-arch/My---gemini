@@ -537,7 +537,17 @@ const ChatUI = {
     const msgId = m.id || `msg_${idx}`;
     const isStreamingThis = this.isGenerating && this.streamingMsgId === msgId;
     const imgHtml = m.imageDataUrl
-      ? `<img class="ai-generated-img" src="${m.imageDataUrl}" alt="Generated image" onclick="StudioUI.openLightbox('${m.mediaId || ''}', this.src)">`
+      ? `<div class="ai-img-wrap" style="margin-top:8px">
+           <img class="ai-generated-img" src="${m.imageDataUrl}" alt="Generated image" onclick="StudioUI.openLightbox('${m.mediaId || ''}', this.src)">
+           <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">
+             <a class="btn btn-primary btn-sm" style="text-decoration:none" href="${m.imageDataUrl}" download="cherry-ai-image-${msgId}.png">
+               <i data-lucide="download" style="width:14px;height:14px"></i> Download Image
+             </a>
+             <button type="button" class="btn btn-secondary btn-sm" onclick="StudioUI.openLightbox('${m.mediaId || ''}', '${m.imageDataUrl}')">
+               <i data-lucide="maximize-2" style="width:14px;height:14px"></i> Full View
+             </button>
+           </div>
+         </div>`
       : '';
 
     const toolBadgesHtml = (!isStreamingThis && Array.isArray(m.toolsUsed) && m.toolsUsed.length > 0)
@@ -1951,13 +1961,24 @@ USER MESSAGE: ${userText}`;
     this.render();
 
     try {
-      // Branch 1: Direct Image Generation Mode
-      if (this.activeToolMode === 'images') {
-        const imgRes = await GeminiAPI.generateImage(text);
+      const isOREarly = Store.state.api.provider === 'openrouter';
+      const preToolPlan = (!isOREarly && typeof ConnectorsEngine !== 'undefined')
+        ? ConnectorsEngine.resolveToolPlan(text)
+        : { mode: 'search', declarations: [] };
+
+      // Branch 1: Direct Image Generation Mode OR @ImageGen Connector
+      if (this.activeToolMode === 'images' || preToolPlan.mode === 'image_gen') {
+        const cleanImgPrompt = String(text || '').replace(/(^|\s)@(?:ImageGen|Image|Img)\b/gi, '').trim();
+        if (!cleanImgPrompt) {
+          throw new Error('इमेज कशी हवी आहे त्याचं वर्णन लिहा — उदा. `@ImageGen सह्याद्रीच्या डोंगरात सूर्योदय, cinematic`');
+        }
+        const refPhoto = attCopies.find((a) => a.kind === 'image' && a.base64) || null;
+        App.toast('🎨 इमेज तयार करत आहे...');
+        const imgRes = await GeminiAPI.generateImage(cleanImgPrompt, refPhoto);
         const mediaId = Store.uid('img');
         await MediaDB.put('media', {
           id: mediaId,
-          name: text.slice(0, 40),
+          name: cleanImgPrompt.slice(0, 44),
           dataUrl: imgRes.dataUrl,
           createdAt: Date.now(),
           source: 'generated'
@@ -1965,9 +1986,10 @@ USER MESSAGE: ${userText}`;
         chat.messages.push({
           id: Store.uid('m'),
           role: 'model',
-          text: imgRes.caption || `Generated image for: **${text}**`,
+          text: imgRes.caption || `Generated image for: **${cleanImgPrompt}**`,
           imageDataUrl: imgRes.dataUrl,
           mediaId,
+          toolsUsed: ['@ImageGen'],
           modelLabel: 'Gemini Image',
           ts: Date.now()
         });
@@ -2076,41 +2098,74 @@ Supported types: "bar", "line", "pie", "doughnut". Keep labels concise and numbe
           }
         };
 
-        const toolPlan = (!isOR && typeof ConnectorsEngine !== 'undefined')
-          ? ConnectorsEngine.resolveToolPlan(text)
-          : { mode: 'search', declarations: [] };
+        const toolPlan = preToolPlan;
+        const setRunningPill = (statusTxt) => {
+          const bodyEl = document.getElementById(`stream-body-${aiMsg.id}`);
+          if (bodyEl) {
+            bodyEl.innerHTML = `<div class="tool-running-pill"><span class="voice-rec-dot" style="background:var(--accent)"></span><span>${MD.escapeHtml(statusTxt)}</span></div>`;
+          }
+        };
 
         let reply = '';
-        if (toolPlan.mode === 'functions' && toolPlan.declarations.length > 0) {
+        if (toolPlan.mode === 'code_execution') {
+          setRunningPill('🐍 Python Code Execution चालवत आहे...');
+          const codeSys = extraSystem + 'CODE EXECUTION MODE: Write and execute Python code using the built-in code_execution tool to compute exact math, statistics, and CSV/table analysis. Verify every number via Python output instead of estimating in your head.\n\n';
+          let plotImg = null;
+          reply = await GeminiAPI.streamGenerateContent({
+            contents: history,
+            systemInstruction: codeSys,
+            builtInTools: [{ code_execution: {} }],
+            onChunk,
+            onInlineImage: (imgObj) => { plotImg = imgObj; },
+            signal: this.abortController.signal
+          });
+          aiMsg.toolsUsed = ['@CodeRun (Python)'];
+          if (plotImg && plotImg.dataUrl) {
+            const mediaId = Store.uid('img');
+            await MediaDB.put('media', { id: mediaId, name: 'Python Plot', dataUrl: plotImg.dataUrl, createdAt: Date.now(), source: 'generated' });
+            aiMsg.imageDataUrl = plotImg.dataUrl;
+            aiMsg.mediaId = mediaId;
+          }
+        } else if (toolPlan.mode === 'web_reader') {
+          const wrRes = await ConnectorsEngine.runWebReader({
+            urls: toolPlan.urls || [],
+            userText: text,
+            history,
+            systemInstruction: extraSystem,
+            onChunk,
+            onStatus: setRunningPill,
+            signal: this.abortController.signal
+          });
+          reply = wrRes.text;
+          if (wrRes.toolCards?.length) aiMsg.toolCards = wrRes.toolCards;
+          if (wrRes.toolsUsed?.length) aiMsg.toolsUsed = wrRes.toolsUsed;
+        } else if (toolPlan.mode === 'functions' && toolPlan.declarations.length > 0) {
           const toolRes = await ConnectorsEngine.runGeminiWithTools({
             contents: history,
             systemInstruction: extraSystem,
             declarations: toolPlan.declarations,
             signal: this.abortController.signal,
-            onStatus: (statusTxt) => {
-              const bodyEl = document.getElementById(`stream-body-${aiMsg.id}`);
-              if (bodyEl) {
-                bodyEl.innerHTML = `<div class="tool-running-pill"><span class="voice-rec-dot" style="background:var(--accent)"></span><span>${MD.escapeHtml(statusTxt)}</span></div>`;
-              }
-            }
+            onStatus: setRunningPill
           });
           reply = toolRes.text;
           if (toolRes.toolCards?.length) aiMsg.toolCards = toolRes.toolCards;
           if (toolRes.toolsUsed?.length) aiMsg.toolsUsed = toolRes.toolsUsed;
         } else {
           const useStream = typeof GeminiAPI.streamGenerateContent === 'function';
+          const forcedSearch = toolPlan.forced?.includes('search');
+          if (forcedSearch) aiMsg.toolsUsed = ['@Search'];
           reply = useStream
             ? await GeminiAPI.streamGenerateContent({
                 contents: history,
                 systemInstruction: extraSystem,
-                useSearch: toolPlan.forced?.includes('search') ? true : null,
+                useSearch: forcedSearch ? true : null,
                 onChunk,
                 signal: this.abortController.signal
               })
             : await GeminiAPI.generateContent({
                 contents: history,
                 systemInstruction: extraSystem,
-                useSearch: toolPlan.forced?.includes('search') ? true : null
+                useSearch: forcedSearch ? true : null
               });
         }
 

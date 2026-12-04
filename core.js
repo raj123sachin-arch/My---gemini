@@ -151,6 +151,9 @@ function createDefaultState() {
       connectors: {
         enabled: {
           search: true,
+          coderun: true,
+          webreader: true,
+          imagegen: true,
           youtube: false,
           maps: true,
           gmail: false,
@@ -882,7 +885,7 @@ const GeminiAPI = {
     return reply;
   },
 
-  async generateContent({ contents, systemInstruction = '', presetOverride = null, temperature = 0.7, useSearch = null }) {
+  async generateContent({ contents, systemInstruction = '', presetOverride = null, temperature = 0.7, useSearch = null, builtInTools = null }) {
     if (Store.state.api.provider === 'openrouter') {
       return this.generateViaOpenRouter({ contents, systemInstruction, temperature });
     }
@@ -902,7 +905,9 @@ const GeminiAPI = {
     if (fullSystem) {
       payload.systemInstruction = { parts: [{ text: fullSystem }] };
     }
-    if (searchActive) {
+    if (Array.isArray(builtInTools) && builtInTools.length > 0) {
+      payload.tools = builtInTools;
+    } else if (searchActive) {
       payload.tools = [{ google_search: {} }];
     }
 
@@ -1070,7 +1075,7 @@ const GeminiAPI = {
     return fullText.trim() || 'OpenRouter कडून रिकामा प्रतिसाद आला. दुसरे मॉडेल निवडून पुन्हा प्रयत्न कर.';
   },
 
-  async streamGenerateContent({ contents, systemInstruction = '', presetOverride = null, temperature = 0.7, useSearch = null, onChunk = null, signal = null }) {
+  async streamGenerateContent({ contents, systemInstruction = '', presetOverride = null, temperature = 0.7, useSearch = null, builtInTools = null, onChunk = null, onInlineImage = null, signal = null }) {
     if (Store.state.api.provider === 'openrouter') {
       return this.streamViaOpenRouter({ contents, systemInstruction, temperature, onChunk, signal });
     }
@@ -1090,7 +1095,10 @@ const GeminiAPI = {
         generationConfig: this.buildGenConfig(model, temperature, opts)
       };
       if (fullSystem) p.systemInstruction = { parts: [{ text: fullSystem }] };
-      if (searchActive && !opts.noTools) p.tools = [{ google_search: {} }];
+      if (!opts.noTools) {
+        if (Array.isArray(builtInTools) && builtInTools.length > 0) p.tools = builtInTools;
+        else if (searchActive) p.tools = [{ google_search: {} }];
+      }
       return p;
     };
 
@@ -1121,10 +1129,11 @@ const GeminiAPI = {
             continue;
           }
 
-          if (res.status === 400 && (msg.toLowerCase().includes('thinking') || msg.toLowerCase().includes('tool') || msg.toLowerCase().includes('search'))) {
+          const hasExplicitBuiltIn = Array.isArray(builtInTools) && builtInTools.length > 0;
+          if (res.status === 400 && (msg.toLowerCase().includes('thinking') || (!hasExplicitBuiltIn && (msg.toLowerCase().includes('tool') || msg.toLowerCase().includes('search'))))) {
             const retryPayload = buildPayload({
               noThinking: msg.toLowerCase().includes('thinking'),
-              noTools: msg.toLowerCase().includes('tool') || msg.toLowerCase().includes('search')
+              noTools: !hasExplicitBuiltIn && (msg.toLowerCase().includes('tool') || msg.toLowerCase().includes('search'))
             });
             res = await fetch(url, {
               method: 'POST',
@@ -1143,7 +1152,7 @@ const GeminiAPI = {
         }
 
         if (!res.body) {
-          const fallback = await this.generateContent({ contents, systemInstruction, presetOverride, temperature, useSearch });
+          const fallback = await this.generateContent({ contents, systemInstruction, presetOverride, temperature, useSearch, builtInTools });
           if (onChunk) onChunk(fallback);
           return fallback;
         }
@@ -1165,6 +1174,19 @@ const GeminiAPI = {
             for (const p of parts) {
               if (typeof p.text === 'string' && !p.thought) {
                 delta += p.text;
+              } else if (p.executableCode && p.executableCode.code) {
+                const lang = String(p.executableCode.language || 'python').toLowerCase();
+                delta += `\n\n**🐍 Executed ${lang.toUpperCase()} Code:**\n\`\`\`${lang}\n${p.executableCode.code.trim()}\n\`\`\`\n`;
+              } else if (p.codeExecutionResult && typeof p.codeExecutionResult.output === 'string') {
+                const ok = p.codeExecutionResult.outcome === 'OUTCOME_OK';
+                delta += `\n**${ok ? '✅ Code Output:' : '⚠️ Code Result:'}**\n\`\`\`text\n${p.codeExecutionResult.output.trim()}\n\`\`\`\n`;
+              } else if (p.inlineData && p.inlineData.data && String(p.inlineData.mimeType || '').startsWith('image/')) {
+                if (typeof onInlineImage === 'function') {
+                  onInlineImage({
+                    mimeType: p.inlineData.mimeType,
+                    dataUrl: `data:${p.inlineData.mimeType};base64,${p.inlineData.data}`
+                  });
+                }
               }
             }
             if (delta) {
@@ -1176,13 +1198,25 @@ const GeminiAPI = {
               for (const ch of chunks) {
                 const uri = ch?.web?.uri;
                 const title = (ch?.web?.title || '').trim();
-                if (uri && !seenUrls.has(uri) && sources.length < 5) {
+                if (uri && !seenUrls.has(uri) && sources.length < 6) {
                   seenUrls.add(uri);
                   let label = title;
                   if (!label) {
                     try { label = new URL(uri).hostname.replace(/^www\./, ''); } catch (_) { label = 'Source'; }
                   }
                   label = label.replace(/[\[\]()]/g, '');
+                  sources.push(`- [${label}](${uri})`);
+                }
+              }
+            }
+            const urlMeta = cand?.urlContextMetadata?.urlMetadata;
+            if (Array.isArray(urlMeta)) {
+              for (const um of urlMeta) {
+                const uri = um?.retrievedUrl;
+                if (uri && !seenUrls.has(uri) && sources.length < 6) {
+                  seenUrls.add(uri);
+                  let label = uri;
+                  try { label = new URL(uri).hostname.replace(/^www\./, ''); } catch (_) {}
                   sources.push(`- [${label}](${uri})`);
                 }
               }
@@ -1240,16 +1274,28 @@ const GeminiAPI = {
   _extractText(data) {
     const cand = data?.candidates?.[0] || {};
     const parts = cand?.content?.parts || [];
-    let text = parts.filter((p) => typeof p.text === 'string' && !p.thought).map((p) => p.text).join('\n').trim();
+    const outChunks = [];
+    for (const p of parts) {
+      if (typeof p.text === 'string' && !p.thought) {
+        outChunks.push(p.text);
+      } else if (p.executableCode && p.executableCode.code) {
+        const lang = String(p.executableCode.language || 'python').toLowerCase();
+        outChunks.push(`**🐍 Executed ${lang.toUpperCase()} Code:**\n\`\`\`${lang}\n${p.executableCode.code.trim()}\n\`\`\``);
+      } else if (p.codeExecutionResult && typeof p.codeExecutionResult.output === 'string') {
+        const ok = p.codeExecutionResult.outcome === 'OUTCOME_OK';
+        outChunks.push(`**${ok ? '✅ Code Output:' : '⚠️ Code Result:'}**\n\`\`\`text\n${p.codeExecutionResult.output.trim()}\n\`\`\``);
+      }
+    }
+    let text = outChunks.join('\n\n').trim();
     if (!text) {
       text = parts.filter((p) => typeof p.text === 'string').map((p) => p.text).join('\n').trim();
     }
     if (!text) return 'No response text returned.';
 
-    const gm = cand?.groundingMetadata;
-    const chunks = Array.isArray(gm?.groundingChunks) ? gm.groundingChunks : [];
     const seen = new Set();
     const sources = [];
+    const gm = cand?.groundingMetadata;
+    const chunks = Array.isArray(gm?.groundingChunks) ? gm.groundingChunks : [];
     for (const ch of chunks) {
       const uri = ch?.web?.uri;
       const title = (ch?.web?.title || '').trim();
@@ -1261,13 +1307,47 @@ const GeminiAPI = {
         }
         label = label.replace(/[\[\]()]/g, '');
         sources.push(`- [${label}](${uri})`);
-        if (sources.length >= 5) break;
+        if (sources.length >= 6) break;
+      }
+    }
+    const urlMeta = cand?.urlContextMetadata?.urlMetadata;
+    if (Array.isArray(urlMeta)) {
+      for (const um of urlMeta) {
+        const uri = um?.retrievedUrl;
+        if (uri && !seen.has(uri) && sources.length < 6) {
+          seen.add(uri);
+          let label = uri;
+          try { label = new URL(uri).hostname.replace(/^www\./, ''); } catch (_) {}
+          sources.push(`- [${label}](${uri})`);
+        }
       }
     }
     if (sources.length > 0) {
       text += `\n\n---\n**🌐 Sources:**\n${sources.join('\n')}`;
     }
     return text;
+  },
+
+  async fetchUrlViaJina(rawUrl) {
+    let url = String(rawUrl || '').trim();
+    if (!url) throw new Error('वेबसाईटची लिंक (URL) दिलेली नाही.');
+    if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 16000);
+    try {
+      const jinaUrl = `https://r.jina.ai/${url}`;
+      const res = await fetch(jinaUrl, {
+        method: 'GET',
+        headers: { 'Accept': 'text/plain' },
+        signal: ctrl.signal
+      });
+      if (!res.ok) throw new Error(`r.jina.ai HTTP ${res.status}`);
+      const text = (await res.text() || '').trim();
+      if (!text || text.length < 40) throw new Error('वेबपेजमधून वाचण्यायोग्य मजकूर मिळाला नाही.');
+      return text.slice(0, 24000);
+    } finally {
+      clearTimeout(timer);
+    }
   },
 
   async uploadFile(file, onProgress = null) {
@@ -1420,6 +1500,8 @@ const GeminiAPI = {
     userParts.push({ text: prompt });
 
     const nativeModels = [
+      'gemini-3-flash-image-preview',
+      'gemini-2.5-flash-image',
       'gemini-2.5-flash-image-preview',
       'gemini-2.0-flash-preview-image-generation',
       'gemini-2.0-flash-exp-image-generation'

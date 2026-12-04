@@ -25,6 +25,42 @@ const CONNECTOR_DEFS = [
     logoSvg: `<svg viewBox="0 0 24 24" width="22" height="22"><path fill="#4285F4" d="M21.8 12.2c0-.7-.1-1.4-.2-2H12v3.8h5.5c-.2 1.2-1 2.3-2 3v2.5h3.2c1.9-1.8 3.1-4.3 3.1-7.3z"/><path fill="#34A853" d="M12 22c2.8 0 5.1-.9 6.8-2.5l-3.2-2.5c-.9.6-2.1 1-3.6 1-2.8 0-5.1-1.9-6-4.4H2.7v2.6C4.4 19.6 7.9 22 12 22z"/><path fill="#FBBC05" d="M6 13.6c-.2-.6-.3-1.3-.3-2s.1-1.4.3-2V7H2.7C2 8.4 1.6 10 1.6 11.6s.4 3.2 1.1 4.6l3.3-2.6z"/><path fill="#EA4335" d="M12 5.2c1.5 0 2.9.5 3.9 1.5l2.9-2.9C17.1 2.2 14.8 1.2 12 1.2 7.9 1.2 4.4 3.6 2.7 7l3.3 2.6c.9-2.5 3.2-4.4 6-4.4z"/></svg>`
   },
   {
+    id: 'coderun',
+    handle: '@CodeRun',
+    aliases: ['@Code', '@Python'],
+    name: 'Code Execution (Python)',
+    group: 'google',
+    desc: 'Built-in Gemini server-side Python sandbox — अचूक गणिते, आकडेमोड आणि CSV/Excel डेटा विश्लेषणासाठी.',
+    needs: 'none',
+    badge: 'Built-in',
+    color: '#81c995',
+    logoSvg: `<svg viewBox="0 0 24 24" width="22" height="22"><rect x="2.5" y="3.5" width="19" height="17" rx="4" fill="#132a1d" stroke="#81C995" stroke-width="1.5"/><path d="M8 9l3 3-3 3M13 15h4" fill="none" stroke="#81C995" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+  },
+  {
+    id: 'webreader',
+    handle: '@WebReader',
+    aliases: ['@Read', '@URL'],
+    name: 'Web Reader (URL)',
+    group: 'google',
+    desc: 'Gemini urlContext + मोफत r.jina.ai/ रीडर (Zero-CORS) वापरून कोणतीही वेबसाइट लिंक वाचून अचूक सारांश मिळवा.',
+    needs: 'none',
+    badge: 'Built-in',
+    color: '#78d9ec',
+    logoSvg: `<svg viewBox="0 0 24 24" width="22" height="22"><rect x="3" y="3" width="18" height="18" rx="4" fill="#112833" stroke="#78D9EC" stroke-width="1.5"/><path d="M7 8.5h10M7 12h10M7 15.5h6" stroke="#78D9EC" stroke-width="1.8" stroke-linecap="round"/><circle cx="17" cy="15.5" r="2" fill="#4285F4"/></svg>`
+  },
+  {
+    id: 'imagegen',
+    handle: '@ImageGen',
+    aliases: ['@Image', '@Img'],
+    name: 'Image Generator',
+    group: 'google',
+    desc: 'Paid Gemini API वापरून थेट चॅटमध्येच टेक्स्ट किंवा फोटोवरून नवीन इमेजेस जनरेट करून डाऊनलोड करा.',
+    needs: 'none',
+    badge: 'Built-in',
+    color: '#fdd663',
+    logoSvg: `<svg viewBox="0 0 24 24" width="22" height="22"><rect x="2.5" y="3.5" width="19" height="17" rx="4" fill="#2c2411" stroke="#FDD663" stroke-width="1.5"/><circle cx="8.5" cy="9" r="1.8" fill="#FDD663"/><path d="M4.5 17.5l4.8-4.8 3.2 3 3.5-4.2 3.5 6" fill="none" stroke="#81C995" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+  },
+  {
     id: 'earth',
     handle: '@Earth',
     aliases: ['@Agri'],
@@ -163,6 +199,9 @@ function createDefaultConnectorsState() {
   return {
     enabled: {
       search: true,
+      coderun: true,
+      webreader: true,
+      imagegen: true,
       earth: true,
       notebooklm: true,
       youtube: false,
@@ -1191,14 +1230,35 @@ const ConnectorsEngine = {
     return found;
   },
 
-  resolveToolPlan(userText) {
-    const mentions = this.parseMentions(userText);
+  extractUrls(text) {
+    const matches = String(text || '').match(/https?:\/\/[^\s<>()"'\]]+/gi) || [];
+    return [...new Set(matches.map((u) => u.replace(/[.,;:!?]+$/, '')))];
+  },
 
+  resolveToolPlan(userText) {
+    const raw = String(userText || '');
+    const mentions = this.parseMentions(raw);
+
+    // 1. Explicit Built-in Paid Gemini Tool @Mentions (highest priority)
+    if (mentions.includes('imagegen')) {
+      if (!ConnectorsStore.isEnabled('imagegen')) App.toast('@ImageGen सध्या OFF आहे — तरीही इमेज बनवत आहे.');
+      return { mode: 'image_gen', declarations: [], forced: ['imagegen'] };
+    }
+    if (mentions.includes('coderun')) {
+      if (!ConnectorsStore.isEnabled('coderun')) App.toast('@CodeRun सध्या OFF आहे — तरीही Python Code Execution चालवत आहे.');
+      return { mode: 'code_execution', declarations: [], forced: ['coderun'] };
+    }
+    if (mentions.includes('webreader')) {
+      if (!ConnectorsStore.isEnabled('webreader')) App.toast('@WebReader सध्या OFF आहे — तरीही लिंक वाचत आहे.');
+      return { mode: 'web_reader', declarations: [], forced: ['webreader'], urls: this.extractUrls(raw) };
+    }
     if (mentions.length === 1 && mentions[0] === 'search') {
       return { mode: 'search', declarations: [], forced: ['search'] };
     }
 
-    const fnMentions = mentions.filter((id) => id !== 'search' && this._declarationsMap[id]);
+    // 2. Explicit Function-Calling @Mentions
+    const builtInIds = new Set(['search', 'coderun', 'webreader', 'imagegen']);
+    const fnMentions = mentions.filter((id) => !builtInIds.has(id) && this._declarationsMap[id]);
     if (fnMentions.length > 0) {
       const disabledNames = fnMentions
         .filter((id) => !ConnectorsStore.isEnabled(id))
@@ -1213,8 +1273,20 @@ const ConnectorsEngine = {
       };
     }
 
+    // 3. Smart Auto-Trigger for @WebReader when user pastes a direct webpage URL
+    const urls = this.extractUrls(raw).filter((u) => !/(youtube\.com|youtu\.be)/i.test(u));
+    if (urls.length > 0 && ConnectorsStore.isEnabled('webreader')) {
+      return { mode: 'web_reader', declarations: [], forced: ['webreader'], urls };
+    }
+
+    // 4. Smart Auto-Trigger for @CodeRun when user asks for Python execution / exact math verification
+    if (ConnectorsStore.isEnabled('coderun') && /\b(code\s*execution|run\s*python|python\s*code\s*run|execute\s*python)\b|(पायथन\s*चालव|कोड\s*रन\s*कर)/i.test(raw)) {
+      return { mode: 'code_execution', declarations: [], forced: ['coderun'] };
+    }
+
+    // 5. Function-Calling Auto Intent Matching
     const activeFnIds = CONNECTOR_DEFS
-      .filter((d) => d.id !== 'search' && ConnectorsStore.isEnabled(d.id) && this._declarationsMap[d.id])
+      .filter((d) => !builtInIds.has(d.id) && ConnectorsStore.isEnabled(d.id) && this._declarationsMap[d.id])
       .map((d) => d.id);
 
     if (activeFnIds.length === 0) {
@@ -1230,7 +1302,7 @@ const ConnectorsEngine = {
       };
     }
 
-    const matchedIds = activeFnIds.filter((id) => this._intentPatterns[id]?.test(userText || ''));
+    const matchedIds = activeFnIds.filter((id) => this._intentPatterns[id]?.test(raw));
     if (matchedIds.length > 0) {
       return {
         mode: 'functions',
@@ -1240,6 +1312,86 @@ const ConnectorsEngine = {
     }
 
     return { mode: 'search', declarations: [], forced: [] };
+  },
+
+  /* ---------- Dual-Engine @WebReader (Gemini url_context + Zero-CORS r.jina.ai Fallback) ---------- */
+  async runWebReader({ urls = [], userText = '', history = [], systemInstruction = '', onChunk = null, onStatus = null, signal = null }) {
+    const targetUrls = (urls && urls.length > 0) ? urls : this.extractUrls(userText);
+    const cleanPrompt = String(userText || '').replace(/(^|\s)@(?:WebReader|Read|URL)\b/gi, '').trim();
+    const cards = targetUrls.slice(0, 3).map((u) => {
+      let host = u;
+      try { host = new URL(u).hostname.replace(/^www\./, ''); } catch (_) {}
+      return {
+        type: 'link',
+        source: 'WebReader',
+        icon: 'globe',
+        color: '#78d9ec',
+        title: host,
+        sub: u,
+        url: u
+      };
+    });
+
+    if (targetUrls.length === 0) {
+      return {
+        text: 'कृपया वाचायची असलेली वेबसाईटची पूर्ण लिंक (`https://...`) मेसेजमध्ये टाका — उदा. `@WebReader https://example.com या लेखाचा सारांश दे`.',
+        toolCards: [],
+        toolsUsed: ['@WebReader']
+      };
+    }
+
+    const readerSystem = (systemInstruction ? systemInstruction + '\n\n' : '') +
+      'WEB READER MODE: Read the webpage URL(s) carefully and provide a clear, accurate, well-structured summary or answer strictly based on the actual page content. Match the user language.';
+
+    // Attempt 1: Gemini Built-in Server-Side url_context (Zero CORS, Zero Server!)
+    if (typeof onStatus === 'function') onStatus('🌐 Gemini url_context द्वारे वेबपेज वाचत आहे...');
+    try {
+      const reply = await GeminiAPI.streamGenerateContent({
+        contents: history,
+        systemInstruction: readerSystem,
+        builtInTools: [{ url_context: {} }],
+        onChunk,
+        signal
+      });
+      const cantAccess = /(cannot\s+access|unable\s+to\s+(?:access|browse|open|fetch)|do\s+not\s+have\s+access\s+to\s+(?:external|the)\s+(?:urls|websites|links)|वेबसाईट\s+उघडता\s+आली\s+नाही)/i.test(reply);
+      if (!cantAccess && reply.length > 40) {
+        return { text: reply, toolCards: cards, toolsUsed: ['@WebReader (urlContext)'] };
+      }
+    } catch (err) {
+      if (err?.name === 'AbortError') throw err;
+      // Fall through cleanly to r.jina.ai fallback
+    }
+
+    // Attempt 2: Zero-CORS r.jina.ai Reader Fallback
+    if (typeof onStatus === 'function') onStatus('📄 r.jina.ai/ रीडरद्वारे वेबपेज मजकूर काढत आहे...');
+    const fetchedDocs = [];
+    for (const u of targetUrls.slice(0, 2)) {
+      try {
+        const mdText = await GeminiAPI.fetchUrlViaJina(u);
+        fetchedDocs.push(`[WEBPAGE CONTENT FROM ${u}]:\n${mdText}`);
+      } catch (jErr) {
+        fetchedDocs.push(`[COULD NOT FETCH ${u}: ${jErr.message}]`);
+      }
+    }
+
+    const fallbackHistory = JSON.parse(JSON.stringify(history || []));
+    const lastTurn = fallbackHistory[fallbackHistory.length - 1];
+    const injectedPrompt = `${fetchedDocs.join('\n\n---\n\n')}\n\nUSER REQUEST:\n${cleanPrompt || 'या वेबपेजचा सविस्तर आणि स्पष्ट सारांश दे.'}`;
+    if (lastTurn && lastTurn.role === 'user' && Array.isArray(lastTurn.parts)) {
+      lastTurn.parts.push({ text: injectedPrompt });
+    } else {
+      fallbackHistory.push({ role: 'user', parts: [{ text: injectedPrompt }] });
+    }
+
+    if (typeof onStatus === 'function') onStatus('🧠 वाचलेल्या वेबपेजचा सारांश तयार करत आहे...');
+    const reply2 = await GeminiAPI.streamGenerateContent({
+      contents: fallbackHistory,
+      systemInstruction: readerSystem,
+      useSearch: false,
+      onChunk,
+      signal
+    });
+    return { text: reply2, toolCards: cards, toolsUsed: ['@WebReader (r.jina.ai)'] };
   },
 
   async executeTool(fnName, args = {}) {
@@ -2548,7 +2700,7 @@ const ConnectorsUI = {
     return `
       <div class="cust-page-head" style="padding-bottom:12px">
         <h1 class="cust-page-title">Connectors &amp; Extensions</h1>
-        <div class="cust-page-sub">Turn tools ON/OFF and call them in chat using <code>@NotebookLM</code>, <code>@Earth</code>, <code>@Agri</code>, <code>@YouTube</code>, <code>@Gmail</code> &amp; more</div>
+        <div class="cust-page-sub">Turn tools ON/OFF and call them in chat using <code>@Search</code>, <code>@CodeRun</code>, <code>@WebReader</code>, <code>@ImageGen</code>, <code>@NotebookLM</code>, <code>@Earth</code> &amp; more</div>
       </div>
 
       ${gCore.length > 0 ? `
