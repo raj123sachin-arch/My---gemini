@@ -1,0 +1,3818 @@
+/* ============================================================================
+   CORE ENGINE: Storage (localStorage + IndexedDB), Dual Gemini API Router,
+   System Prompt Builder, Markdown Renderer, Voice TTS, Navigation & UI Helpers
+   ============================================================================ */
+
+const STORAGE_KEY = 'gemini_personal_workspace_v2';
+const IDB_NAME = 'GeminiPersonalMediaDB';
+const IDB_VERSION = 2;
+
+/* ---------- IndexedDB Wrapper for Heavy Data (Images, PDFs, Notebook Sources) ---------- */
+const MediaDB = {
+  _db: null,
+  open() {
+    if (this._db) return Promise.resolve(this._db);
+    return new Promise((resolve, reject) => {
+      const req = indexedDB.open(IDB_NAME, IDB_VERSION);
+      req.onupgradeneeded = (e) => {
+        const db = e.target.result;
+        if (!db.objectStoreNames.contains('media')) {
+          db.createObjectStore('media', { keyPath: 'id' });
+        }
+        if (!db.objectStoreNames.contains('blobs')) {
+          db.createObjectStore('blobs', { keyPath: 'id' });
+        }
+        if (!db.objectStoreNames.contains('vault')) {
+          db.createObjectStore('vault', { keyPath: 'id' });
+        }
+      };
+      req.onsuccess = (e) => {
+        this._db = e.target.result;
+        resolve(this._db);
+      };
+      req.onerror = () => reject(req.error);
+    });
+  },
+  async put(storeName, item) {
+    const db = await this.open();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(storeName, 'readwrite');
+      tx.objectStore(storeName).put(item);
+      tx.oncomplete = () => resolve(item);
+      tx.onerror = () => reject(tx.error);
+    });
+  },
+  async get(storeName, id) {
+    const db = await this.open();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(storeName, 'readonly');
+      const req = tx.objectStore(storeName).get(id);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => reject(req.error);
+    });
+  },
+  async getAll(storeName) {
+    const db = await this.open();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(storeName, 'readonly');
+      const req = tx.objectStore(storeName).getAll();
+      req.onsuccess = () => resolve(req.result || []);
+      req.onerror = () => reject(req.error);
+    });
+  },
+  async del(storeName, id) {
+    const db = await this.open();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(storeName, 'readwrite');
+      tx.objectStore(storeName).delete(id);
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => reject(tx.error);
+    });
+  },
+  async clear(storeName) {
+    const db = await this.open();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(storeName, 'readwrite');
+      tx.objectStore(storeName).clear();
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => reject(tx.error);
+    });
+  },
+  async estimateBytes() {
+    let total = 0;
+    try {
+      const media = await this.getAll('media');
+      const blobs = await this.getAll('blobs');
+      const vault = await this.getAll('vault');
+      for (const m of media) total += JSON.stringify(m).length;
+      for (const b of blobs) total += JSON.stringify(b).length;
+      for (const v of vault) total += JSON.stringify(v).length;
+    } catch (_) {}
+    return total;
+  }
+};
+
+/* ---------- Default State ---------- */
+function createDefaultState() {
+  const today = new Date().toISOString().slice(0, 10);
+  return {
+    profile: {
+      name: 'Personal Workspace',
+      initial: 'S',
+      avatarColor: '#1a73e8'
+    },
+    api: {
+      provider: 'gemini', // 'gemini' | 'openrouter'
+      primaryKey: '',
+      secondaryKey: '',
+      activeSlot: 'primary',
+      autoFallback: true,
+      modelPreset: 'neon', // neon | carbon | argon | hydrogen
+      liveModel: 'gemini-3.8-live', // Real-time Voice & Camera Live API model
+      thinkingLevel: 'high', // low | medium | high | xhigh
+      openRouterKey: '',
+      openRouterModel: 'openrouter/free',
+      openRouterModelName: 'Auto Free Router'
+    },
+    settings: {
+      theme: 'dark', // dark | light | system
+      haptics: true,
+      pinLock: { enabled: false, hash: '' },
+      phoneContacts: [],
+      googleSearchEnabled: true,
+      memoryEnabled: true,
+      autoExtractMemory: true,
+      autoSaveChats: true,
+      instructions: '',
+      memoryItems: [], // { id, category, text, createdAt }
+      notifications: {
+        scheduled: false,
+        responses: false
+      },
+      tasks: {
+        autoRun: true,
+        defaultModel: 'hydrogen'
+      },
+      voice: {
+        voiceName: '',
+        liveVoiceName: 'Aoede',
+        liveWebSocket: true,
+        rate: 1.0,
+        pitch: 1.0,
+        sttLang: 'mr-IN',
+        autoLangDetect: true,
+        directAudio: true,
+        liveAutoLoop: true
+      },
+      notebook: {
+        defaultLang: 'Marathi'
+      },
+      cloudSync: {
+        enabled: false,
+        token: '',
+        gistId: '',
+        autoPush: true,
+        includeKeys: false,
+        lastSyncAt: null,
+        lastStatus: ''
+      },
+      connectors: {
+        enabled: {
+          search: true,
+          coderun: true,
+          webreader: true,
+          imagegen: true,
+          wiki: true,
+          indiainfo: true,
+          finance: true,
+          github: true,
+          phone: true,
+          hisob: true,
+          earth: true,
+          notebooklm: true,
+          youtube: false,
+          maps: true,
+          gmail: false,
+          drive: false,
+          calendar: false,
+          docs: false,
+          weather: true,
+          notion: false
+        },
+        keys: {
+          youtubeApiKey: '',
+          mapsApiKey: '',
+          weatherApiKey: '',
+          githubToken: '',
+          notionToken: '',
+          notionProxyUrl: '',
+          googleOAuthClientId: ''
+        }
+      }
+    },
+    usage: {
+      todayDate: today,
+      todayCount: 0,
+      dailyLimit: 100,
+      weekStart: today,
+      weekCount: 0,
+      weeklyLimit: 500,
+      totalCount: 0
+    },
+    chats: [], // { id, title, pinned, unread, updatedAt, gemId, mode, messages: [] }
+    activeChatId: null,
+    notebooks: [], // { id, title, updatedAt, sources: [{id, name, type, preview, blobId, selected}], messages: [], studio: {} }
+    activeNotebookId: null,
+    gems: [
+      {
+        id: 'gem_builtin_tutor',
+        name: 'Guided Tutor',
+        description: 'Step-by-step concept teacher using simple everyday examples.',
+        instructions: 'You are a patient, practical teacher. Explain one concept step-by-step using simple everyday examples, then check understanding with a short question.',
+        color: '#1a73e8',
+        author: 'Google',
+        builtin: true
+      },
+      {
+        id: 'gem_builtin_coder',
+        name: 'Code Partner',
+        description: 'Clean architecture, debugging, and first-principles engineering.',
+        instructions: 'You are a senior software engineer. Provide clean, well-structured, bug-free code with brief explanation of trade-offs.',
+        color: '#0f9d58',
+        author: 'Google',
+        builtin: true
+      },
+      {
+        id: 'gem_builtin_critic',
+        name: 'First-Principles Critic',
+        description: 'Stress-tests ideas, finds blind spots and practical flaws.',
+        instructions: 'Analyze the user idea from first principles. Be intellectually honest, point out flaws, edge cases, and practical trade-offs clearly without flattery.',
+        color: '#db4437',
+        author: 'Google',
+        builtin: true,
+        files: []
+      },
+      {
+        id: 'gem_builtin_marathi_editor',
+        name: 'Marathi Writing Editor',
+        description: 'नैसर्गिक, अचूक आणि प्रभावी मराठी लेखन, संपादन आणि व्याकरण सुधारणा.',
+        instructions: 'तुम्ही एक अनुभवी मराठी संपादक (Marathi Writing Editor) आहात. युजरने दिलेला मजकूर, निबंध, पोस्ट किंवा मेसेज नैसर्गिक, स्पष्ट आणि शुद्ध देवनागरी मराठीत सुधारून द्या. कृत्रिम किंवा भाषांतरित वाटणारे शब्द टाळा, योग्य वाक्यरचना ठेवा आणि महत्त्वाच्या बदलांची थोडक्यात कारणे सांगा.',
+        color: '#e37400',
+        icon: 'pen-line',
+        author: 'Cherry',
+        builtin: true,
+        files: []
+      },
+      {
+        id: 'gem_builtin_career_coach',
+        name: 'Career Coach',
+        description: 'Career roadmap, skill-building plan, interview prep & resume clarity.',
+        instructions: 'You are a pragmatic, honest Career Coach. Help the user clarify career direction, identify high-leverage skills, prepare for interviews with realistic mock questions, and refine resumes or business proposals with concrete, actionable next steps.',
+        color: '#9334e6',
+        icon: 'briefcase',
+        author: 'Cherry',
+        builtin: true,
+        files: []
+      }
+    ],
+    artifacts: [], // Canvas saved items: { id, title, type: 'html'|'markdown'|'code', content, updatedAt }
+    styles: [
+      { id: 'style_1', name: 'Concise Bullet Brief', prompt: 'Respond in crisp bullet points with key takeaways bolded. No fluff.' },
+      { id: 'style_2', name: 'Marathi Friendly Mentor', prompt: 'Respond in natural Devanagari Marathi with English technical terms in brackets. Friendly, direct peer tone.' }
+    ],
+    scheduled: [], // { id, title, prompt, intervalMin, enabled, lastRunAt, nextRunAt }
+    hisobEntries: [], // { id, type:'expense'|'income', amount, category, note, date, ts }
+    feedbackNotes: [] // local feedback log
+  };
+}
+
+/* ---------- State Manager ---------- */
+const Store = {
+  state: createDefaultState(),
+  load() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        const def = createDefaultState();
+        this.state = {
+          ...def,
+          ...parsed,
+          profile: { ...def.profile, ...(parsed.profile || {}) },
+          api: { ...def.api, ...(parsed.api || {}) },
+          settings: {
+            ...def.settings,
+            ...(parsed.settings || {}),
+            notifications: { ...def.settings.notifications, ...(parsed.settings?.notifications || {}) },
+            tasks: { ...def.settings.tasks, ...(parsed.settings?.tasks || {}) },
+            voice: { ...def.settings.voice, ...(parsed.settings?.voice || {}) },
+            notebook: { ...def.settings.notebook, ...(parsed.settings?.notebook || {}) },
+            pinLock: { ...def.settings.pinLock, ...(parsed.settings?.pinLock || {}) },
+            phoneContacts: Array.isArray(parsed.settings?.phoneContacts) ? parsed.settings.phoneContacts : [],
+            cloudSync: { ...def.settings.cloudSync, ...(parsed.settings?.cloudSync || {}) },
+            connectors: {
+              enabled: { ...def.settings.connectors.enabled, ...(parsed.settings?.connectors?.enabled || {}) },
+              keys: { ...def.settings.connectors.keys, ...(parsed.settings?.connectors?.keys || {}) }
+            }
+          },
+          usage: { ...def.usage, ...(parsed.usage || {}) }
+        };
+      }
+    } catch (err) {
+      console.error('State load error:', err);
+      this.state = createDefaultState();
+    }
+    // Ensure newly added built-in gems exist for returning users too
+    if (Array.isArray(this.state.gems)) {
+      const defGems = createDefaultState().gems;
+      for (const dg of defGems) {
+        if (!this.state.gems.some((g) => g.id === dg.id)) {
+          this.state.gems.push(dg);
+        }
+      }
+      this.state.gems.forEach((g) => {
+        if (!Array.isArray(g.files)) g.files = [];
+      });
+    }
+    // Migrate legacy Gemini 2.5 presets cleanly to Gemini 4 series
+    const legacyPresetMap = { auto: 'neon', code: 'neon', everyday: 'hydrogen', deeper: 'carbon' };
+    if (legacyPresetMap[this.state.api.modelPreset]) {
+      this.state.api.modelPreset = legacyPresetMap[this.state.api.modelPreset];
+    }
+    if (!this.state.api.liveModel) {
+      this.state.api.liveModel = 'gemini-3.8-live';
+    }
+    if (legacyPresetMap[this.state.settings.tasks.defaultModel]) {
+      this.state.settings.tasks.defaultModel = legacyPresetMap[this.state.settings.tasks.defaultModel];
+    }
+    this.rolloverUsageDates();
+  },
+  save() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(this.state));
+    } catch (err) {
+      console.error('localStorage save warning:', err);
+      App.toast('Storage almost full — export a JSON backup in Settings.');
+    }
+    if (typeof CloudSync !== 'undefined' && CloudSync.schedulePush) {
+      CloudSync.schedulePush(2500);
+    }
+  },
+  rolloverUsageDates() {
+    const today = new Date().toISOString().slice(0, 10);
+    if (this.state.usage.todayDate !== today) {
+      this.state.usage.todayDate = today;
+      this.state.usage.todayCount = 0;
+    }
+    const weekStart = new Date(this.state.usage.weekStart || today);
+    const diffDays = (Date.now() - weekStart.getTime()) / (1000 * 60 * 60 * 24);
+    if (diffDays >= 7 || isNaN(diffDays)) {
+      this.state.usage.weekStart = today;
+      this.state.usage.weekCount = 0;
+    }
+  },
+  trackUsage() {
+    this.rolloverUsageDates();
+    this.state.usage.todayCount += 1;
+    this.state.usage.weekCount += 1;
+    this.state.usage.totalCount += 1;
+    this.save();
+  },
+  uid(prefix = 'id') {
+    return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+  }
+};
+
+/* ---------- Auto Cloud Backup (GitHub Gist Sync) ---------- */
+const CloudSync = {
+  _pushTimer: null,
+  _inFlight: false,
+  GIST_FILENAME: 'gemini_personal_workspace_backup.json',
+
+  getConfig() {
+    const def = {
+      enabled: false,
+      token: '',
+      gistId: '',
+      autoPush: true,
+      includeKeys: false,
+      lastSyncAt: null,
+      lastStatus: ''
+    };
+    return { ...def, ...(Store.state.settings?.cloudSync || {}) };
+  },
+
+  saveConfig(patch = {}) {
+    if (!Store.state.settings.cloudSync) Store.state.settings.cloudSync = {};
+    Store.state.settings.cloudSync = { ...this.getConfig(), ...patch };
+    Store.save();
+  },
+
+  buildBackupPayload() {
+    const cfg = this.getConfig();
+    const s = Store.state;
+    const apiCopy = {
+      provider: s.api?.provider || 'gemini',
+      activeSlot: s.api?.activeSlot || 'primary',
+      autoFallback: s.api?.autoFallback !== false,
+      modelPreset: s.api?.modelPreset || 'neon',
+      liveModel: s.api?.liveModel || 'gemini-3.8-live',
+      thinkingLevel: s.api?.thinkingLevel || 'high',
+      openRouterModel: s.api?.openRouterModel || 'openrouter/free',
+      openRouterModelName: s.api?.openRouterModelName || 'Auto Free Router',
+      primaryKey: cfg.includeKeys ? (s.api?.primaryKey || '') : '',
+      secondaryKey: cfg.includeKeys ? (s.api?.secondaryKey || '') : '',
+      openRouterKey: cfg.includeKeys ? (s.api?.openRouterKey || '') : ''
+    };
+
+    const settingsCopy = {
+      ...s.settings,
+      cloudSync: {
+        enabled: cfg.enabled,
+        gistId: cfg.gistId,
+        autoPush: cfg.autoPush,
+        includeKeys: cfg.includeKeys,
+        lastSyncAt: cfg.lastSyncAt,
+        lastStatus: cfg.lastStatus
+      }
+    };
+
+    return {
+      app: 'MyGeminiPersonalPWA',
+      version: 2,
+      exportedAt: new Date().toISOString(),
+      profile: s.profile,
+      api: apiCopy,
+      settings: settingsCopy,
+      usage: s.usage,
+      chats: (s.chats || []).slice(0, 80),
+      activeChatId: s.activeChatId,
+      gems: s.gems || [],
+      artifacts: (s.artifacts || []).slice(0, 50),
+      styles: s.styles || [],
+      scheduled: s.scheduled || [],
+      feedbackNotes: (s.feedbackNotes || []).slice(-30)
+    };
+  },
+
+  applyBackupPayload(rawObj) {
+    if (!rawObj || typeof rawObj !== 'object') throw new Error('बॅकअप डेटा सदोष (Invalid JSON) आहे.');
+    const def = createDefaultState();
+    const cfg = this.getConfig();
+    const curApi = Store.state.api || {};
+    const incApi = rawObj.api || {};
+
+    Store.state = {
+      ...def,
+      ...rawObj,
+      profile: { ...def.profile, ...(rawObj.profile || {}) },
+      api: {
+        ...def.api,
+        ...incApi,
+        primaryKey: cfg.includeKeys && incApi.primaryKey ? incApi.primaryKey : (curApi.primaryKey || ''),
+        secondaryKey: cfg.includeKeys && incApi.secondaryKey ? incApi.secondaryKey : (curApi.secondaryKey || ''),
+        openRouterKey: cfg.includeKeys && incApi.openRouterKey ? incApi.openRouterKey : (curApi.openRouterKey || '')
+      },
+      settings: {
+        ...def.settings,
+        ...(rawObj.settings || {}),
+        notifications: { ...def.settings.notifications, ...(rawObj.settings?.notifications || {}) },
+        tasks: { ...def.settings.tasks, ...(rawObj.settings?.tasks || {}) },
+        voice: { ...def.settings.voice, ...(rawObj.settings?.voice || {}) },
+        notebook: { ...def.settings.notebook, ...(rawObj.settings?.notebook || {}) },
+        cloudSync: {
+          ...def.settings.cloudSync,
+          ...(rawObj.settings?.cloudSync || {}),
+          token: cfg.token || rawObj.settings?.cloudSync?.token || ''
+        }
+      },
+      usage: { ...def.usage, ...(rawObj.usage || {}) },
+      chats: Array.isArray(rawObj.chats) ? rawObj.chats : [],
+      gems: Array.isArray(rawObj.gems) && rawObj.gems.length ? rawObj.gems : def.gems,
+      artifacts: Array.isArray(rawObj.artifacts) ? rawObj.artifacts : [],
+      styles: Array.isArray(rawObj.styles) && rawObj.styles.length ? rawObj.styles : def.styles,
+      scheduled: Array.isArray(rawObj.scheduled) ? rawObj.scheduled : [],
+      feedbackNotes: Array.isArray(rawObj.feedbackNotes) ? rawObj.feedbackNotes : []
+    };
+
+    Store.rolloverUsageDates();
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(Store.state));
+    } catch (_) {}
+    if (typeof App !== 'undefined') {
+      App.applyTheme();
+      App.renderProfileBadge();
+      if (App.syncSearchPill) App.syncSearchPill();
+      if (typeof ChatUI !== 'undefined') {
+        ChatUI.renderSidebarChats();
+        if (App.currentView === 'chat') ChatUI.render();
+      }
+    }
+  },
+
+  schedulePush(delayMs = 2500) {
+    const cfg = this.getConfig();
+    if (!cfg.enabled || !cfg.autoPush || !(cfg.token || '').trim()) return;
+    if (this._pushTimer) clearTimeout(this._pushTimer);
+    this._pushTimer = setTimeout(() => {
+      this._pushTimer = null;
+      this.pushToGist(true).catch(() => {});
+    }, delayMs);
+  },
+
+  async pushToGist(silent = false) {
+    const cfg = this.getConfig();
+    const token = (cfg.token || '').trim();
+    if (!token) {
+      if (!silent) App.toast('आधी GitHub Token टाका.');
+      throw new Error('GitHub Token is empty');
+    }
+    if (this._inFlight) return;
+    this._inFlight = true;
+
+    try {
+      const payloadStr = JSON.stringify(this.buildBackupPayload(), null, 2);
+      const headers = {
+        'Authorization': `Bearer ${token}`,
+        'Accept': 'application/vnd.github+json',
+        'Content-Type': 'application/json'
+      };
+
+      let gistId = (cfg.gistId || '').trim();
+      let res;
+      if (gistId) {
+        res = await fetch(`https://api.github.com/gists/${encodeURIComponent(gistId)}`, {
+          method: 'PATCH',
+          headers,
+          body: JSON.stringify({
+            description: 'My Gemini Personal PWA — Auto Cloud Backup',
+            files: {
+              [this.GIST_FILENAME]: { content: payloadStr }
+            }
+          })
+        });
+      } else {
+        res = await fetch('https://api.github.com/gists', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            description: 'My Gemini Personal PWA — Auto Cloud Backup',
+            public: false,
+            files: {
+              [this.GIST_FILENAME]: { content: payloadStr }
+            }
+          })
+        });
+      }
+
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data?.message || `GitHub Gist HTTP ${res.status}`);
+      }
+
+      const savedId = data?.id || gistId;
+      const nowIso = new Date().toISOString();
+      this.saveConfig({
+        enabled: true,
+        gistId: savedId,
+        lastSyncAt: nowIso,
+        lastStatus: 'Synced ✓'
+      });
+      if (!silent) App.toast('☁️ क्लाउड बॅकअप (GitHub Gist) पूर्ण झाला!');
+      return savedId;
+    } catch (err) {
+      this.saveConfig({ lastStatus: `Error: ${err.message}` });
+      if (!silent) App.toast(`Cloud Sync Error: ${err.message}`);
+      throw err;
+    } finally {
+      this._inFlight = false;
+    }
+  },
+
+  async pullFromGist(silent = false) {
+    const cfg = this.getConfig();
+    const token = (cfg.token || '').trim();
+    const gistId = (cfg.gistId || '').trim();
+    if (!token || !gistId) {
+      if (!silent) App.toast('Token आणि Gist ID दोन्ही आवश्यक आहेत.');
+      throw new Error('Token or Gist ID missing');
+    }
+
+    const res = await fetch(`https://api.github.com/gists/${encodeURIComponent(gistId)}`, {
+      method: 'GET',
+      headers: {
+        'Authorization': `Bearer ${token}`,
+        'Accept': 'application/vnd.github+json'
+      }
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data?.message || `Gist Fetch HTTP ${res.status}`);
+    }
+
+    const filesObj = data?.files || {};
+    const targetFile = filesObj[this.GIST_FILENAME] || Object.values(filesObj)[0];
+    if (!targetFile || typeof targetFile.content !== 'string') {
+      throw new Error('Gist मध्ये बॅकअप फाईल सापडली नाही.');
+    }
+
+    const parsed = JSON.parse(targetFile.content);
+    this.applyBackupPayload(parsed);
+    this.saveConfig({
+      enabled: true,
+      gistId,
+      lastSyncAt: new Date().toISOString(),
+      lastStatus: 'Restored ✓'
+    });
+    if (!silent) App.toast('☁️ क्लाउडवरून सर्व डेटा यशस्वीरीत्या रिस्टोअर झाला!');
+    return true;
+  }
+};
+
+/* ---------- Model Routing & System Prompt Builder ---------- */
+const MODEL_PRESETS = {
+  neon: {
+    id: 'neon',
+    label: 'Gemini 4 Neon',
+    shortLabel: '4 Neon',
+    desc: 'कोडिंग आणि वेगवान विश्लेषणासाठी (Default • gemini-4-neon)',
+    model: 'gemini-4-neon',
+    supportsXhigh: true,
+    tier: 'Paid',
+    badge: 'Default'
+  },
+  carbon: {
+    id: 'carbon',
+    label: 'Gemini 4 Carbon',
+    shortLabel: '4 Carbon',
+    desc: 'सर्वात सखोल विचार आणि कठीण कामांसाठी (gemini-4-carbon)',
+    model: 'gemini-4-carbon',
+    supportsXhigh: false,
+    tier: 'Paid',
+    badge: 'Deepest'
+  },
+  argon: {
+    id: 'argon',
+    label: 'Gemini 4 Argon',
+    shortLabel: '4 Argon',
+    desc: 'संतुलित कामासाठी (gemini-4-argon)',
+    model: 'gemini-4-argon',
+    supportsXhigh: false,
+    tier: 'Paid',
+    badge: 'Balanced'
+  },
+  hydrogen: {
+    id: 'hydrogen',
+    label: 'Gemini 4 Hydrogen',
+    shortLabel: '4 Hydrogen',
+    desc: 'दैनंदिन वेगवान चॅटसाठी (Free / Low Cost • gemini-4-hydrogen)',
+    model: 'gemini-4-hydrogen',
+    supportsXhigh: true,
+    tier: 'Free',
+    badge: 'Free'
+  },
+  live38: {
+    id: 'live38',
+    label: 'Gemini 3.8 Live',
+    shortLabel: '3.8 Live',
+    desc: 'रिअल-टाइम व्हॉईस आणि कॅमेरा मोडसाठी (gemini-3.8-live)',
+    model: 'gemini-3.8-live',
+    isLiveOnly: true,
+    tier: 'Free',
+    badge: 'Live'
+  }
+};
+
+const LEGACY_PRESET_MAP = {
+  auto: 'neon',
+  code: 'neon',
+  everyday: 'hydrogen',
+  deeper: 'carbon'
+};
+
+const GeminiAPI = {
+  getOrderedKeys() {
+    const { primaryKey, secondaryKey, activeSlot, autoFallback } = Store.state.api;
+    const keys = [];
+    if (activeSlot === 'secondary') {
+      if (secondaryKey.trim()) keys.push({ slot: 'Secondary', key: secondaryKey.trim() });
+      if (autoFallback && primaryKey.trim()) keys.push({ slot: 'Primary', key: primaryKey.trim() });
+    } else {
+      if (primaryKey.trim()) keys.push({ slot: 'Primary', key: primaryKey.trim() });
+      if (autoFallback && secondaryKey.trim()) keys.push({ slot: 'Secondary', key: secondaryKey.trim() });
+    }
+    return keys;
+  },
+
+  buildSystemPrompt(extraSystem = '') {
+    const parts = [];
+    const { memoryEnabled, instructions, memoryItems } = Store.state.settings;
+
+    if (instructions && instructions.trim()) {
+      parts.push(`USER CUSTOM INSTRUCTIONS:\n${instructions.trim()}`);
+    }
+    if (memoryEnabled && memoryItems && memoryItems.length > 0) {
+      const grouped = {};
+      for (const m of memoryItems) {
+        const cat = m.category || 'General';
+        if (!grouped[cat]) grouped[cat] = [];
+        grouped[cat].push(`- ${m.text}`);
+      }
+      const memText = Object.entries(grouped)
+        .map(([cat, lines]) => `### ${cat}\n${lines.join('\n')}`)
+        .join('\n\n');
+      parts.push(`PERSONAL MEMORY SUMMARY (Use naturally when relevant):\n${memText}`);
+    }
+    if (extraSystem && extraSystem.trim()) {
+      parts.push(extraSystem.trim());
+    }
+    return parts.join('\n\n---\n\n');
+  },
+
+  resolvePreset(presetOverride = null) {
+    let key = presetOverride || Store.state.api.modelPreset || 'neon';
+    if (LEGACY_PRESET_MAP[key]) key = LEGACY_PRESET_MAP[key];
+    const p = MODEL_PRESETS[key];
+    if (!p || p.isLiveOnly) return MODEL_PRESETS.neon;
+    return p;
+  },
+
+  resolveModel(presetOverride = null) {
+    return this.resolvePreset(presetOverride).model;
+  },
+
+  resolveLiveModel() {
+    return (Store.state.api.liveModel || 'gemini-3.8-live').trim();
+  },
+
+  getThinkingLevelForModel(model) {
+    const raw = String(Store.state.api.thinkingLevel || 'high').toUpperCase();
+    const valid = ['LOW', 'MEDIUM', 'HIGH', 'XHIGH'];
+    let lvl = valid.includes(raw) ? raw : 'HIGH';
+    // Carbon & Argon cap at HIGH (only Neon & Hydrogen support XHIGH)
+    if (lvl === 'XHIGH' && (model === 'gemini-4-carbon' || model === 'gemini-4-argon')) {
+      lvl = 'HIGH';
+    }
+    return lvl;
+  },
+
+  getThinkingBudget() {
+    const lvl = Store.state.api.thinkingLevel || 'medium';
+    if (lvl === 'low') return 1024;
+    if (lvl === 'high' || lvl === 'xhigh') return 8192;
+    return 4096;
+  },
+
+  buildGenConfig(model, temperature = 0.7, opts = {}) {
+    const isG4 = /^gemini-4/i.test(model);
+    const isG3 = /^gemini-3/i.test(model);
+    const cfg = {};
+    // Gemini 4 docs: remove temperature/top_p/top_k; use thinkingLevel (thinkingBudget throws 400)
+    if (!isG4) {
+      cfg.temperature = temperature;
+    }
+    if (!opts.noThinking) {
+      const incT = opts.noIncludeThoughts ? false : true;
+      if (isG4 || isG3) {
+        cfg.thinkingConfig = {
+          thinkingLevel: this.getThinkingLevelForModel(model),
+          ...(incT ? { includeThoughts: true } : {})
+        };
+      } else if (model.includes('2.5')) {
+        cfg.thinkingConfig = {
+          thinkingBudget: this.getThinkingBudget(),
+          ...(incT ? { includeThoughts: true } : {})
+        };
+      }
+    }
+    return cfg;
+  },
+
+  _orModelsCache: null,
+
+  async fetchOpenRouterModels(force = false) {
+    if (this._orModelsCache && !force) return this._orModelsCache;
+    const res = await fetch('https://openrouter.ai/api/v1/models');
+    if (!res.ok) throw new Error(`Models list HTTP ${res.status}`);
+    const data = await res.json();
+    const list = Array.isArray(data?.data) ? data.data : [];
+    const normalized = list.map((m) => {
+      const pPrompt = Number(m?.pricing?.prompt);
+      const pComp = Number(m?.pricing?.completion);
+      const isFree = m.id === 'openrouter/free' || m.id.endsWith(':free') || (pPrompt === 0 && pComp === 0);
+      return {
+        id: m.id,
+        name: m.name || m.id,
+        isFree,
+        ctx: m.context_length || 0
+      };
+    });
+    // Ensure Auto Free Router is always pinned at top
+    if (!normalized.some((m) => m.id === 'openrouter/free')) {
+      normalized.unshift({
+        id: 'openrouter/free',
+        name: 'Auto Free Router (Best available free model)',
+        isFree: true,
+        ctx: 0
+      });
+    } else {
+      normalized.sort((a, b) => {
+        if (a.id === 'openrouter/free') return -1;
+        if (b.id === 'openrouter/free') return 1;
+        if (a.isFree !== b.isFree) return a.isFree ? -1 : 1;
+        return a.name.localeCompare(b.name);
+      });
+    }
+    this._orModelsCache = normalized;
+    return normalized;
+  },
+
+  async testOpenRouterKey(key) {
+    if (!key || !key.trim()) throw new Error('Key is empty');
+    const res = await fetch('https://openrouter.ai/api/v1/auth/key', {
+      method: 'GET',
+      headers: {
+        'Authorization': `Bearer ${key.trim()}`
+      }
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data?.error?.message || `HTTP ${res.status}`);
+    return data?.data || { ok: true };
+  },
+
+  async generateViaOpenRouter({ contents, systemInstruction = '', temperature = 0.7 }) {
+    const key = (Store.state.api.openRouterKey || '').trim();
+    if (!key) {
+      App.toast('OpenRouter API Key सेट नाही — वरच्या ⚡ OpenRouter बटणावर टॅप कर.');
+      throw new Error('OpenRouter API Key is not configured. Tap the ⚡ OpenRouter button at the top to add your key.');
+    }
+
+    const model = (Store.state.api.openRouterModel || 'openrouter/free').trim();
+    const fullSystem = this.buildSystemPrompt(systemInstruction);
+    const messages = [];
+    if (fullSystem) {
+      messages.push({ role: 'system', content: fullSystem });
+    }
+
+    for (const turn of (contents || [])) {
+      const role = turn.role === 'model' ? 'assistant' : 'user';
+      const parts = Array.isArray(turn.parts) ? turn.parts : [];
+      const hasImage = parts.some((p) => p?.inlineData?.mimeType && p.inlineData.mimeType.startsWith('image/'));
+      if (hasImage) {
+        const contentArr = [];
+        for (const p of parts) {
+          if (typeof p?.text === 'string' && p.text.trim()) {
+            contentArr.push({ type: 'text', text: p.text });
+          } else if (p?.inlineData?.data) {
+            const mime = p.inlineData.mimeType || 'image/jpeg';
+            if (mime.startsWith('image/')) {
+              contentArr.push({
+                type: 'image_url',
+                image_url: { url: `data:${mime};base64,${p.inlineData.data}` }
+              });
+            } else {
+              contentArr.push({ type: 'text', text: `[Attached file: ${mime}]` });
+            }
+          }
+        }
+        if (contentArr.length > 0) messages.push({ role, content: contentArr });
+      } else {
+        const text = parts
+          .map((p) => {
+            if (typeof p?.text === 'string') return p.text;
+            if (p?.inlineData) return `[Attached file: ${p.inlineData.mimeType || 'file'}]`;
+            if (p?.fileData) return `[Attached Large File: ${p.fileData.mimeType || 'file'}]`;
+            return '';
+          })
+          .filter(Boolean)
+          .join('\n')
+          .trim();
+        if (text) messages.push({ role, content: text });
+      }
+    }
+
+    const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${key}`,
+        'HTTP-Referer': window.location.origin || 'https://raj123sachin-arch.github.io',
+        'X-Title': 'My Gemini Personal Workspace'
+      },
+      body: JSON.stringify({
+        model,
+        messages,
+        temperature
+      })
+    });
+
+    const data = await res.json();
+    if (!res.ok) {
+      const msg = data?.error?.metadata?.raw || data?.error?.message || `OpenRouter HTTP ${res.status}`;
+      throw new Error(`OpenRouter (${model}): ${msg}`);
+    }
+
+    const msgContent = data?.choices?.[0]?.message?.content;
+    let reply = '';
+    if (typeof msgContent === 'string') {
+      reply = msgContent.trim();
+    } else if (Array.isArray(msgContent)) {
+      reply = msgContent.map((c) => c?.text || '').join('\n').trim();
+    }
+    if (!reply) {
+      reply = 'OpenRouter कडून रिकामा प्रतिसाद आला. दुसरे मॉडेल निवडून पुन्हा प्रयत्न कर.';
+    }
+    Store.trackUsage();
+    return reply;
+  },
+
+  async generateContent({ contents, systemInstruction = '', presetOverride = null, temperature = 0.7, useSearch = null, builtInTools = null }) {
+    if (Store.state.api.provider === 'openrouter') {
+      return this.generateViaOpenRouter({ contents, systemInstruction, temperature });
+    }
+    const keys = this.getOrderedKeys();
+    if (keys.length === 0) {
+      throw new Error('NO_API_KEY');
+    }
+
+    const model = this.resolveModel(presetOverride);
+    const fullSystem = this.buildSystemPrompt(systemInstruction);
+    const searchActive = useSearch !== null ? Boolean(useSearch) : Boolean(Store.state.settings.googleSearchEnabled);
+
+    const payload = {
+      contents,
+      generationConfig: this.buildGenConfig(model, temperature)
+    };
+    if (fullSystem) {
+      payload.systemInstruction = { parts: [{ text: fullSystem }] };
+    }
+    if (Array.isArray(builtInTools) && builtInTools.length > 0) {
+      payload.tools = builtInTools;
+    } else if (searchActive) {
+      payload.tools = [{ google_search: {} }];
+    }
+
+    let lastErr = null;
+    for (let i = 0; i < keys.length; i++) {
+      const { slot, key } = keys[i];
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`;
+      try {
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+
+        if (!res.ok) {
+          const msg = data?.error?.message || `HTTP ${res.status}`;
+          // Fallback on 429 rate limit or 403/503 key error if backup exists
+          if ((res.status === 429 || res.status === 403 || res.status === 503) && i + 1 < keys.length) {
+            App.toast(`${slot} key limit reached — switching to Backup key...`);
+            lastErr = new Error(msg);
+            continue;
+          }
+          // Retry once without thinkingConfig or tools if model rejects either
+          if (res.status === 400 && (msg.toLowerCase().includes('thinking') || msg.toLowerCase().includes('tool') || msg.toLowerCase().includes('search'))) {
+            const retryPayload = JSON.parse(JSON.stringify(payload));
+            if (msg.toLowerCase().includes('thinking') && retryPayload.generationConfig) {
+              delete retryPayload.generationConfig.thinkingConfig;
+            }
+            if (msg.toLowerCase().includes('tool') || msg.toLowerCase().includes('search')) {
+              delete retryPayload.tools;
+            }
+            const retryRes = await fetch(url, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(retryPayload)
+            });
+            const retryData = await retryRes.json();
+            if (retryRes.ok) {
+              Store.trackUsage();
+              return this._extractText(retryData);
+            }
+          }
+          throw new Error(msg);
+        }
+
+        Store.trackUsage();
+        return this._extractText(data);
+      } catch (err) {
+        lastErr = err;
+        if (i + 1 < keys.length) continue;
+        throw err;
+      }
+    }
+    throw lastErr || new Error('API request failed');
+  },
+
+  async streamViaOpenRouter({ contents, systemInstruction = '', temperature = 0.7, onChunk = null, signal = null }) {
+    const key = (Store.state.api.openRouterKey || '').trim();
+    if (!key) {
+      App.toast('OpenRouter API Key सेट नाही — वरच्या ⚡ OpenRouter बटणावर टॅप कर.');
+      throw new Error('OpenRouter API Key is not configured. Tap the ⚡ OpenRouter button at the top to add your key.');
+    }
+
+    const model = (Store.state.api.openRouterModel || 'openrouter/free').trim();
+    const fullSystem = this.buildSystemPrompt(systemInstruction);
+    const messages = [];
+    if (fullSystem) messages.push({ role: 'system', content: fullSystem });
+
+    for (const turn of (contents || [])) {
+      const role = turn.role === 'model' ? 'assistant' : 'user';
+      const parts = Array.isArray(turn.parts) ? turn.parts : [];
+      const hasImage = parts.some((p) => p?.inlineData?.mimeType && p.inlineData.mimeType.startsWith('image/'));
+      if (hasImage) {
+        const contentArr = [];
+        for (const p of parts) {
+          if (typeof p?.text === 'string' && p.text.trim()) {
+            contentArr.push({ type: 'text', text: p.text });
+          } else if (p?.inlineData?.data) {
+            const mime = p.inlineData.mimeType || 'image/jpeg';
+            if (mime.startsWith('image/')) {
+              contentArr.push({ type: 'image_url', image_url: { url: `data:${mime};base64,${p.inlineData.data}` } });
+            } else {
+              contentArr.push({ type: 'text', text: `[Attached file: ${mime}]` });
+            }
+          }
+        }
+        if (contentArr.length > 0) messages.push({ role, content: contentArr });
+      } else {
+        const text = parts
+          .map((p) => (typeof p?.text === 'string' ? p.text : p?.inlineData ? `[Attached file: ${p.inlineData.mimeType || 'file'}]` : ''))
+          .filter(Boolean)
+          .join('\n')
+          .trim();
+        if (text) messages.push({ role, content: text });
+      }
+    }
+
+    const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${key}`,
+        'HTTP-Referer': window.location.origin || 'https://raj123sachin-arch.github.io',
+        'X-Title': 'My Gemini Personal Workspace'
+      },
+      body: JSON.stringify({ model, messages, temperature, stream: true }),
+      signal
+    });
+
+    if (!res.ok) {
+      let errMsg = `OpenRouter HTTP ${res.status}`;
+      try {
+        const data = await res.json();
+        errMsg = data?.error?.metadata?.raw || data?.error?.message || errMsg;
+      } catch (_) {}
+      throw new Error(`OpenRouter (${model}): ${errMsg}`);
+    }
+
+    if (!res.body) {
+      const reply = await this.generateViaOpenRouter({ contents, systemInstruction, temperature });
+      if (onChunk) onChunk(reply);
+      return reply;
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder('utf-8');
+    let buffer = '';
+    let fullText = '';
+
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split(/\r?\n/);
+        buffer = lines.pop() || '';
+        for (const rawLine of lines) {
+          const line = rawLine.trim();
+          if (!line.startsWith('data:')) continue;
+          const payloadStr = line.slice(5).trim();
+          if (!payloadStr || payloadStr === '[DONE]') continue;
+          try {
+            const parsed = JSON.parse(payloadStr);
+            const delta = parsed?.choices?.[0]?.delta?.content;
+            if (typeof delta === 'string' && delta.length > 0) {
+              fullText += delta;
+              if (onChunk) onChunk(fullText);
+            }
+          } catch (_) {}
+        }
+      }
+    } catch (err) {
+      if (err?.name === 'AbortError') {
+        if (fullText.trim()) {
+          Store.trackUsage();
+          return fullText.trim();
+        }
+        throw err;
+      }
+      throw err;
+    }
+
+    Store.trackUsage();
+    return fullText.trim() || 'OpenRouter कडून रिकामा प्रतिसाद आला. दुसरे मॉडेल निवडून पुन्हा प्रयत्न कर.';
+  },
+
+  async streamGenerateContent({ contents, systemInstruction = '', presetOverride = null, temperature = 0.7, useSearch = null, builtInTools = null, onChunk = null, onThought = null, onInlineImage = null, signal = null }) {
+    if (Store.state.api.provider === 'openrouter') {
+      return this.streamViaOpenRouter({ contents, systemInstruction, temperature, onChunk, signal });
+    }
+
+    const keys = this.getOrderedKeys();
+    if (keys.length === 0) {
+      throw new Error('NO_API_KEY');
+    }
+
+    const model = this.resolveModel(presetOverride);
+    const fullSystem = this.buildSystemPrompt(systemInstruction);
+    const searchActive = useSearch !== null ? Boolean(useSearch) : Boolean(Store.state.settings.googleSearchEnabled);
+
+    const buildPayload = (opts = {}) => {
+      const p = {
+        contents,
+        generationConfig: this.buildGenConfig(model, temperature, opts)
+      };
+      if (fullSystem) p.systemInstruction = { parts: [{ text: fullSystem }] };
+      if (!opts.noTools) {
+        if (Array.isArray(builtInTools) && builtInTools.length > 0) p.tools = builtInTools;
+        else if (searchActive) p.tools = [{ google_search: {} }];
+      }
+      return p;
+    };
+
+    let lastErr = null;
+    for (let i = 0; i < keys.length; i++) {
+      const { slot, key } = keys[i];
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse&key=${encodeURIComponent(key)}`;
+      let payload = buildPayload();
+
+      try {
+        let res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+          signal
+        });
+
+        if (!res.ok) {
+          let msg = `HTTP ${res.status}`;
+          try {
+            const errData = await res.json();
+            msg = errData?.error?.message || msg;
+          } catch (_) {}
+
+          if ((res.status === 429 || res.status === 403 || res.status === 503) && i + 1 < keys.length) {
+            App.toast(`${slot} key limit reached — switching to Backup key...`);
+            lastErr = new Error(msg);
+            continue;
+          }
+
+          const hasExplicitBuiltIn = Array.isArray(builtInTools) && builtInTools.length > 0;
+          const lowMsg = msg.toLowerCase();
+          if (res.status === 400 && (lowMsg.includes('includethought') || lowMsg.includes('thinking') || (!hasExplicitBuiltIn && (lowMsg.includes('tool') || lowMsg.includes('search'))))) {
+            const retryPayload = buildPayload({
+              noIncludeThoughts: lowMsg.includes('includethought'),
+              noThinking: lowMsg.includes('thinking') && !lowMsg.includes('includethought'),
+              noTools: !hasExplicitBuiltIn && (lowMsg.includes('tool') || lowMsg.includes('search'))
+            });
+            res = await fetch(url, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(retryPayload),
+              signal
+            });
+            if (!res.ok) {
+              let msg2 = `HTTP ${res.status}`;
+              try { const d2 = await res.json(); msg2 = d2?.error?.message || msg2; } catch (_) {}
+              throw new Error(msg2);
+            }
+          } else {
+            throw new Error(msg);
+          }
+        }
+
+        if (!res.body) {
+          const fallback = await this.generateContent({ contents, systemInstruction, presetOverride, temperature, useSearch, builtInTools });
+          if (onChunk) onChunk(fallback);
+          return fallback;
+        }
+
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder('utf-8');
+        let buffer = '';
+        let fullText = '';
+        let fullThought = '';
+        const seenUrls = new Set();
+        const sources = [];
+
+        const processEventJson = (jsonStr) => {
+          try {
+            const data = JSON.parse(jsonStr);
+            const cand = data?.candidates?.[0];
+            if (!cand) return;
+            const parts = cand?.content?.parts || [];
+            let delta = '';
+            let thoughtDelta = '';
+            for (const p of parts) {
+              if (typeof p.text === 'string' && p.thought) {
+                thoughtDelta += p.text;
+              } else if (typeof p.text === 'string' && !p.thought) {
+                delta += p.text;
+              } else if (p.executableCode && p.executableCode.code) {
+                const lang = String(p.executableCode.language || 'python').toLowerCase();
+                delta += `\n\n**🐍 Executed ${lang.toUpperCase()} Code:**\n\`\`\`${lang}\n${p.executableCode.code.trim()}\n\`\`\`\n`;
+              } else if (p.codeExecutionResult && typeof p.codeExecutionResult.output === 'string') {
+                const ok = p.codeExecutionResult.outcome === 'OUTCOME_OK';
+                delta += `\n**${ok ? '✅ Code Output:' : '⚠️ Code Result:'}**\n\`\`\`text\n${p.codeExecutionResult.output.trim()}\n\`\`\`\n`;
+              } else if (p.inlineData && p.inlineData.data && String(p.inlineData.mimeType || '').startsWith('image/')) {
+                if (typeof onInlineImage === 'function') {
+                  onInlineImage({
+                    mimeType: p.inlineData.mimeType,
+                    dataUrl: `data:${p.inlineData.mimeType};base64,${p.inlineData.data}`
+                  });
+                }
+              }
+            }
+            if (thoughtDelta) {
+              fullThought += thoughtDelta;
+              if (onThought) onThought(fullThought);
+            }
+            if (delta) {
+              fullText += delta;
+              if (onChunk) onChunk(fullText);
+            }
+            const chunks = cand?.groundingMetadata?.groundingChunks;
+            if (Array.isArray(chunks)) {
+              for (const ch of chunks) {
+                const uri = ch?.web?.uri;
+                const title = (ch?.web?.title || '').trim();
+                if (uri && !seenUrls.has(uri) && sources.length < 6) {
+                  seenUrls.add(uri);
+                  let label = title;
+                  if (!label) {
+                    try { label = new URL(uri).hostname.replace(/^www\./, ''); } catch (_) { label = 'Source'; }
+                  }
+                  label = label.replace(/[\[\]()]/g, '');
+                  sources.push(`- [${label}](${uri})`);
+                }
+              }
+            }
+            const urlMeta = cand?.urlContextMetadata?.urlMetadata;
+            if (Array.isArray(urlMeta)) {
+              for (const um of urlMeta) {
+                const uri = um?.retrievedUrl;
+                if (uri && !seenUrls.has(uri) && sources.length < 6) {
+                  seenUrls.add(uri);
+                  let label = uri;
+                  try { label = new URL(uri).hostname.replace(/^www\./, ''); } catch (_) {}
+                  sources.push(`- [${label}](${uri})`);
+                }
+              }
+            }
+          } catch (_) {}
+        };
+
+        try {
+          while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            const lines = buffer.split(/\r?\n/);
+            buffer = lines.pop() || '';
+            for (const rawLine of lines) {
+              const line = rawLine.trim();
+              if (!line.startsWith('data:')) continue;
+              const payloadStr = line.slice(5).trim();
+              if (!payloadStr || payloadStr === '[DONE]') continue;
+              processEventJson(payloadStr);
+            }
+          }
+          if (buffer.trim().startsWith('data:')) {
+            const tail = buffer.trim().slice(5).trim();
+            if (tail && tail !== '[DONE]') processEventJson(tail);
+          }
+        } catch (streamErr) {
+          if (streamErr?.name === 'AbortError') {
+            if (fullText.trim()) {
+              Store.trackUsage();
+              return fullText.trim();
+            }
+            throw streamErr;
+          }
+          throw streamErr;
+        }
+
+        let finalOut = fullText.trim() || 'No response text returned.';
+        if (sources.length > 0) {
+          finalOut += `\n\n---\n**🌐 Sources:**\n${sources.join('\n')}`;
+          if (onChunk) onChunk(finalOut);
+        }
+        Store.trackUsage();
+        return finalOut;
+      } catch (err) {
+        if (err?.name === 'AbortError') throw err;
+        lastErr = err;
+        if (i + 1 < keys.length) continue;
+        throw err;
+      }
+    }
+    throw lastErr || new Error('API request failed');
+  },
+
+  _extractText(data) {
+    const cand = data?.candidates?.[0] || {};
+    const parts = cand?.content?.parts || [];
+    const outChunks = [];
+    for (const p of parts) {
+      if (typeof p.text === 'string' && !p.thought) {
+        outChunks.push(p.text);
+      } else if (p.executableCode && p.executableCode.code) {
+        const lang = String(p.executableCode.language || 'python').toLowerCase();
+        outChunks.push(`**🐍 Executed ${lang.toUpperCase()} Code:**\n\`\`\`${lang}\n${p.executableCode.code.trim()}\n\`\`\``);
+      } else if (p.codeExecutionResult && typeof p.codeExecutionResult.output === 'string') {
+        const ok = p.codeExecutionResult.outcome === 'OUTCOME_OK';
+        outChunks.push(`**${ok ? '✅ Code Output:' : '⚠️ Code Result:'}**\n\`\`\`text\n${p.codeExecutionResult.output.trim()}\n\`\`\``);
+      }
+    }
+    let text = outChunks.join('\n\n').trim();
+    if (!text) {
+      text = parts.filter((p) => typeof p.text === 'string').map((p) => p.text).join('\n').trim();
+    }
+    if (!text) return 'No response text returned.';
+
+    const seen = new Set();
+    const sources = [];
+    const gm = cand?.groundingMetadata;
+    const chunks = Array.isArray(gm?.groundingChunks) ? gm.groundingChunks : [];
+    for (const ch of chunks) {
+      const uri = ch?.web?.uri;
+      const title = (ch?.web?.title || '').trim();
+      if (uri && !seen.has(uri)) {
+        seen.add(uri);
+        let label = title;
+        if (!label) {
+          try { label = new URL(uri).hostname.replace(/^www\./, ''); } catch (_) { label = 'Source'; }
+        }
+        label = label.replace(/[\[\]()]/g, '');
+        sources.push(`- [${label}](${uri})`);
+        if (sources.length >= 6) break;
+      }
+    }
+    const urlMeta = cand?.urlContextMetadata?.urlMetadata;
+    if (Array.isArray(urlMeta)) {
+      for (const um of urlMeta) {
+        const uri = um?.retrievedUrl;
+        if (uri && !seen.has(uri) && sources.length < 6) {
+          seen.add(uri);
+          let label = uri;
+          try { label = new URL(uri).hostname.replace(/^www\./, ''); } catch (_) {}
+          sources.push(`- [${label}](${uri})`);
+        }
+      }
+    }
+    if (sources.length > 0) {
+      text += `\n\n---\n**🌐 Sources:**\n${sources.join('\n')}`;
+    }
+    return text;
+  },
+
+  async fetchUrlViaJina(rawUrl) {
+    let url = String(rawUrl || '').trim();
+    if (!url) throw new Error('वेबसाईटची लिंक (URL) दिलेली नाही.');
+    if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 16000);
+    try {
+      const jinaUrl = `https://r.jina.ai/${url}`;
+      const res = await fetch(jinaUrl, {
+        method: 'GET',
+        headers: { 'Accept': 'text/plain' },
+        signal: ctrl.signal
+      });
+      if (!res.ok) throw new Error(`r.jina.ai HTTP ${res.status}`);
+      const text = (await res.text() || '').trim();
+      if (!text || text.length < 40) throw new Error('वेबपेजमधून वाचण्यायोग्य मजकूर मिळाला नाही.');
+      return text.slice(0, 24000);
+    } finally {
+      clearTimeout(timer);
+    }
+  },
+
+  async uploadFile(file, onProgress = null) {
+    if (!file) throw new Error('No file selected');
+    if (Store.state.api.provider === 'openrouter') {
+      throw new Error('मोठ्या फाईल्स (Gemini Files API) फक्त Gemini API मोडवर चालतात. वरच्या ⚡ बटणावरून Gemini API निवडा.');
+    }
+    const keys = this.getOrderedKeys();
+    if (keys.length === 0) throw new Error('NO_API_KEY');
+
+    const maxBytes = 2 * 1024 * 1024 * 1024; // 2 GB Gemini Files API limit
+    if (file.size > maxBytes) {
+      throw new Error('फाईल २ GB पेक्षा मोठी आहे (Gemini Files API मर्यादा २ GB आहे).');
+    }
+
+    const ext = (file.name || '').split('.').pop().toLowerCase();
+    const mimeMap = {
+      pdf: 'application/pdf',
+      mp4: 'video/mp4',
+      mov: 'video/quicktime',
+      webm: 'video/webm',
+      mkv: 'video/x-matroska',
+      mp3: 'audio/mpeg',
+      wav: 'audio/wav',
+      m4a: 'audio/mp4',
+      ogg: 'audio/ogg',
+      flac: 'audio/flac',
+      txt: 'text/plain',
+      csv: 'text/csv',
+      json: 'application/json',
+      md: 'text/markdown',
+      png: 'image/png',
+      jpg: 'image/jpeg',
+      jpeg: 'image/jpeg',
+      webp: 'image/webp'
+    };
+    const mimeType = file.type || mimeMap[ext] || 'application/octet-stream';
+
+    let lastErr = null;
+    for (let i = 0; i < keys.length; i++) {
+      const { slot, key } = keys[i];
+      try {
+        // Step 1: Start resumable upload session
+        const startUrl = `https://generativelanguage.googleapis.com/upload/v1beta/files?key=${encodeURIComponent(key)}`;
+        const startRes = await fetch(startUrl, {
+          method: 'POST',
+          headers: {
+            'X-Goog-Upload-Protocol': 'resumable',
+            'X-Goog-Upload-Command': 'start',
+            'X-Goog-Upload-Header-Content-Length': String(file.size),
+            'X-Goog-Upload-Header-Content-Type': mimeType,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({ file: { display_name: file.name || 'uploaded_file' } })
+        });
+
+        if (!startRes.ok) {
+          let msg = `Upload init HTTP ${startRes.status}`;
+          try { const d = await startRes.json(); msg = d?.error?.message || msg; } catch (_) {}
+          if ((startRes.status === 429 || startRes.status === 403 || startRes.status === 503) && i + 1 < keys.length) {
+            App.toast(`${slot} key limit reached — Backup key वापरत आहे...`);
+            lastErr = new Error(msg);
+            continue;
+          }
+          throw new Error(msg);
+        }
+
+        const uploadUrl = startRes.headers.get('x-goog-upload-url') || startRes.headers.get('X-Goog-Upload-URL');
+        if (!uploadUrl) {
+          throw new Error('Upload URL मिळाली नाही (CORS किंवा ब्राउझर मर्यादा).');
+        }
+
+        // Step 2: Upload binary bytes with XHR for real progress tracking
+        const uploadData = await new Promise((resolve, reject) => {
+          const xhr = new XMLHttpRequest();
+          xhr.open('POST', uploadUrl, true);
+          xhr.setRequestHeader('X-Goog-Upload-Offset', '0');
+          xhr.setRequestHeader('X-Goog-Upload-Command', 'upload, finalize');
+          xhr.setRequestHeader('Content-Type', mimeType);
+
+          xhr.upload.onprogress = (ev) => {
+            if (ev.lengthComputable && typeof onProgress === 'function') {
+              const pct = Math.min(99, Math.round((ev.loaded / ev.total) * 100));
+              onProgress(pct, 'uploading');
+            }
+          };
+          xhr.onload = () => {
+            try {
+              const parsed = JSON.parse(xhr.responseText || '{}');
+              if (xhr.status >= 200 && xhr.status < 300) resolve(parsed);
+              else reject(new Error(parsed?.error?.message || `Upload HTTP ${xhr.status}`));
+            } catch (_) {
+              reject(new Error(`Upload parse error (HTTP ${xhr.status})`));
+            }
+          };
+          xhr.onerror = () => reject(new Error('नेटवर्क एरर — फाईल अपलोड थांबले.'));
+          xhr.send(file);
+        });
+
+        let fileInfo = uploadData?.file || uploadData;
+        if (!fileInfo?.uri) {
+          throw new Error('फाईल अपलोड झाली पण URI मिळाली नाही.');
+        }
+
+        // Step 3: Poll if video/audio is still PROCESSING on Google servers
+        if (fileInfo.state === 'PROCESSING' && fileInfo.name) {
+          if (typeof onProgress === 'function') onProgress(100, 'processing');
+          const pollUrl = `https://generativelanguage.googleapis.com/v1beta/${fileInfo.name}?key=${encodeURIComponent(key)}`;
+          for (let attempt = 0; attempt < 30; attempt++) {
+            await new Promise((r) => setTimeout(r, 2000));
+            const pRes = await fetch(pollUrl);
+            if (!pRes.ok) break;
+            const pData = await pRes.json();
+            fileInfo = pData?.file || pData;
+            if (fileInfo.state === 'ACTIVE') break;
+            if (fileInfo.state === 'FAILED') {
+              throw new Error('गुगल सर्व्हरवर ही फाईल प्रोसेस होऊ शकली नाही.');
+            }
+          }
+        }
+
+        if (typeof onProgress === 'function') onProgress(100, 'ready');
+        return {
+          uri: fileInfo.uri,
+          name: fileInfo.name || file.name,
+          mimeType: fileInfo.mimeType || mimeType
+        };
+      } catch (err) {
+        lastErr = err;
+        if (i + 1 < keys.length) continue;
+        throw err;
+      }
+    }
+    throw lastErr || new Error('File upload failed');
+  },
+
+  async generateImage(prompt, refImage = null) {
+    const keys = this.getOrderedKeys();
+    if (keys.length === 0) throw new Error('NO_API_KEY');
+
+    const userParts = [];
+    if (refImage && refImage.base64) {
+      userParts.push({
+        inlineData: {
+          mimeType: refImage.mimeType || 'image/jpeg',
+          data: refImage.base64
+        }
+      });
+    }
+    userParts.push({ text: prompt });
+
+    const nativeModels = [
+      'gemini-3-flash-image-preview',
+      'gemini-2.5-flash-image',
+      'gemini-2.5-flash-image-preview',
+      'gemini-2.0-flash-preview-image-generation',
+      'gemini-2.0-flash-exp-image-generation'
+    ];
+
+    let lastErr = null;
+    for (let i = 0; i < keys.length; i++) {
+      const { slot, key } = keys[i];
+      let hitRateLimit = false;
+      try {
+        for (const modelName of nativeModels) {
+          const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${encodeURIComponent(key)}`;
+          const res = await fetch(geminiUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [{ role: 'user', parts: userParts }],
+              generationConfig: { responseModalities: ['TEXT', 'IMAGE'] }
+            })
+          });
+          const data = await res.json();
+          if (res.ok) {
+            const parts = data?.candidates?.[0]?.content?.parts || [];
+            const imgPart = parts.find((p) => p.inlineData && p.inlineData.data);
+            if (imgPart) {
+              Store.trackUsage();
+              return {
+                mimeType: imgPart.inlineData.mimeType || 'image/png',
+                dataUrl: `data:${imgPart.inlineData.mimeType || 'image/png'};base64,${imgPart.inlineData.data}`,
+                caption: parts.filter((p) => p.text).map((p) => p.text).join(' ').trim()
+              };
+            }
+          } else {
+            const msg = data?.error?.message || `HTTP ${res.status}`;
+            if (res.status === 429) {
+              hitRateLimit = true;
+              lastErr = new Error(msg);
+              break;
+            }
+            lastErr = new Error(msg);
+          }
+        }
+
+        if (hitRateLimit && i + 1 < keys.length) {
+          App.toast(`${slot} key limit reached — trying Backup key...`);
+          continue;
+        }
+
+        // Fallback to Imagen 3 predict endpoint when no reference photo is attached
+        if (!refImage) {
+          const imagenUrl = `https://generativelanguage.googleapis.com/v1beta/models/imagen-3.0-generate-002:predict?key=${encodeURIComponent(key)}`;
+          const res2 = await fetch(imagenUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              instances: [{ prompt }],
+              parameters: { sampleCount: 1 }
+            })
+          });
+          const data2 = await res2.json();
+          if (res2.ok && data2?.predictions?.[0]?.bytesBase64Encoded) {
+            Store.trackUsage();
+            const mime = data2.predictions[0].mimeType || 'image/png';
+            return {
+              mimeType: mime,
+              dataUrl: `data:${mime};base64,${data2.predictions[0].bytesBase64Encoded}`,
+              caption: prompt
+            };
+          }
+          const errMsg = data2?.error?.message || lastErr?.message || `HTTP ${res2.status}`;
+          if (res2.status === 429 && i + 1 < keys.length) {
+            App.toast(`${slot} key limit reached — trying Backup key...`);
+            continue;
+          }
+          lastErr = new Error(errMsg);
+        }
+      } catch (err) {
+        lastErr = err;
+      }
+    }
+    throw lastErr || new Error('Image generation failed. Check if your API key has image generation enabled.');
+  },
+
+  async testKey(key) {
+    if (!key || !key.trim()) throw new Error('Key is empty');
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen:generateContent?key=${encodeURIComponent(key.trim())}`;
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'Reply with OK' }] }] })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data?.error?.message || `HTTP ${res.status}`);
+    return true;
+  }
+};
+
+/* ---------- Safe Markdown Renderer ---------- */
+const MD = {
+  escapeHtml(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  },
+  render(mdText) {
+    if (!mdText) return '';
+    const codeBlocks = [];
+    let text = String(mdText).replace(/```([\w-]*)\s*\n([\s\S]*?)```/g, (_, lang, code) => {
+      const idx = codeBlocks.length;
+      const lowLang = String(lang || '').toLowerCase();
+      const trimmed = code.replace(/\n$/, '').trim();
+      if (lowLang === 'chart' || lowLang === 'chartjs') {
+        try {
+          const parsed = JSON.parse(trimmed);
+          if (parsed && Array.isArray(parsed.labels) && Array.isArray(parsed.datasets)) {
+            const chartId = 'ch_' + Math.random().toString(36).slice(2, 9);
+            const payloadB64 = btoa(unescape(encodeURIComponent(trimmed)));
+            const titleText = this.escapeHtml(parsed.title || 'Data Chart');
+            codeBlocks.push(
+              `<div class="cherry-chart-box" data-chart-id="${chartId}" data-chart-b64="${payloadB64}">
+                <div class="cherry-chart-head">
+                  <span class="cherry-chart-title">📊 ${titleText}</span>
+                  <button type="button" class="ai-action-btn" onclick="ChartEngine.download('${chartId}')">PNG ↓</button>
+                </div>
+                <div class="cherry-chart-body">
+                  <canvas id="${chartId}" class="cherry-chart-canvas"></canvas>
+                </div>
+              </div>`
+            );
+            return `@@CODEBLOCK_${idx}@@`;
+          }
+        } catch (_) {}
+      }
+      const safeLang = this.escapeHtml(lang || 'code');
+      const safeCode = this.escapeHtml(code.replace(/\n$/, ''));
+      codeBlocks.push(
+        `<div class="code-block">
+          <div class="code-block-header">
+            <span>${safeLang}</span>
+            <button class="ai-action-btn" onclick="MD.copyCode(this)" data-code="${encodeURIComponent(code.replace(/\n$/, ''))}">Copy</button>
+          </div>
+          <pre><code>${safeCode}</code></pre>
+        </div>`
+      );
+      return `@@CODEBLOCK_${idx}@@`;
+    });
+
+    text = this.escapeHtml(text);
+
+    // Inline formatting
+    text = text.replace(/`([^`]+)`/g, '<code>$1</code>');
+    text = text.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer" style="color:#8ab4f8;text-decoration:underline">$1</a>');
+    text = text.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+    text = text.replace(/\*([^*]+)\*/g, '<em>$1</em>');
+
+    // Line-by-line block parser
+    const lines = text.split('\n');
+    let html = '';
+    let inUl = false;
+    let inOl = false;
+    let inTable = false;
+
+    const closeLists = () => {
+      if (inUl) { html += '</ul>'; inUl = false; }
+      if (inOl) { html += '</ol>'; inOl = false; }
+      if (inTable) { html += '</tbody></table>'; inTable = false; }
+    };
+
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      if (/^@@CODEBLOCK_(\d+)@@$/.test(line.trim())) {
+        closeLists();
+        const idx = Number(line.trim().match(/\d+/)[0]);
+        html += codeBlocks[idx];
+        continue;
+      }
+      if (/^\|(.+)\|$/.test(line.trim())) {
+        if (inUl) { html += '</ul>'; inUl = false; }
+        if (inOl) { html += '</ol>'; inOl = false; }
+        const cells = line.trim().slice(1, -1).split('|').map((c) => c.trim());
+        if (cells.every((c) => /^[-:]+$/.test(c))) continue;
+        if (!inTable) {
+          inTable = true;
+          html += `<table><thead><tr>${cells.map((c) => `<th>${c}</th>`).join('')}</tr></thead><tbody>`;
+        } else {
+          html += `<tr>${cells.map((c) => `<td>${c}</td>`).join('')}</tr>`;
+        }
+        continue;
+      } else if (inTable) {
+        html += '</tbody></table>';
+        inTable = false;
+      }
+
+      if (/^###\s+(.+)/.test(line)) {
+        closeLists();
+        html += `<h3>${line.replace(/^###\s+/, '')}</h3>`;
+      } else if (/^##\s+(.+)/.test(line)) {
+        closeLists();
+        html += `<h2>${line.replace(/^##\s+/, '')}</h2>`;
+      } else if (/^#\s+(.+)/.test(line)) {
+        closeLists();
+        html += `<h1>${line.replace(/^#\s+/, '')}</h1>`;
+      } else if (/^&gt;\s?(.+)/.test(line)) {
+        closeLists();
+        html += `<blockquote>${line.replace(/^&gt;\s?/, '')}</blockquote>`;
+      } else if (/^[-*]\s+(.+)/.test(line)) {
+        if (inOl) { html += '</ol>'; inOl = false; }
+        if (!inUl) { html += '<ul>'; inUl = true; }
+        html += `<li>${line.replace(/^[-*]\s+/, '')}</li>`;
+      } else if (/^\d+\.\s+(.+)/.test(line)) {
+        if (inUl) { html += '</ul>'; inUl = false; }
+        if (!inOl) { html += '<ol>'; inOl = true; }
+        html += `<li>${line.replace(/^\d+\.\s+/, '')}</li>`;
+      } else if (line.trim() === '') {
+        closeLists();
+      } else {
+        closeLists();
+        html += `<p>${line}</p>`;
+      }
+    }
+    closeLists();
+    return html;
+  },
+  copyCode(btn) {
+    const raw = decodeURIComponent(btn.dataset.code || '');
+    navigator.clipboard.writeText(raw).then(() => {
+      const old = btn.textContent;
+      btn.textContent = 'Copied!';
+      setTimeout(() => { btn.textContent = old; }, 1400);
+    });
+  }
+};
+
+/* ---------- Live Interactive Chart Engine (Chart.js + Pure SVG Fallback) ---------- */
+const ChartEngine = {
+  _instances: {},
+  _palette: ['#4c8df6', '#81c995', '#fdd663', '#f28b82', '#c58af9', '#78d9ec', '#ff8bcb', '#ffab40'],
+
+  renderAll(rootEl = document) {
+    const boxes = (rootEl || document).querySelectorAll('.cherry-chart-box[data-chart-b64]');
+    if (!boxes || boxes.length === 0) return;
+
+    const isLight = document.documentElement.getAttribute('data-theme') === 'light';
+    const txtCol = isLight ? '#202124' : '#e8eaed';
+    const gridCol = isLight ? 'rgba(0,0,0,0.09)' : 'rgba(255,255,255,0.1)';
+
+    boxes.forEach((box) => {
+      if (box.dataset.rendered === '1') return;
+      const cid = box.dataset.chartId;
+      const b64 = box.dataset.chartB64;
+      if (!cid || !b64) return;
+
+      let spec = null;
+      try {
+        spec = JSON.parse(decodeURIComponent(escape(atob(b64))));
+      } catch (_) { return; }
+      if (!spec || !Array.isArray(spec.labels) || !Array.isArray(spec.datasets)) return;
+
+      box.dataset.rendered = '1';
+      const canvas = document.getElementById(cid);
+      if (!canvas) return;
+
+      const chartType = ['bar', 'line', 'pie', 'doughnut', 'radar'].includes(String(spec.type || '').toLowerCase())
+        ? String(spec.type).toLowerCase()
+        : 'bar';
+
+      if (typeof window.Chart === 'function') {
+        try {
+          if (this._instances[cid]) {
+            try { this._instances[cid].destroy(); } catch (_) {}
+          }
+          const datasets = spec.datasets.map((ds, i) => {
+            const col = this._palette[i % this._palette.length];
+            const isMultiSlice = chartType === 'pie' || chartType === 'doughnut';
+            return {
+              label: ds.label || `Series ${i + 1}`,
+              data: (ds.data || []).map((v) => Number(v) || 0),
+              backgroundColor: isMultiSlice
+                ? (spec.labels || []).map((_, k) => this._palette[k % this._palette.length])
+                : (chartType === 'line' ? col + '33' : col + 'cc'),
+              borderColor: isMultiSlice ? (isLight ? '#ffffff' : '#16181c') : col,
+              borderWidth: isMultiSlice ? 2 : 2,
+              borderRadius: chartType === 'bar' ? 6 : 0,
+              tension: 0.3,
+              fill: chartType === 'line'
+            };
+          });
+
+          const isRadial = chartType === 'pie' || chartType === 'doughnut';
+          this._instances[cid] = new window.Chart(canvas.getContext('2d'), {
+            type: chartType,
+            data: { labels: spec.labels, datasets },
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              plugins: {
+                legend: { labels: { color: txtCol, font: { size: 12 } } }
+              },
+              scales: isRadial ? {} : {
+                x: { ticks: { color: txtCol, font: { size: 11 } }, grid: { color: gridCol } },
+                y: { ticks: { color: txtCol, font: { size: 11 } }, grid: { color: gridCol } }
+              }
+            }
+          });
+          return;
+        } catch (_) {}
+      }
+
+      // Pure SVG Fallback if Chart.js is unavailable/offline
+      this._renderSvgFallback(box.querySelector('.cherry-chart-body'), spec, txtCol);
+    });
+  },
+
+  _renderSvgFallback(container, spec, txtCol) {
+    if (!container) return;
+    const vals = (spec.datasets?.[0]?.data || []).map((v) => Number(v) || 0);
+    const maxV = Math.max(1, ...vals.map((v) => Math.abs(v)));
+    const labels = spec.labels || [];
+    const w = 320;
+    const h = 190;
+    const padL = 36;
+    const padB = 34;
+    const bw = Math.max(14, Math.floor((w - padL - 16) / Math.max(1, vals.length)) - 8);
+    const bars = vals.map((v, i) => {
+      const bh = Math.round((Math.abs(v) / maxV) * (h - padB - 22));
+      const x = padL + i * (bw + 8);
+      const y = h - padB - bh;
+      const col = this._palette[i % this._palette.length];
+      const lbl = MD.escapeHtml(String(labels[i] || '').slice(0, 8));
+      return `<rect x="${x}" y="${y}" width="${bw}" height="${bh}" rx="4" fill="${col}" />
+              <text x="${x + bw / 2}" y="${h - 14}" fill="${txtCol}" font-size="10" text-anchor="middle">${lbl}</text>
+              <text x="${x + bw / 2}" y="${Math.max(12, y - 4)}" fill="${txtCol}" font-size="10" text-anchor="middle">${v}</text>`;
+    }).join('');
+    container.innerHTML = `<svg viewBox="0 0 ${w} ${h}" style="width:100%;height:200px;display:block">${bars}</svg>`;
+  },
+
+  download(cid) {
+    const canvas = document.getElementById(cid);
+    if (!canvas || typeof canvas.toDataURL !== 'function') {
+      return App.toast('चार्ट PNG उपलब्ध नाही.');
+    }
+    const a = document.createElement('a');
+    a.href = canvas.toDataURL('image/png');
+    a.download = `cherry-chart-${Date.now()}.png`;
+    a.click();
+    App.toast('✓ चार्ट PNG डाऊनलोड झाला!');
+  }
+};
+
+/* ---------- Voice TTS Manager (Smart Auto-Language + Chunked Playback) ---------- */
+const Voice = {
+  speakingId: null,
+  _token: 0,
+  _voicesReady: false,
+
+  initVoices() {
+    if (!('speechSynthesis' in window)) return;
+    const load = () => {
+      try {
+        const v = window.speechSynthesis.getVoices();
+        if (v && v.length > 0) this._voicesReady = true;
+      } catch (_) {}
+    };
+    load();
+    if (typeof window.speechSynthesis.onvoiceschanged !== 'undefined') {
+      window.speechSynthesis.onvoiceschanged = load;
+    }
+  },
+
+  unlock() {
+    if (!('speechSynthesis' in window)) return;
+    try {
+      this.initVoices();
+      const u = new SpeechSynthesisUtterance('');
+      u.volume = 0;
+      window.speechSynthesis.speak(u);
+      window.speechSynthesis.cancel();
+    } catch (_) {}
+  },
+
+  stop() {
+    this._token += 1;
+    if ('speechSynthesis' in window) {
+      try { window.speechSynthesis.cancel(); } catch (_) {}
+    }
+    this.speakingId = null;
+    document.querySelectorAll('.tts-btn.active').forEach((b) => b.classList.remove('active'));
+  },
+
+  cleanText(text) {
+    return String(text || '')
+      .replace(/```[\s\S]*?```/g, ' Code block. ')
+      .replace(/---\s*\*\*🌐 Sources:\*\*[\s\S]*$/g, '')
+      .replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g, '$1')
+      .replace(/https?:\/\/\S+/g, '')
+      .replace(/^\s*[-*•]+\s+/gm, '')
+      .replace(/^\s*---+\s*$/gm, ' ')
+      .replace(/[#*_`>|~]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  },
+
+  detectLang(text) {
+    const t = String(text || '');
+    const devMatches = t.match(/[\u0900-\u097F]/g) || [];
+    const latMatches = t.match(/[A-Za-z]/g) || [];
+    const total = devMatches.length + latMatches.length;
+    const stt = Store.state.settings.voice.sttLang || 'mr-IN';
+
+    if (total > 0 && (devMatches.length / total >= 0.14 || (devMatches.length >= 6 && devMatches.length * 2 >= latMatches.length))) {
+      // Distinguish Marathi vs Hindi within Devanagari
+      const mrCues = (t.match(/(ळ|आहे|आहेत|नाही|आणि|किंवा|तुझं|तुझा|तुला|माझं|झालं|कर|होतं|पण|मध्ये|येईल|असेल)/g) || []).length;
+      const hiCues = (t.match(/(है|हैं|नहीं|और|क्या|कैसे|आप|करें|में|था|थे|लिए|सकता|होगा)/g) || []).length;
+      if (mrCues > hiCues) return 'mr-IN';
+      if (hiCues > mrCues) return 'hi-IN';
+      if (stt === 'hi-IN' || stt === 'mr-IN') return stt;
+      return 'mr-IN';
+    }
+    if (stt && stt.toLowerCase().startsWith('en')) return stt;
+    return 'en-IN';
+  },
+
+  pickVoice(langCode) {
+    if (!('speechSynthesis' in window)) return null;
+    const voices = window.speechSynthesis.getVoices() || [];
+    if (!voices.length) return null;
+
+    const { voiceName, autoLangDetect } = Store.state.settings.voice;
+    const target = (langCode || 'en-IN').toLowerCase();
+    const targetPrefix = target.split('-')[0];
+
+    // Respect user-selected voice if autoLangDetect is OFF OR if voice matches detected language family
+    if (voiceName) {
+      const manual = voices.find((v) => v.name === voiceName);
+      if (manual) {
+        const mPrefix = (manual.lang || '').toLowerCase().split('-')[0];
+        if (autoLangDetect === false || mPrefix === targetPrefix) {
+          return manual;
+        }
+      }
+    }
+
+    // 1. Exact locale match (e.g. mr-IN, hi-IN, en-IN)
+    let found = voices.find((v) => (v.lang || '').toLowerCase().replace('_', '-') === target);
+    if (found) return found;
+
+    // 2. Prefix match (e.g. mr, hi, en)
+    found = voices.find((v) => (v.lang || '').toLowerCase().startsWith(targetPrefix));
+    if (found) return found;
+
+    // 3. Fallback for Marathi -> Hindi voice if phone lacks mr-IN TTS pack
+    if (targetPrefix === 'mr') {
+      found = voices.find((v) => (v.lang || '').toLowerCase().startsWith('hi'));
+      if (found) return found;
+    }
+
+    // 4. Fallback for English -> en-US / any English
+    if (targetPrefix === 'en') {
+      found = voices.find((v) => (v.lang || '').toLowerCase().startsWith('en'));
+      if (found) return found;
+    }
+
+    return null;
+  },
+
+  splitChunks(text, maxLen = 190) {
+    if (!text) return [];
+    const sentences = text.split(/(?<=[।.?!\n])\s+/);
+    const chunks = [];
+    let cur = '';
+    for (const s of sentences) {
+      const seg = s.trim();
+      if (!seg) continue;
+      if ((cur + ' ' + seg).trim().length <= maxLen) {
+        cur = (cur ? cur + ' ' : '') + seg;
+      } else {
+        if (cur) chunks.push(cur);
+        if (seg.length <= maxLen) {
+          cur = seg;
+        } else {
+          // Hard split long sentence by words
+          const words = seg.split(/\s+/);
+          let part = '';
+          for (const w of words) {
+            if ((part + ' ' + w).trim().length <= maxLen) {
+              part = (part ? part + ' ' : '') + w;
+            } else {
+              if (part) chunks.push(part);
+              part = w;
+            }
+          }
+          cur = part;
+        }
+      }
+    }
+    if (cur) chunks.push(cur);
+    return chunks;
+  },
+
+  speak(text, id = 'default', btnEl = null, onDone = null) {
+    if (!('speechSynthesis' in window)) {
+      App.toast('Read Aloud is not supported in this browser.');
+      if (typeof onDone === 'function') onDone();
+      return;
+    }
+    if (this.speakingId === id && !onDone) {
+      this.stop();
+      return;
+    }
+    this.stop();
+    const clean = this.cleanText(text);
+    if (!clean) {
+      if (typeof onDone === 'function') onDone();
+      return;
+    }
+
+    const myToken = this._token;
+    const { rate, pitch } = Store.state.settings.voice;
+    const langCode = this.detectLang(clean);
+    const chosenVoice = this.pickVoice(langCode);
+    const chunks = this.splitChunks(clean, 185);
+    if (!chunks.length) {
+      if (typeof onDone === 'function') onDone();
+      return;
+    }
+
+    this.speakingId = id;
+    if (btnEl) btnEl.classList.add('active');
+
+    let idx = 0;
+    const speakNext = () => {
+      if (myToken !== this._token) return;
+      if (idx >= chunks.length) {
+        this.speakingId = null;
+        document.querySelectorAll('.tts-btn.active').forEach((b) => b.classList.remove('active'));
+        if (typeof onDone === 'function') onDone();
+        return;
+      }
+      const utter = new SpeechSynthesisUtterance(chunks[idx]);
+      utter.lang = chosenVoice?.lang || langCode;
+      utter.rate = Number(rate) || 1.0;
+      utter.pitch = Number(pitch) || 1.0;
+      if (chosenVoice) utter.voice = chosenVoice;
+
+      utter.onend = () => {
+        if (myToken !== this._token) return;
+        idx += 1;
+        speakNext();
+      };
+      utter.onerror = () => {
+        if (myToken !== this._token) return;
+        this.speakingId = null;
+        document.querySelectorAll('.tts-btn.active').forEach((b) => b.classList.remove('active'));
+        if (typeof onDone === 'function') onDone();
+      };
+      try {
+        window.speechSynthesis.speak(utter);
+      } catch (_) {
+        this.stop();
+        if (typeof onDone === 'function') onDone();
+      }
+    };
+
+    speakNext();
+  }
+};
+Voice.initVoices();
+
+/* ---------- App Router, Theme, Notifications & Overlays ---------- */
+const App = {
+  currentView: 'chat',
+  _viewStack: [],
+  _ignoreNextPop: false,
+  _backInitDone: false,
+
+  init() {
+    try {
+      const shell = document.getElementById('app');
+      if (shell && shell.clientHeight < 100) {
+        shell.style.height = '100vh';
+      }
+      Store.load();
+      Store.state.activeChatId = null;
+      this.applyTheme();
+      this.registerServiceWorker();
+      this.initPwaInstall();
+      this.renderProfileBadge();
+
+      if (typeof ChatUI !== 'undefined') ChatUI.init();
+      if (typeof SettingsUI !== 'undefined') SettingsUI.init();
+      if (typeof KnowledgeUI !== 'undefined') KnowledgeUI.init();
+      if (typeof StudioUI !== 'undefined') StudioUI.init();
+      if (typeof ProTools !== 'undefined') ProTools.init();
+
+      this.renderSearchPill();
+      this.navigate('chat', null, { fromBack: true });
+      this.initBackNavigation();
+      this.initSidebarGestures();
+      this.initHaptics();
+      this.refreshIcons();
+      if (typeof PinLock !== 'undefined') PinLock.checkOnStartup();
+      if (typeof ShareInbox !== 'undefined') ShareInbox.consumePendingShare();
+
+      if (window.matchMedia) {
+        const mq = window.matchMedia('(prefers-color-scheme: dark)');
+        const onChange = () => { if (Store.state.settings.theme === 'system') this.applyTheme(); };
+        if (mq.addEventListener) mq.addEventListener('change', onChange);
+        else if (mq.addListener) mq.addListener(onChange);
+      }
+      window.addEventListener('load', () => this.refreshIcons());
+    } catch (err) {
+      const pane = document.getElementById('view-chat');
+      if (pane) {
+        pane.classList.add('active');
+        pane.style.display = 'flex';
+        pane.innerHTML = `<div style="padding:24px;color:#f28b82;font-family:sans-serif;overflow:auto"><h3>App Startup Error</h3><pre style="white-space:pre-wrap">${String(err && err.stack || err)}</pre></div>`;
+      }
+      console.error('App init error:', err);
+    }
+  },
+
+  initBackNavigation() {
+    if (this._backInitDone) return;
+    this._backInitDone = true;
+    try {
+      history.replaceState({ cherry: true, depth: 0, reason: 'root' }, '');
+      history.pushState({ cherry: true, depth: 1, reason: 'guard' }, '');
+
+      window.addEventListener('pointerdown', () => {
+        try {
+          const st = history.state;
+          if (!st || !st.cherry || (st.depth || 0) === 0) {
+            this._pushHistory('guard');
+          }
+        } catch (_) {}
+      }, { passive: true, capture: true });
+
+      window.addEventListener('popstate', () => {
+        if (this._ignoreNextPop) {
+          this._ignoreNextPop = false;
+          return;
+        }
+        try {
+          this.handleBack(true);
+        } catch (e) {
+          console.error('Back handler error:', e);
+        }
+      });
+    } catch (_) {}
+  },
+
+  _pushHistory(reason = 'nav') {
+    try {
+      const st = history.state;
+      const curDepth = (st && st.cherry) ? (st.depth || 0) : 0;
+      if (reason === 'guard' && curDepth > 0) return;
+      history.pushState({ cherry: true, depth: curDepth + 1, reason }, '');
+    } catch (_) {}
+  },
+
+  goBack() {
+    this.handleBack(false);
+  },
+
+  handleBack(fromHardware = false) {
+    // 0. ProTools full-screen overlay (Photo Markup / Voice Memo)
+    if (typeof ProTools !== 'undefined' && ProTools.hasOpenOverlay()) {
+      ProTools.closeActiveOverlay();
+      return true;
+    }
+    // 1. Live Voice full-screen overlay
+    if (typeof LiveVoice !== 'undefined' && LiveVoice.isOpen) {
+      LiveVoice.close();
+      return true;
+    }
+    // 2. Modal dialog
+    const modalRoot = document.getElementById('modal-root');
+    if (modalRoot && !modalRoot.classList.contains('hidden')) {
+      this.closeModal();
+      return true;
+    }
+    // 3. Bottom sheet or dropdown menu
+    const bottomSheet = document.getElementById('bottom-sheet');
+    if ((bottomSheet && !bottomSheet.classList.contains('hidden')) || document.querySelector('.dropdown-menu')) {
+      this.closeAllSheets();
+      return true;
+    }
+    // 4. Mobile sidebar drawer
+    const sb = document.getElementById('sidebar');
+    if (sb && sb.classList.contains('open')) {
+      this.closeSidebar();
+      return true;
+    }
+    // 5. Inline prompt editing mode
+    if (typeof ChatUI !== 'undefined' && ChatUI.editingMsgIdx !== null) {
+      ChatUI.cancelEditMessage();
+      return true;
+    }
+    // 6. Settings sub-page -> Settings main
+    if (this.currentView === 'settings') {
+      const settingsPane = document.getElementById('view-settings');
+      if (settingsPane) {
+        const btns = settingsPane.querySelectorAll('button[onclick]');
+        for (let i = 0; i < btns.length; i++) {
+          const oc = btns[i].getAttribute('onclick') || '';
+          if (oc.indexOf('main') !== -1 && oc.indexOf('render') !== -1) {
+            btns[i].click();
+            return true;
+          }
+        }
+      }
+    }
+    // 6b. Library sub-page (Documents / Styles) -> Library main
+    if (this.currentView === 'library' && typeof StudioUI !== 'undefined' && StudioUI.libView && StudioUI.libView !== 'home') {
+      StudioUI.renderLibrary('home');
+      return true;
+    }
+    // 6c. Offline Vault detail -> Vault list
+    if (this.currentView === 'vault' && typeof ProTools !== 'undefined' && ProTools._vaultActiveId) {
+      ProTools.closeVaultItem();
+      return true;
+    }
+    // 7. Any non-chat view -> previous view (or Home chat)
+    if (this.currentView !== 'chat') {
+      const prev = this._viewStack.length > 0 ? this._viewStack.pop() : 'chat';
+      this.navigate(prev || 'chat', null, { fromBack: true });
+      return true;
+    }
+    // 8. Active chat conversation -> Home New Chat screen
+    if (Store.state.activeChatId && typeof ChatUI !== 'undefined') {
+      ChatUI.startNewChat();
+      return true;
+    }
+    // 9. Active tool mode / Gem / Style banner on Home screen
+    if (typeof ChatUI !== 'undefined' && (ChatUI.activeToolMode || ChatUI._pendingGemId || ChatUI._pendingStylePrompt)) {
+      ChatUI.clearMode();
+      return true;
+    }
+    // 10. Already on Home screen: double-Back to exit cleanly
+    if (fromHardware) {
+      try {
+        const st = history.state;
+        const curDepth = (st && st.cherry) ? (st.depth || 0) : 0;
+        if (curDepth > 0) {
+          this._ignoreNextPop = true;
+          history.go(-curDepth);
+        }
+      } catch (_) {}
+      this.toast('ॲप बंद करण्यासाठी पुन्हा Back दाबा', 2400);
+    }
+    return false;
+  },
+
+  _ensureViewBackButton(targetEl) {
+    try {
+      if (!targetEl) return;
+      const topBar = targetEl.querySelector('.top-bar');
+      if (!topBar) return;
+      if (topBar.querySelector('[data-lucide="arrow-left"], .auto-back-btn')) return;
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'icon-btn auto-back-btn';
+      btn.title = 'Back';
+      btn.innerHTML = '<i data-lucide="arrow-left"></i>';
+      btn.onclick = () => this.goBack();
+
+      const leftBox = topBar.querySelector('.top-bar-left') || topBar;
+      const menuBtn = leftBox.querySelector('button[onclick*="openSidebar"]');
+      if (menuBtn && menuBtn.nextSibling) {
+        leftBox.insertBefore(btn, menuBtn.nextSibling);
+      } else if (menuBtn) {
+        leftBox.appendChild(btn);
+      } else {
+        leftBox.insertBefore(btn, leftBox.firstChild);
+      }
+    } catch (_) {}
+  },
+
+  registerServiceWorker() {
+    if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+      navigator.serviceWorker.register('./sw.js').then((reg) => {
+        if (reg && reg.update) reg.update().catch(() => {});
+      }).catch(() => {});
+    }
+  },
+
+  applyTheme() {
+    const pref = Store.state.settings.theme || 'dark';
+    let resolved = pref;
+    if (pref === 'system') {
+      resolved = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    }
+    document.documentElement.setAttribute('data-theme', resolved);
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', resolved === 'dark' ? '#000000' : '#ffffff');
+    if (this.syncSearchPill) this.syncSearchPill();
+  },
+
+  refreshIcons() {
+    if (window.lucide && typeof window.lucide.createIcons === 'function') {
+      window.lucide.createIcons();
+    }
+    if (typeof ChartEngine !== 'undefined' && ChartEngine.renderAll) {
+      ChartEngine.renderAll();
+    }
+  },
+
+  _deferredInstallPrompt: null,
+  _pwaInstalled: false,
+
+  initPwaInstall() {
+    if (this._pwaInitDone) return;
+    this._pwaInitDone = true;
+    const isStandalone = window.matchMedia?.('(display-mode: standalone)').matches || window.navigator.standalone === true;
+    if (isStandalone) this._pwaInstalled = true;
+
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      this._deferredInstallPrompt = e;
+    });
+    window.addEventListener('appinstalled', () => {
+      this._deferredInstallPrompt = null;
+      this._pwaInstalled = true;
+      this.toast('✓ Cherry AI होम-स्क्रीनवर इन्स्टॉल झालं!');
+    });
+  },
+
+  async promptInstallPWA() {
+    if (this._pwaInstalled) {
+      return this.toast('Cherry AI आधीपासूनच App म्हणून इन्स्टॉल आहे!');
+    }
+    if (this._deferredInstallPrompt) {
+      try {
+        this._deferredInstallPrompt.prompt();
+        const choice = await this._deferredInstallPrompt.userChoice;
+        this._deferredInstallPrompt = null;
+        if (choice?.outcome === 'accepted') {
+          this.toast('Cherry AI इन्स्टॉल होत आहे...');
+        }
+        return;
+      } catch (_) {}
+    }
+    this.openModal('Install Cherry AI App', `
+      <div style="font-size:13.5px;color:var(--text-secondary);line-height:1.6">
+        <p><strong>Android Chrome मध्ये:</strong> वरच्या उजव्या कोपऱ्यातील <code>&#8942;</code> (३ टिंबे) दाब &rarr; <strong>Add to Home screen / Install app</strong> निवडा.</p>
+        <p style="margin-top:8px"><strong>iPhone Safari मध्ये:</strong> खालील Share आयकॉन दाब &rarr; <strong>Add to Home Screen</strong> निवडा.</p>
+      </div>
+    `);
+  },
+
+  renderProfileBadge() {
+    const { name, initial, avatarColor } = Store.state.profile;
+    const { primaryKey, secondaryKey, activeSlot } = Store.state.api;
+    const av = document.getElementById('sidebar-avatar');
+    const nm = document.getElementById('sidebar-username');
+    const st = document.getElementById('sidebar-key-status');
+    if (av) {
+      av.textContent = (initial || name?.[0] || 'S').toUpperCase();
+      av.style.background = avatarColor || '#1a73e8';
+    }
+    if (nm) nm.textContent = name || 'Personal Workspace';
+    if (st) {
+      const { provider, openRouterKey } = Store.state.api;
+      if (provider === 'openrouter') {
+        st.textContent = openRouterKey.trim() ? '⚡ OpenRouter Connected' : '⚡ Tap OpenRouter to add Key';
+      } else {
+        const has1 = !!primaryKey.trim();
+        const has2 = !!secondaryKey.trim();
+        if (has1 && has2) st.textContent = `Dual Key (${activeSlot === 'secondary' ? 'Backup' : 'Primary'})`;
+        else if (has1 || has2) st.textContent = 'Gemini Key Connected';
+        else st.textContent = 'Tap to add API Key';
+      }
+    }
+  },
+
+  openSidebar() {
+    const sb = document.getElementById('sidebar');
+    const bd = document.getElementById('sidebar-backdrop');
+    if (!sb) return;
+    if (window.innerWidth >= 960) {
+      sb.classList.toggle('collapsed-desktop');
+      return;
+    }
+    if (this._bdHideTimer) {
+      clearTimeout(this._bdHideTimer);
+      this._bdHideTimer = null;
+    }
+    if (!sb.classList.contains('open')) {
+      this._pushHistory('sidebar');
+    }
+    sb.classList.remove('dragging');
+    sb.style.transform = '';
+    sb.classList.add('open');
+    if (bd) {
+      bd.classList.remove('dragging', 'hidden');
+      bd.style.pointerEvents = '';
+      bd.style.opacity = '';
+    }
+  },
+
+  closeSidebar() {
+    const sb = document.getElementById('sidebar');
+    const bd = document.getElementById('sidebar-backdrop');
+    if (this._bdHideTimer) {
+      clearTimeout(this._bdHideTimer);
+      this._bdHideTimer = null;
+    }
+    if (sb) {
+      sb.classList.remove('dragging', 'open');
+      sb.style.transform = '';
+    }
+    if (bd) {
+      bd.classList.remove('dragging');
+      bd.style.pointerEvents = 'none';
+      bd.style.opacity = '0';
+      this._bdHideTimer = setTimeout(() => {
+        this._bdHideTimer = null;
+        if (!sb || !sb.classList.contains('open')) {
+          bd.classList.add('hidden');
+          bd.style.opacity = '';
+          bd.style.pointerEvents = '';
+        }
+      }, 290);
+    }
+  },
+
+  initSidebarGestures() {
+    if (this._sidebarGesturesDone) return;
+    this._sidebarGesturesDone = true;
+
+    let active = false;
+    let mode = null; // 'open' | 'close' | 'v' | null
+    let startX = 0;
+    let startY = 0;
+    let lastX = 0;
+    let lastT = 0;
+    let prevX = 0;
+    let prevT = 0;
+    let sbWidth = window.innerWidth || 360;
+    let currentDx = 0;
+
+    const hasBlockingOverlay = () => {
+      if (typeof LiveVoice !== 'undefined' && LiveVoice.isOpen) return true;
+      const modal = document.getElementById('modal-root');
+      if (modal && !modal.classList.contains('hidden')) return true;
+      const sheet = document.getElementById('bottom-sheet');
+      if (sheet && !sheet.classList.contains('hidden')) return true;
+      if (document.querySelector('.dropdown-menu')) return true;
+      return false;
+    };
+
+    const isHorizontallyScrollable = (target) => {
+      let el = target;
+      while (el && el !== document.body) {
+        if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable) return true;
+        if (el.scrollWidth > el.clientWidth + 4) {
+          const style = window.getComputedStyle(el);
+          if (style.overflowX === 'auto' || style.overflowX === 'scroll') return true;
+        }
+        el = el.parentElement;
+      }
+      return false;
+    };
+
+    document.addEventListener('touchstart', (e) => {
+      if (window.innerWidth >= 960) return;
+      if (!e.touches || e.touches.length !== 1) { active = false; return; }
+      if (hasBlockingOverlay()) { active = false; return; }
+
+      const sb = document.getElementById('sidebar');
+      if (!sb) return;
+
+      const isOpen = sb.classList.contains('open');
+      const touch = e.touches[0];
+
+      if (!isOpen && isHorizontallyScrollable(e.target)) {
+        active = false;
+        return;
+      }
+
+      active = true;
+      mode = null;
+      startX = lastX = prevX = touch.clientX;
+      startY = touch.clientY;
+      lastT = prevT = performance.now();
+      sbWidth = Math.max(sb.getBoundingClientRect().width, window.innerWidth || 360);
+      currentDx = 0;
+    }, { passive: true });
+
+    document.addEventListener('touchmove', (e) => {
+      if (!active || !e.touches || e.touches.length !== 1) return;
+      const sb = document.getElementById('sidebar');
+      const bd = document.getElementById('sidebar-backdrop');
+      if (!sb) return;
+
+      const touch = e.touches[0];
+      const dx = touch.clientX - startX;
+      const dy = touch.clientY - startY;
+      const now = performance.now();
+
+      if (mode === null) {
+        if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+        const isOpen = sb.classList.contains('open');
+        if (Math.abs(dy) >= Math.abs(dx) * 0.9) {
+          mode = 'v';
+          return;
+        }
+        if (isOpen && dx < -8) {
+          mode = 'close';
+          if (this._bdHideTimer) { clearTimeout(this._bdHideTimer); this._bdHideTimer = null; }
+          if (typeof ChatUI !== 'undefined' && ChatUI._endChatHold) ChatUI._endChatHold();
+          const searchInp = document.getElementById('sidebar-search-input');
+          if (searchInp && document.activeElement === searchInp) searchInp.blur();
+          sb.classList.add('dragging');
+          if (bd) { bd.classList.add('dragging'); bd.classList.remove('hidden'); bd.style.pointerEvents = ''; }
+        } else if (!isOpen && dx > 12 && Math.abs(dx) > Math.abs(dy) * 1.3) {
+          mode = 'open';
+          if (this._bdHideTimer) { clearTimeout(this._bdHideTimer); this._bdHideTimer = null; }
+          sb.classList.add('dragging');
+          if (bd) { bd.classList.add('dragging'); bd.classList.remove('hidden'); bd.style.pointerEvents = ''; }
+        } else {
+          mode = 'v';
+          return;
+        }
+      }
+
+      if (mode === 'v') return;
+
+      if (e.cancelable) e.preventDefault();
+
+      prevX = lastX;
+      prevT = lastT;
+      lastX = touch.clientX;
+      lastT = now;
+      currentDx = dx;
+
+      if (mode === 'close') {
+        const clampedX = Math.max(-sbWidth, Math.min(0, dx));
+        sb.style.transform = `translate3d(${clampedX}px, 0, 0)`;
+        if (bd) bd.style.opacity = String(Math.max(0, 1 + clampedX / sbWidth));
+      } else if (mode === 'open') {
+        const clampedX = Math.min(0, -sbWidth + Math.max(0, dx));
+        sb.style.transform = `translate3d(${clampedX}px, 0, 0)`;
+        if (bd) bd.style.opacity = String(Math.max(0, Math.min(1, dx / sbWidth)));
+      }
+    }, { passive: false });
+
+    const finishSwipe = () => {
+      if (!active) return;
+      active = false;
+      if (mode !== 'open' && mode !== 'close') {
+        mode = null;
+        return;
+      }
+
+      const sb = document.getElementById('sidebar');
+      const bd = document.getElementById('sidebar-backdrop');
+      if (!sb) { mode = null; return; }
+
+      const dt = Math.max(1, lastT - prevT);
+      const vx = (lastX - prevX) / dt;
+
+      sb.classList.remove('dragging');
+      if (bd) bd.classList.remove('dragging');
+      void sb.offsetWidth;
+
+      if (mode === 'close') {
+        const shouldClose = currentDx < -sbWidth * 0.22 || (vx < -0.28 && currentDx < -24);
+        if (shouldClose) {
+          this.closeSidebar();
+        } else {
+          sb.style.transform = '';
+          if (bd) bd.style.opacity = '';
+        }
+      } else if (mode === 'open') {
+        const shouldOpen = currentDx > sbWidth * 0.22 || (vx > 0.28 && currentDx > 24);
+        if (shouldOpen) {
+          this.openSidebar();
+        } else {
+          this.closeSidebar();
+        }
+      }
+
+      mode = null;
+    };
+
+    document.addEventListener('touchend', finishSwipe, { passive: true });
+    document.addEventListener('touchcancel', finishSwipe, { passive: true });
+  },
+
+  navigate(view, subParam = null, opts = {}) {
+    const prevView = this.currentView;
+    const isFromBack = Boolean(opts && opts.fromBack);
+    if (!isFromBack && this._backInitDone && view !== prevView) {
+      if (this._viewStack[this._viewStack.length - 1] !== prevView) {
+        this._viewStack.push(prevView);
+        if (this._viewStack.length > 15) this._viewStack.shift();
+      }
+      this._pushHistory('view:' + view);
+    }
+
+    this.currentView = view;
+    this.closeSidebar();
+    this.closeAllSheets();
+
+    document.querySelectorAll('.view-pane').forEach((p) => p.classList.remove('active'));
+    const target = document.getElementById(`view-${view}`);
+    if (target) target.classList.add('active');
+
+    document.querySelectorAll('.sidebar-nav .nav-item').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.view === view);
+    });
+
+    if (view === 'chat' && typeof ChatUI !== 'undefined') ChatUI.render();
+    if (view === 'settings' && typeof SettingsUI !== 'undefined') SettingsUI.render(subParam || 'main');
+    if (view === 'notebooks' && typeof KnowledgeUI !== 'undefined') KnowledgeUI.renderNotebook(subParam);
+    if (view === 'gems' && typeof KnowledgeUI !== 'undefined') KnowledgeUI.renderGems();
+    if (view === 'students' && typeof KnowledgeUI !== 'undefined') KnowledgeUI.renderStudents();
+    if (view === 'images' && typeof StudioUI !== 'undefined') StudioUI.renderImages();
+    if (view === 'library' && typeof StudioUI !== 'undefined') StudioUI.renderLibrary(subParam);
+    if (view === 'scheduled' && typeof StudioUI !== 'undefined') StudioUI.renderScheduled();
+    if (view === 'canvas' && typeof StudioUI !== 'undefined') StudioUI.renderCanvas(subParam);
+    if (view === 'research' && typeof StudioUI !== 'undefined') StudioUI.renderResearch();
+    if (view === 'vault' && typeof ProTools !== 'undefined') ProTools.renderVault();
+
+    if (view !== 'chat') this._ensureViewBackButton(target);
+    this.updateSearchPillVisibility();
+    this.refreshIcons();
+  },
+
+  renderSearchPill() {
+    if (!document.getElementById('core-or-styles')) {
+      const style = document.createElement('style');
+      style.id = 'core-or-styles';
+      style.textContent = `
+        #chat-feed, .chat-feed, #chat-messages, .chat-messages, .messages-container { padding-top: 10px !important; }
+        .stream-cursor {
+          display: inline-block; width: 7px; height: 15px; margin-left: 3px;
+          vertical-align: text-bottom; border-radius: 2px;
+          background: var(--accent, #8ab4f8);
+          animation: streamBlink 0.85s steps(2, start) infinite;
+        }
+        @keyframes streamBlink { 0%, 100% { opacity: 1; } 50% { opacity: 0.15; } }
+        .prompt-send-btn.stopping { background: #ea4335 !important; color: #fff !important; }
+        .or-input {
+          width: 100%; box-sizing: border-box; padding: 10px 12px; border-radius: 10px;
+          border: 1px solid rgba(255,255,255,0.18); background: rgba(255,255,255,0.06);
+          color: inherit; font-size: 13px; outline: none;
+        }
+        [data-theme="light"] .or-input {
+          border: 1px solid rgba(0,0,0,0.18); background: rgba(0,0,0,0.04);
+        }
+        .or-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 14px; }
+        .or-seg-btn {
+          padding: 9px 10px; border-radius: 10px; font-size: 13px; font-weight: 600;
+          cursor: pointer; border: 1px solid rgba(255,255,255,0.16);
+          background: rgba(255,255,255,0.05); color: inherit; transition: all 0.15s ease;
+        }
+        [data-theme="light"] .or-seg-btn { border-color: rgba(0,0,0,0.15); background: rgba(0,0,0,0.04); }
+        .or-seg-btn.active {
+          background: rgba(138,180,248,0.2); border-color: #8ab4f8; color: #8ab4f8;
+        }
+        [data-theme="light"] .or-seg-btn.active {
+          background: rgba(26,115,232,0.14); border-color: #1a73e8; color: #1a73e8;
+        }
+        .or-label { font-size: 12px; opacity: 0.78; margin: 10px 0 5px; display: block; }
+        .or-row { display: flex; gap: 8px; align-items: center; }
+        .or-btn {
+          padding: 9px 13px; border-radius: 10px; font-size: 13px; font-weight: 600;
+          cursor: pointer; border: none; background: #1a73e8; color: #fff; white-space: nowrap;
+        }
+        .or-btn.ghost {
+          background: rgba(255,255,255,0.08); color: inherit; border: 1px solid rgba(255,255,255,0.16);
+        }
+        [data-theme="light"] .or-btn.ghost {
+          background: rgba(0,0,0,0.06); border-color: rgba(0,0,0,0.15);
+        }
+        .or-model-list {
+          max-height: 175px; overflow-y: auto; border: 1px solid rgba(255,255,255,0.14);
+          border-radius: 10px; margin-top: 6px; padding: 4px;
+        }
+        [data-theme="light"] .or-model-list { border-color: rgba(0,0,0,0.14); }
+        .or-model-item {
+          width: 100%; text-align: left; padding: 8px 10px; border-radius: 8px;
+          border: none; background: transparent; color: inherit; cursor: pointer;
+          display: flex; flex-direction: column; gap: 2px; font-size: 12.5px;
+        }
+        .or-model-item:hover, .or-model-item.selected {
+          background: rgba(138,180,248,0.18);
+        }
+        .or-badge-free {
+          display: inline-block; font-size: 10px; padding: 1px 6px; border-radius: 999px;
+          background: rgba(52,168,83,0.22); color: #81c995; margin-left: 6px; font-weight: 600;
+        }
+        [data-theme="light"] .or-badge-free { color: #137333; }
+
+        /* Direct Audio Inline Recording Bar */
+        .voice-rec-bar {
+          display: flex; align-items: center; justify-content: space-between; gap: 8px;
+          padding: 8px 12px; margin-bottom: 8px; border-radius: 14px;
+          background: rgba(234,67,53,0.14); border: 1px solid rgba(234,67,53,0.42);
+          font-size: 12.5px; color: #f28b82;
+        }
+        [data-theme="light"] .voice-rec-bar { color: #c5221f; background: rgba(234,67,53,0.1); }
+        .voice-rec-dot {
+          width: 9px; height: 9px; border-radius: 50%; background: #ea4335;
+          display: inline-block; animation: lvPulseDot 1s ease-in-out infinite;
+        }
+        @keyframes lvPulseDot { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:0.35;transform:scale(0.8)} }
+
+        /* Hands-Free Live Voice Full-Screen Overlay */
+        .lv-overlay {
+          position: fixed; inset: 0; z-index: 220;
+          background: radial-gradient(circle at 50% 38%, rgba(26,115,232,0.16), #000000 72%);
+          color: #e8eaed; display: flex; flex-direction: column; justify-content: space-between;
+          padding: 16px 16px 24px; box-sizing: border-box;
+        }
+        [data-theme="light"] .lv-overlay {
+          background: radial-gradient(circle at 50% 38%, rgba(26,115,232,0.12), #ffffff 72%);
+          color: #202124;
+        }
+        .lv-header {
+          display: flex; align-items: center; justify-content: space-between; gap: 8px;
+        }
+        .lv-pill {
+          display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px;
+          border-radius: 999px; font-size: 12px; font-weight: 600; cursor: pointer;
+          border: 1px solid rgba(255,255,255,0.18); background: rgba(255,255,255,0.07); color: inherit;
+        }
+        [data-theme="light"] .lv-pill { border-color: rgba(0,0,0,0.15); background: rgba(0,0,0,0.05); }
+        .lv-pill.on { background: rgba(52,168,83,0.2); border-color: rgba(52,168,83,0.55); color: #81c995; }
+        [data-theme="light"] .lv-pill.on { color: #137333; }
+        .lv-center {
+          flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+          gap: 18px; min-height: 0;
+        }
+        .lv-orb-wrap {
+          position: relative; width: 176px; height: 176px;
+          display: flex; align-items: center; justify-content: center;
+        }
+        .lv-orb-ring {
+          position: absolute; inset: 0; border-radius: 50%;
+          border: 2px solid rgba(138,180,248,0.35);
+          transform: scale(var(--lv-scale, 1));
+          transition: transform 0.08s linear, border-color 0.25s ease;
+          pointer-events: none;
+        }
+        .lv-orb {
+          width: 138px; height: 138px; border-radius: 50%; border: none; cursor: pointer;
+          display: flex; flex-direction: column; align-items: center; justify-content: center;
+          gap: 6px; color: #fff; font-weight: 600; font-size: 13px;
+          background: radial-gradient(circle at 35% 30%, #669df6, #1a73e8 65%, #174ea6);
+          box-shadow: 0 0 36px rgba(26,115,232,0.45);
+          transition: all 0.25s ease;
+        }
+        .lv-orb.listening {
+          background: radial-gradient(circle at 35% 30%, #f28b82, #ea4335 65%, #a50e0e);
+          box-shadow: 0 0 46px rgba(234,67,53,0.58);
+        }
+        .lv-orb.thinking {
+          background: radial-gradient(circle at 35% 30%, #d7aefb, #8430ce 65%, #4a148c);
+          box-shadow: 0 0 42px rgba(197,138,249,0.52);
+          animation: lvThinkSpin 1.8s ease-in-out infinite;
+        }
+        .lv-orb.speaking {
+          background: radial-gradient(circle at 35% 30%, #81c995, #1e8e3e 65%, #0d652d);
+          box-shadow: 0 0 44px rgba(52,168,83,0.52);
+        }
+        @keyframes lvThinkSpin { 0%,100%{transform:scale(1)} 50%{transform:scale(1.07)} }
+        .lv-status { font-size: 16px; font-weight: 600; text-align: center; }
+        .lv-sub { font-size: 12.5px; opacity: 0.72; text-align: center; max-width: 310px; }
+        .lv-caption-box {
+          width: 100%; max-width: 560px; max-height: 28vh; overflow-y: auto;
+          padding: 12px 14px; border-radius: 14px; font-size: 13.5px; line-height: 1.5;
+          background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12);
+          box-sizing: border-box;
+        }
+        [data-theme="light"] .lv-caption-box {
+          background: rgba(0,0,0,0.04); border-color: rgba(0,0,0,0.1);
+        }
+        .lv-footer {
+          display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 10px;
+        }
+        .lv-end-btn {
+          padding: 10px 20px; border-radius: 999px; border: none; cursor: pointer;
+          background: #ea4335; color: #fff; font-weight: 600; font-size: 13.5px;
+          display: inline-flex; align-items: center; gap: 6px;
+        }
+        .lv-barge-btn {
+          padding: 9px 15px; border-radius: 999px; border: 1px solid rgba(251,188,4,0.55);
+          background: rgba(251,188,4,0.18); color: #fdd663; font-weight: 600; font-size: 13px;
+          display: inline-flex; align-items: center; gap: 6px; cursor: pointer;
+        }
+        [data-theme="light"] .lv-barge-btn { color: #b06000; }
+        .lv-cam-box {
+          position: relative; width: 176px; height: 224px; border-radius: 20px;
+          overflow: hidden; background: #111318; border: 2px solid rgba(138,180,248,0.45);
+          box-shadow: 0 12px 32px rgba(0,0,0,0.55); flex-shrink: 0;
+        }
+        .lv-cam-box video {
+          width: 100%; height: 100%; object-fit: cover; display: block;
+        }
+        .lv-cam-controls {
+          position: absolute; left: 8px; right: 8px; bottom: 8px;
+          display: flex; align-items: center; justify-content: space-between; gap: 6px;
+        }
+        .lv-cam-mini-btn {
+          padding: 5px 10px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.25);
+          background: rgba(0,0,0,0.65); color: #fff; font-size: 11.5px; font-weight: 600;
+          backdrop-filter: blur(6px); cursor: pointer;
+        }
+        .lv-live-badge {
+          display: inline-flex; align-items: center; gap: 5px;
+          font-size: 11px; font-weight: 700; letter-spacing: 0.04em;
+          padding: 3px 9px; border-radius: 999px;
+          background: rgba(52,168,83,0.22); color: #81c995;
+          border: 1px solid rgba(52,168,83,0.45);
+        }
+
+        /* Ensure sheets, popovers & modals always appear cleanly above sidebar */
+        #sheet-backdrop { z-index: 160 !important; }
+        #bottom-sheet { z-index: 170 !important; }
+        .dropdown-menu { z-index: 175 !important; }
+        #modal-root { z-index: 190 !important; }
+        #toast-root { z-index: 250 !important; }
+
+        /* Sidebar chat row long-press + quick options button */
+        .chat-list-item {
+          user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+        }
+        .chat-item-more {
+          flex-shrink: 0; width: 28px; height: 28px; border-radius: 50%;
+          border: none; background: transparent; color: var(--text-muted, #9aa0a6);
+          display: inline-flex; align-items: center; justify-content: center;
+          cursor: pointer; margin-left: 2px; padding: 0;
+        }
+        .chat-item-more:hover, .chat-item-more:active {
+          background: rgba(255,255,255,0.1); color: inherit;
+        }
+        [data-theme="light"] .chat-item-more:hover,
+        [data-theme="light"] .chat-item-more:active {
+          background: rgba(0,0,0,0.08);
+        }
+        .sheet-row.danger, .sheet-row.danger .sheet-row-title {
+          color: #f28b82 !important;
+        }
+        [data-theme="light"] .sheet-row.danger,
+        [data-theme="light"] .sheet-row.danger .sheet-row-title {
+          color: #d93025 !important;
+        }
+
+        /* User bubble tap/edit popover & inline editor */
+        .user-bubble.editable {
+          cursor: pointer; transition: opacity 0.15s ease, transform 0.12s ease;
+        }
+        .user-bubble.editable:active { opacity: 0.82; transform: scale(0.99); }
+        .user-msg-popover {
+          position: fixed !important; min-width: 156px; border-radius: 16px !important;
+          padding: 6px !important; box-shadow: 0 10px 30px rgba(0,0,0,0.45) !important;
+        }
+        .user-edit-card {
+          width: 100%; max-width: 560px; box-sizing: border-box;
+          background: rgba(255,255,255,0.07); border: 1px solid rgba(138,180,248,0.45);
+          border-radius: 16px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px;
+        }
+        [data-theme="light"] .user-edit-card {
+          background: rgba(26,115,232,0.05); border-color: rgba(26,115,232,0.4);
+        }
+        .user-edit-textarea {
+          width: 100%; box-sizing: border-box; min-height: 68px; max-height: 200px;
+          resize: vertical; border: none; outline: none; background: transparent;
+          color: inherit; font-family: inherit; font-size: 14.5px; line-height: 1.45;
+        }
+        .user-edit-footer {
+          display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+        }
+        .user-edit-hint {
+          font-size: 11.5px; opacity: 0.72;
+        }
+
+        /* ==============================================================
+           GEMINI-STYLE MINIMALIST HOME SCREEN & AMBIENT GLOW (v11)
+           ============================================================== */
+        #view-chat.is-home {
+          background: radial-gradient(125% 58% at 50% 106%, rgba(26, 54, 138, 0.44) 0%, rgba(12, 22, 58, 0.22) 45%, #000000 76%) !important;
+        }
+        [data-theme="light"] #view-chat.is-home {
+          background: radial-gradient(125% 55% at 50% 106%, rgba(26, 115, 232, 0.14) 0%, rgba(26, 115, 232, 0.04) 45%, #ffffff 78%) !important;
+        }
+        #view-chat.is-home .top-bar {
+          background: transparent !important;
+          border-bottom-color: transparent !important;
+        }
+        #view-chat.is-home .prompt-dock {
+          background: transparent !important;
+          border-top-color: transparent !important;
+          padding-top: 4px !important;
+        }
+        .top-avatar-btn {
+          position: relative; width: 32px; height: 32px; border-radius: 50%;
+          border: none; color: #fff; font-weight: 600; font-size: 14px;
+          display: inline-flex; align-items: center; justify-content: center;
+          cursor: pointer; flex-shrink: 0; margin-left: 4px;
+          box-shadow: 0 2px 8px rgba(0,0,0,0.35);
+        }
+        .top-avatar-dot {
+          position: absolute; right: -1px; bottom: -1px; width: 9px; height: 9px;
+          border-radius: 50%; border: 2px solid #000;
+        }
+        [data-theme="light"] .top-avatar-dot { border-color: #fff; }
+        .gem-home-wrap {
+          display: flex; flex-direction: column; justify-content: space-between;
+          min-height: 100%; width: 100%; max-width: 560px; margin: 0 auto;
+          padding: 16px 14px 12px; box-sizing: border-box;
+        }
+        .gem-hero {
+          flex: 1; display: flex; flex-direction: column;
+          align-items: center; justify-content: center; text-align: center;
+          padding: 24px 8px 16px; gap: 14px;
+        }
+        .gem-sparkle-svg {
+          width: 40px; height: 40px;
+          filter: drop-shadow(0 0 14px rgba(96, 165, 250, 0.38));
+        }
+        .gem-greeting {
+          font-size: 29px; font-weight: 500; letter-spacing: -0.45px;
+          line-height: 1.25; color: #f1f3f4; margin: 0;
+        }
+        [data-theme="light"] .gem-greeting { color: #1f1f1f; }
+        .gem-key-pill {
+          display: inline-flex; align-items: center; gap: 6px;
+          padding: 6px 13px; border-radius: 999px; font-size: 12px; font-weight: 500;
+          color: #a8c7fa; background: rgba(138, 180, 248, 0.12);
+          border: 1px solid rgba(138, 180, 248, 0.32); cursor: pointer;
+        }
+        [data-theme="light"] .gem-key-pill {
+          color: #1a73e8; background: rgba(26, 115, 232, 0.08);
+          border-color: rgba(26, 115, 232, 0.28);
+        }
+        .gem-suggestions {
+          display: flex; flex-direction: column; gap: 6px;
+          width: 100%; max-width: 420px; margin: 0 auto 6px;
+        }
+        .gem-sugg-row {
+          display: flex; align-items: center; gap: 16px; width: 100%;
+          padding: 11px 12px; border-radius: 14px; border: none;
+          background: transparent; color: #e8eaed; font-size: 15.5px; font-weight: 450;
+          text-align: left; cursor: pointer; transition: background 0.15s ease;
+        }
+        .gem-sugg-row:active, .gem-sugg-row:hover {
+          background: rgba(255, 255, 255, 0.06);
+        }
+        [data-theme="light"] .gem-sugg-row { color: #202124; }
+        [data-theme="light"] .gem-sugg-row:active,
+        [data-theme="light"] .gem-sugg-row:hover { background: rgba(0, 0, 0, 0.05); }
+        .gem-sugg-icon {
+          width: 22px; height: 22px; display: inline-flex; align-items: center;
+          justify-content: center; color: #c4c7c5; flex-shrink: 0;
+        }
+        [data-theme="light"] .gem-sugg-icon { color: #5f6368; }
+        .gem-mode-tabs {
+          display: flex; align-items: center; justify-content: center;
+          gap: 10px; margin-bottom: 12px;
+        }
+        .gem-mode-tab {
+          padding: 6px 18px; border-radius: 999px; font-size: 14px; font-weight: 500;
+          border: 1px solid transparent; background: transparent;
+          color: #9aa0a6; cursor: pointer; transition: all 0.18s ease;
+        }
+        .gem-mode-tab.active {
+          color: #f1f3f4; background: rgba(255, 255, 255, 0.08);
+          border-color: rgba(255, 255, 255, 0.15);
+        }
+        [data-theme="light"] .gem-mode-tab { color: #5f6368; }
+        [data-theme="light"] .gem-mode-tab.active {
+          color: #1f1f1f; background: rgba(0, 0, 0, 0.07);
+          border-color: rgba(0, 0, 0, 0.14);
+        }
+        #view-chat .prompt-capsule {
+          border-radius: 28px !important;
+          background: rgba(28, 29, 34, 0.92) !important;
+          border: 1px solid rgba(255, 255, 255, 0.08) !important;
+          padding: 7px 8px 7px 12px !important;
+        }
+        [data-theme="light"] #view-chat .prompt-capsule {
+          background: #f0f4f9 !important;
+          border-color: rgba(0, 0, 0, 0.08) !important;
+        }
+        .prompt-send-btn.live-idle {
+          background: #1b2852 !important;
+          color: #a8c7fa !important;
+        }
+        [data-theme="light"] .prompt-send-btn.live-idle {
+          background: #d3e3fd !important;
+          color: #0b57d0 !important;
+        }
+        .qc-profile-card {
+          display: flex; align-items: center; justify-content: space-between; gap: 10px;
+          padding: 10px 12px; border-radius: 14px; margin-bottom: 10px;
+          background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1);
+        }
+        [data-theme="light"] .qc-profile-card {
+          background: rgba(0,0,0,0.04); border-color: rgba(0,0,0,0.1);
+        }
+      `;
+      document.head.appendChild(style);
+    }
+
+    const oldBar = document.getElementById('live-controls-bar');
+    if (oldBar) oldBar.remove();
+  },
+
+  openQuickControlsSheet() {
+    const prof = Store.state.profile || {};
+    const api = Store.state.api || {};
+    const isOR = api.provider === 'openrouter';
+    const searchOn = Boolean(Store.state.settings.googleSearchEnabled);
+    const cCfg = typeof CloudSync !== 'undefined' ? CloudSync.getConfig() : {};
+    const cloudOn = Boolean(cCfg.enabled && (cCfg.token || '').trim());
+    const hasKey = isOR ? !!(api.openRouterKey || '').trim() : GeminiAPI.getOrderedKeys().length > 0;
+    const initChar = (prof.initial || prof.name?.[0] || 'S').toUpperCase();
+    const displayName = (prof.name && prof.name !== 'Personal Workspace') ? prof.name : 'Cherry Workspace';
+
+    this.openSheet(`
+      <div class="qc-profile-card">
+        <div style="display:flex;align-items:center;gap:10px;min-width:0">
+          <div style="width:36px;height:36px;border-radius:50%;background:${MD.escapeHtml(prof.avatarColor || '#1a73e8')};color:#fff;font-weight:600;display:flex;align-items:center;justify-content:center;flex-shrink:0">
+            ${MD.escapeHtml(initChar)}
+          </div>
+          <div style="min-width:0">
+            <div style="font-size:14.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${MD.escapeHtml(displayName)}</div>
+            <div style="font-size:12px;opacity:0.72">${hasKey ? (isOR ? '⚡ OpenRouter Active' : '✦ Gemini API Connected') : '⚠️ API Key not set'}</div>
+          </div>
+        </div>
+        <button type="button" class="or-btn ghost" style="padding:6px 10px;font-size:12px" onclick="App.openQuickNameEdit()">Edit Name</button>
+      </div>
+
+      <div class="sheet-list">
+        <button class="sheet-row" onclick="App.closeAllSheets();App.openOpenRouterModal()">
+          <div class="sheet-row-left">
+            <i data-lucide="zap" style="color:#c58af9"></i>
+            <div>
+              <div class="sheet-row-title">AI Engine: ${isOR ? 'OpenRouter' : 'Gemini API'}</div>
+              <div class="sheet-row-sub">${isOR ? MD.escapeHtml(api.openRouterModel || 'openrouter/free') : 'Switch to OpenRouter Free / Claude / GPT models'}</div>
+            </div>
+          </div>
+        </button>
+
+        <div class="sheet-row" style="cursor:default">
+          <div class="sheet-row-left">
+            <i data-lucide="globe" style="color:#8ab4f8"></i>
+            <div>
+              <div class="sheet-row-title">Live Google Search</div>
+              <div class="sheet-row-sub">${searchOn ? 'ON — ताजी माहिती व वेब लिंक्स मिळतील' : 'OFF — फक्त AI मेमरी व कोटा बचत'}</div>
+            </div>
+          </div>
+          <button class="switch ${searchOn ? 'on' : ''}" onclick="App.toggleGoogleSearchFromSheet(this)"></button>
+        </div>
+
+        <button class="sheet-row" onclick="App.closeAllSheets();App.openCloudSyncModal()">
+          <div class="sheet-row-left">
+            <i data-lucide="cloud" style="color:#81c995"></i>
+            <div>
+              <div class="sheet-row-title">Auto Cloud Backup (Gist)</div>
+              <div class="sheet-row-sub">${cloudOn ? MD.escapeHtml(cCfg.lastStatus || 'Connected ✓') : 'GitHub Gist वर सर्व चॅट्स व मेमरी बॅकअप ठेवा'}</div>
+            </div>
+          </div>
+        </button>
+
+        <button class="sheet-row" onclick="App.closeAllSheets();App.navigate('settings','account')">
+          <div class="sheet-row-left">
+            <i data-lucide="key-round" style="color:#fbbc04"></i>
+            <div>
+              <div class="sheet-row-title">API Keys &amp; Manage Account</div>
+              <div class="sheet-row-sub">Primary + Backup Gemini API keys सेट करा</div>
+            </div>
+          </div>
+        </button>
+
+        <button class="sheet-row" onclick="App.closeAllSheets();App.promptInstallPWA()">
+          <div class="sheet-row-left">
+            <i data-lucide="smartphone" style="color:#81c995"></i>
+            <div>
+              <div class="sheet-row-title">${this._pwaInstalled ? 'App Installed (PWA)' : 'Install Cherry AI App'}</div>
+              <div class="sheet-row-sub">${this._pwaInstalled ? 'Standalone मोडमध्ये चालू आहे' : 'होम-स्क्रीनवर खऱ्या ॲपसारखं इन्स्टॉल करा'}</div>
+            </div>
+          </div>
+        </button>
+
+        <button class="sheet-row" onclick="App.closeAllSheets();App.navigate('settings','main')">
+          <div class="sheet-row-left">
+            <i data-lucide="settings"></i>
+            <div class="sheet-row-title">All Settings</div>
+          </div>
+        </button>
+      </div>
+    `);
+  },
+
+  toggleGoogleSearchFromSheet(btn) {
+    this.toggleGoogleSearch();
+    if (btn) btn.classList.toggle('on', Boolean(Store.state.settings.googleSearchEnabled));
+  },
+
+  openQuickNameEdit() {
+    this.closeAllSheets();
+    const cur = Store.state.profile?.name && Store.state.profile.name !== 'Personal Workspace'
+      ? Store.state.profile.name
+      : '';
+    this.openModal('Set Greeting Name', `
+      <div class="field">
+        <label>तुझे नाव (होम स्क्रीनवर "Ask away, नाव!" असे दिसेल)</label>
+        <input id="quick-name-input" class="input" placeholder="उदा. Sachin" value="${MD.escapeHtml(cur)}" onkeydown="if(event.key==='Enter') App.saveQuickName()" />
+      </div>
+      <button class="btn btn-primary btn-block" onclick="App.saveQuickName()">Save</button>
+    `);
+    setTimeout(() => document.getElementById('quick-name-input')?.focus(), 50);
+  },
+
+  saveQuickName() {
+    const val = (document.getElementById('quick-name-input')?.value || '').trim();
+    Store.state.profile.name = val || 'Personal Workspace';
+    Store.state.profile.initial = val ? val[0].toUpperCase() : 'S';
+    Store.save();
+    this.renderProfileBadge();
+    this.closeModal();
+    if (typeof ChatUI !== 'undefined' && this.currentView === 'chat') ChatUI.render();
+    this.toast(val ? `Greeting set: Ask away, ${val.split(' ')[0]}!` : 'Greeting reset');
+  },
+
+  syncSearchPill() {
+    const enginePill = document.getElementById('provider-engine-pill');
+    const searchPill = document.getElementById('live-search-pill');
+    const isLight = document.documentElement.getAttribute('data-theme') === 'light';
+    const isOR = Store.state.api.provider === 'openrouter';
+
+    if (enginePill) {
+      if (isOR) {
+        const shortMod = (Store.state.api.openRouterModel || 'openrouter/free').split('/').pop().replace(':free', '');
+        const hasKey = !!(Store.state.api.openRouterKey || '').trim();
+        enginePill.style.background = isLight ? 'rgba(138,43,226,0.12)' : 'rgba(197,138,249,0.18)';
+        enginePill.style.color = isLight ? '#7b1fa2' : '#d7aefb';
+        enginePill.style.border = isLight ? '1px solid rgba(138,43,226,0.35)' : '1px solid rgba(197,138,249,0.42)';
+        enginePill.innerHTML = `<span style="width:7px;height:7px;border-radius:50%;background:${hasKey ? '#34a853' : '#fbbc04'};display:inline-block;flex-shrink:0"></span><span style="overflow:hidden;text-overflow:ellipsis">⚡ OR: ${MD.escapeHtml(shortMod)}</span>`;
+      } else {
+        enginePill.style.background = isLight ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.08)';
+        enginePill.style.color = isLight ? '#3c4043' : '#e8eaed';
+        enginePill.style.border = isLight ? '1px solid rgba(0,0,0,0.16)' : '1px solid rgba(255,255,255,0.16)';
+        enginePill.innerHTML = '<span>⚡ OpenRouter</span>';
+      }
+    }
+
+    if (searchPill) {
+      if (isOR) {
+        searchPill.style.display = 'none';
+      } else {
+        searchPill.style.display = 'inline-flex';
+        const on = Boolean(Store.state.settings.googleSearchEnabled);
+        if (on) {
+          searchPill.style.background = isLight ? 'rgba(26,115,232,0.12)' : 'rgba(138,180,248,0.16)';
+          searchPill.style.color = isLight ? '#1a73e8' : '#8ab4f8';
+          searchPill.style.border = isLight ? '1px solid rgba(26,115,232,0.35)' : '1px solid rgba(138,180,248,0.38)';
+          searchPill.innerHTML = '<span style="width:7px;height:7px;border-radius:50%;background:#34a853;display:inline-block"></span><span>Search: ON</span>';
+        } else {
+          searchPill.style.background = isLight ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.07)';
+          searchPill.style.color = isLight ? '#5f6368' : '#9aa0a6';
+          searchPill.style.border = isLight ? '1px solid rgba(0,0,0,0.15)' : '1px solid rgba(255,255,255,0.14)';
+          searchPill.innerHTML = '<span style="width:7px;height:7px;border-radius:50%;background:#9aa0a6;display:inline-block"></span><span>Search: OFF</span>';
+        }
+      }
+    }
+
+    const cloudPill = document.getElementById('cloud-sync-pill');
+    if (cloudPill && typeof CloudSync !== 'undefined') {
+      const cCfg = CloudSync.getConfig();
+      const cOn = Boolean(cCfg.enabled && (cCfg.token || '').trim());
+      if (cOn) {
+        cloudPill.style.background = isLight ? 'rgba(19,115,51,0.12)' : 'rgba(129,201,149,0.16)';
+        cloudPill.style.color = isLight ? '#137333' : '#81c995';
+        cloudPill.style.border = isLight ? '1px solid rgba(19,115,51,0.35)' : '1px solid rgba(129,201,149,0.38)';
+        cloudPill.innerHTML = '<span style="width:7px;height:7px;border-radius:50%;background:#34a853;display:inline-block"></span><span>☁️ Cloud</span>';
+      } else {
+        cloudPill.style.background = isLight ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.07)';
+        cloudPill.style.color = isLight ? '#5f6368' : '#9aa0a6';
+        cloudPill.style.border = isLight ? '1px solid rgba(0,0,0,0.15)' : '1px solid rgba(255,255,255,0.14)';
+        cloudPill.innerHTML = '<span>☁️ Cloud</span>';
+      }
+    }
+  },
+
+  openCloudSyncModal() {
+    const cfg = typeof CloudSync !== 'undefined' ? CloudSync.getConfig() : {};
+    const lastSyncText = cfg.lastSyncAt
+      ? new Date(cfg.lastSyncAt).toLocaleString()
+      : 'अजून सिंक झालेले नाही';
+
+    const bodyHtml = `
+      <div style="font-size:13px;line-height:1.45">
+        <div style="padding:10px 12px;border-radius:10px;background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.12);margin-bottom:10px">
+          <div><b>स्थिती:</b> ${MD.escapeHtml(cfg.lastStatus || (cfg.enabled ? 'Enabled' : 'OFF'))}</div>
+          <div style="font-size:11.5px;opacity:0.75;margin-top:2px">शेवटचा सिंक: ${MD.escapeHtml(lastSyncText)}</div>
+        </div>
+
+        <label style="display:flex;align-items:center;gap:8px;margin:8px 0;cursor:pointer">
+          <input type="checkbox" id="cs-enabled" ${cfg.enabled ? 'checked' : ''} />
+          <span><b>Auto Cloud Backup (GitHub Gist) सुरू कर</b></span>
+        </label>
+
+        <label style="display:flex;align-items:center;gap:8px;margin:8px 0;cursor:pointer">
+          <input type="checkbox" id="cs-autopush" ${cfg.autoPush !== false ? 'checked' : ''} />
+          <span>नवीन चॅट/मेमरी सेव्ह झाल्यावर आपोआप क्लाउडवर पाठव (Auto-Push)</span>
+        </label>
+
+        <label style="display:flex;align-items:center;gap:8px;margin:8px 0;cursor:pointer">
+          <input type="checkbox" id="cs-keys" ${cfg.includeKeys ? 'checked' : ''} />
+          <span>API Keys देखील बॅकअपमध्ये समाविष्ट कर (फक्त खाजगी Gist साठी)</span>
+        </label>
+
+        <label class="or-label">GitHub Personal Access Token (फक्त <code>Gists</code> परवानगी असलेला)</label>
+        <input id="cs-token" type="password" class="or-input" placeholder="github_pat_... किंवा ghp_..." value="${MD.escapeHtml(cfg.token || '')}" autocomplete="off" />
+
+        <label class="or-label">Gist ID (पहिल्या बॅकअपवर आपोआप तयार होईल; दुसऱ्या फोनवर रिस्टोअरसाठी इथे पेस्ट कर)</label>
+        <input id="cs-gist-id" type="text" class="or-input" placeholder="आपले Gist ID (ऐच्छिक)" value="${MD.escapeHtml(cfg.gistId || '')}" />
+
+        <div id="cs-msg" style="font-size:12px;margin-top:8px;min-height:16px"></div>
+
+        <div class="or-row" style="margin-top:12px;flex-wrap:wrap;justify-content:space-between">
+          <div class="or-row" style="gap:6px">
+            <button type="button" id="cs-push-btn" class="or-btn ghost">↑ Backup Now</button>
+            <button type="button" id="cs-pull-btn" class="or-btn ghost">↓ Restore</button>
+          </div>
+          <button type="button" id="cs-save-btn" class="or-btn">Save Settings</button>
+        </div>
+      </div>
+    `;
+
+    this.openModal('☁️ Auto Cloud Backup (Gist)', bodyHtml);
+
+    const enEl = document.getElementById('cs-enabled');
+    const apEl = document.getElementById('cs-autopush');
+    const keysEl = document.getElementById('cs-keys');
+    const tokEl = document.getElementById('cs-token');
+    const gidEl = document.getElementById('cs-gist-id');
+    const msgEl = document.getElementById('cs-msg');
+
+    const readForm = () => {
+      CloudSync.saveConfig({
+        enabled: Boolean(enEl?.checked),
+        autoPush: Boolean(apEl?.checked),
+        includeKeys: Boolean(keysEl?.checked),
+        token: (tokEl?.value || '').trim(),
+        gistId: (gidEl?.value || '').trim()
+      });
+      this.syncSearchPill();
+    };
+
+    document.getElementById('cs-save-btn').onclick = () => {
+      readForm();
+      this.closeModal();
+      this.toast('☁️ Cloud Sync सेटिंग्ज सेव्ह झाली.');
+    };
+
+    document.getElementById('cs-push-btn').onclick = async () => {
+      readForm();
+      msgEl.style.color = '#8ab4f8';
+      msgEl.textContent = 'क्लाउडवर बॅकअप पाठवत आहे...';
+      try {
+        const id = await CloudSync.pushToGist(true);
+        if (gidEl && id) gidEl.value = id;
+        msgEl.style.color = '#81c995';
+        msgEl.textContent = `✓ बॅकअप यशस्वी! Gist ID: ${id}`;
+      } catch (err) {
+        msgEl.style.color = '#f28b82';
+        msgEl.textContent = `✕ ${err.message}`;
+      }
+    };
+
+    document.getElementById('cs-pull-btn').onclick = async () => {
+      readForm();
+      msgEl.style.color = '#8ab4f8';
+      msgEl.textContent = 'क्लाउडवरून डेटा रिस्टोअर करत आहे...';
+      try {
+        await CloudSync.pullFromGist(true);
+        msgEl.style.color = '#81c995';
+        msgEl.textContent = '✓ सर्व चॅट्स, मेमरी आणि सेटिंग्ज रिस्टोअर झाले!';
+      } catch (err) {
+        msgEl.style.color = '#f28b82';
+        msgEl.textContent = `✕ ${err.message}`;
+      }
+    };
+  },
+
+  updateSearchPillVisibility() {
+    const bar = document.getElementById('live-controls-bar');
+    if (!bar) return;
+    bar.style.display = this.currentView === 'chat' ? 'inline-flex' : 'none';
+    this.syncSearchPill();
+  },
+
+  openOpenRouterModal() {
+    const api = Store.state.api;
+    let draftProvider = api.provider || 'gemini';
+    let draftModel = api.openRouterModel || 'openrouter/free';
+    let filterMode = 'free'; // 'free' | 'all'
+    let allModels = GeminiAPI._orModelsCache || [];
+
+    const bodyHtml = `
+      <div style="font-size:13px;line-height:1.45">
+        <div class="or-seg">
+          <button type="button" id="or-prov-gemini" class="or-seg-btn ${draftProvider === 'gemini' ? 'active' : ''}">✦ Gemini API</button>
+          <button type="button" id="or-prov-or" class="or-seg-btn ${draftProvider === 'openrouter' ? 'active' : ''}">⚡ OpenRouter</button>
+        </div>
+
+        <div id="or-config-box">
+          <label class="or-label">OpenRouter API Key (openrouter.ai/keys वरून मोफत मिळते)</label>
+          <div class="or-row">
+            <input id="or-key-input" type="password" class="or-input" placeholder="sk-or-v1-..." value="${MD.escapeHtml(api.openRouterKey || '')}" autocomplete="off" />
+            <button type="button" id="or-test-btn" class="or-btn ghost">Test</button>
+          </div>
+          <div id="or-key-status" style="font-size:12px;margin-top:5px;min-height:16px"></div>
+
+          <label class="or-label">निवडलेले मॉडेल (Model ID)</label>
+          <input id="or-model-input" type="text" class="or-input" placeholder="openrouter/free" value="${MD.escapeHtml(draftModel)}" />
+
+          <div class="or-row" style="margin-top:10px;justify-content:space-between">
+            <div class="or-row" style="gap:6px">
+              <button type="button" id="or-tab-free" class="or-btn" style="padding:5px 10px;font-size:11.5px">Free Models</button>
+              <button type="button" id="or-tab-all" class="or-btn ghost" style="padding:5px 10px;font-size:11.5px">All (Claude / GPT)</button>
+            </div>
+            <button type="button" id="or-refresh-models" class="or-btn ghost" style="padding:5px 9px;font-size:11.5px">↻ Refresh</button>
+          </div>
+
+          <input id="or-search-input" type="text" class="or-input" style="margin-top:8px" placeholder="मॉडेल शोधा (उदा. llama, deepseek, claude, gpt, gemma)..." />
+          <div id="or-model-list" class="or-model-list">
+            <div style="padding:12px;text-align:center;opacity:0.7;font-size:12px">OpenRouter ची ताजी मॉडेल यादी लोड होत आहे...</div>
+          </div>
+        </div>
+
+        <div class="or-row" style="margin-top:14px;justify-content:flex-end">
+          <button type="button" id="or-cancel-btn" class="or-btn ghost">Cancel</button>
+          <button type="button" id="or-save-btn" class="or-btn">Save & Use</button>
+        </div>
+      </div>
+    `;
+
+    this.openModal('AI Engine & OpenRouter', bodyHtml);
+
+    const btnGemini = document.getElementById('or-prov-gemini');
+    const btnOR = document.getElementById('or-prov-or');
+    const configBox = document.getElementById('or-config-box');
+    const keyInput = document.getElementById('or-key-input');
+    const keyStatus = document.getElementById('or-key-status');
+    const testBtn = document.getElementById('or-test-btn');
+    const modelInput = document.getElementById('or-model-input');
+    const searchInput = document.getElementById('or-search-input');
+    const listBox = document.getElementById('or-model-list');
+    const tabFree = document.getElementById('or-tab-free');
+    const tabAll = document.getElementById('or-tab-all');
+    const refreshBtn = document.getElementById('or-refresh-models');
+    const cancelBtn = document.getElementById('or-cancel-btn');
+    const saveBtn = document.getElementById('or-save-btn');
+
+    const syncProviderUI = () => {
+      btnGemini.classList.toggle('active', draftProvider === 'gemini');
+      btnOR.classList.toggle('active', draftProvider === 'openrouter');
+      configBox.style.opacity = draftProvider === 'openrouter' ? '1' : '0.55';
+    };
+
+    const renderList = () => {
+      if (!listBox) return;
+      const q = (searchInput.value || '').trim().toLowerCase();
+      let filtered = allModels.filter((m) => (filterMode === 'free' ? m.isFree : true));
+      if (q) {
+        filtered = filtered.filter((m) => m.id.toLowerCase().includes(q) || m.name.toLowerCase().includes(q));
+      }
+      if (filtered.length === 0) {
+        listBox.innerHTML = '<div style="padding:12px;text-align:center;opacity:0.7;font-size:12px">कोणतेही मॉडेल सापडले नाही. वर Model ID थेट टाईप करता येईल.</div>';
+        return;
+      }
+      const shown = filtered.slice(0, 60);
+      listBox.innerHTML = '';
+      for (const m of shown) {
+        const item = document.createElement('button');
+        item.type = 'button';
+        item.className = 'or-model-item' + (modelInput.value.trim() === m.id ? ' selected' : '');
+        item.innerHTML = `
+          <div style="font-weight:600">${MD.escapeHtml(m.name)}${m.isFree ? '<span class="or-badge-free">FREE</span>' : ''}</div>
+          <div style="font-size:11px;opacity:0.65">${MD.escapeHtml(m.id)}</div>
+        `;
+        item.onclick = () => {
+          modelInput.value = m.id;
+          draftModel = m.id;
+          draftProvider = 'openrouter';
+          syncProviderUI();
+          renderList();
+        };
+        listBox.appendChild(item);
+      }
+    };
+
+    const loadModels = async (force = false) => {
+      listBox.innerHTML = '<div style="padding:12px;text-align:center;opacity:0.7;font-size:12px">मॉडेल्स लोड होत आहेत...</div>';
+      try {
+        allModels = await GeminiAPI.fetchOpenRouterModels(force);
+        renderList();
+      } catch (err) {
+        listBox.innerHTML = `<div style="padding:10px;color:#f28b82;font-size:12px">यादी लोड झाली नाही (${MD.escapeHtml(err.message)}). वर थेट <b>openrouter/free</b> वापरता येईल.</div>`;
+      }
+    };
+
+    btnGemini.onclick = () => { draftProvider = 'gemini'; syncProviderUI(); };
+    btnOR.onclick = () => { draftProvider = 'openrouter'; syncProviderUI(); };
+
+    tabFree.onclick = () => {
+      filterMode = 'free';
+      tabFree.className = 'or-btn';
+      tabAll.className = 'or-btn ghost';
+      renderList();
+    };
+    tabAll.onclick = () => {
+      filterMode = 'all';
+      tabAll.className = 'or-btn';
+      tabFree.className = 'or-btn ghost';
+      renderList();
+    };
+    searchInput.oninput = () => renderList();
+    refreshBtn.onclick = () => loadModels(true);
+
+    testBtn.onclick = async () => {
+      const k = keyInput.value.trim();
+      if (!k) {
+        keyStatus.style.color = '#f28b82';
+        keyStatus.textContent = 'आधी OpenRouter Key पेस्ट कर.';
+        return;
+      }
+      keyStatus.style.color = '#8ab4f8';
+      keyStatus.textContent = 'Key तपासत आहे...';
+      try {
+        const info = await GeminiAPI.testOpenRouterKey(k);
+        keyStatus.style.color = '#81c995';
+        const tier = info?.is_free_tier ? 'Free Tier' : 'Paid/Credits';
+        keyStatus.textContent = `✓ Key अचूक आहे! (${tier})`;
+      } catch (err) {
+        keyStatus.style.color = '#f28b82';
+        keyStatus.textContent = `✕ Error: ${err.message}`;
+      }
+    };
+
+    cancelBtn.onclick = () => this.closeModal();
+    saveBtn.onclick = () => {
+      Store.state.api.provider = draftProvider;
+      Store.state.api.openRouterKey = keyInput.value.trim();
+      Store.state.api.openRouterModel = modelInput.value.trim() || 'openrouter/free';
+      Store.save();
+      this.renderProfileBadge();
+      this.syncSearchPill();
+      this.closeModal();
+      if (typeof ChatUI !== 'undefined' && this.currentView === 'chat') ChatUI.render();
+      this.toast(
+        draftProvider === 'openrouter'
+          ? `⚡ OpenRouter चालू: ${Store.state.api.openRouterModel}`
+          : '✦ Gemini API मोडवर परत आले'
+      );
+    };
+
+    syncProviderUI();
+    loadModels(false);
+  },
+
+  toggleGoogleSearch() {
+    Store.state.settings.googleSearchEnabled = !Store.state.settings.googleSearchEnabled;
+    Store.save();
+    this.syncSearchPill();
+    this.toast(
+      Store.state.settings.googleSearchEnabled
+        ? '🌐 Live Google Search: ON (ताजी माहिती व लिंक्स मिळतील)'
+        : 'Search: OFF (फक्त AI मेमरी आणि कोटा बचत)'
+    );
+  },
+
+  newChat(opts = {}) {
+    this._viewStack = [];
+    if (typeof ChatUI !== 'undefined') ChatUI.startNewChat(opts);
+    this.navigate('chat', null, { fromBack: true });
+  },
+
+  openSheet(html) {
+    const sheet = document.getElementById('bottom-sheet');
+    const bd = document.getElementById('sheet-backdrop');
+    if (sheet.classList.contains('hidden')) this._pushHistory('sheet');
+    sheet.innerHTML = `<div class="sheet-handle"></div>${html}`;
+    sheet.classList.remove('hidden');
+    bd.classList.remove('hidden');
+    this.refreshIcons();
+  },
+
+  openModal(title, bodyHtml) {
+    const root = document.getElementById('modal-root');
+    if (root.classList.contains('hidden')) this._pushHistory('modal');
+    root.classList.remove('fullscreen');
+    root.innerHTML = `
+      <div class="modal-card" onclick="event.stopPropagation()">
+        <div class="modal-header">
+          <div class="modal-title">${MD.escapeHtml(title)}</div>
+          <button class="icon-btn sm" onclick="App.closeModal()"><i data-lucide="x"></i></button>
+        </div>
+        <div>${bodyHtml}</div>
+      </div>
+    `;
+    root.onclick = () => this.closeModal();
+    root.classList.remove('hidden');
+    this.refreshIcons();
+  },
+
+  openFullscreenModal(bodyHtml) {
+    const root = document.getElementById('modal-root');
+    if (root.classList.contains('hidden')) this._pushHistory('modal');
+    root.classList.add('fullscreen');
+    root.innerHTML = bodyHtml;
+    root.onclick = null;
+    root.classList.remove('hidden');
+    this.refreshIcons();
+  },
+
+  closeModal() {
+    const root = document.getElementById('modal-root');
+    if (typeof ChatUI !== 'undefined' && ChatUI.stopCameraStream) ChatUI.stopCameraStream();
+    root.classList.remove('fullscreen');
+    root.classList.add('hidden');
+    root.innerHTML = '';
+  },
+
+  closeAllSheets() {
+    document.getElementById('bottom-sheet').classList.add('hidden');
+    document.getElementById('sheet-backdrop').classList.add('hidden');
+    document.querySelectorAll('.dropdown-menu').forEach((m) => m.remove());
+  },
+
+  toast(msg, ms = 2800) {
+    const root = document.getElementById('toast-root');
+    const el = document.createElement('div');
+    el.className = 'toast';
+    el.textContent = msg;
+    root.appendChild(el);
+    setTimeout(() => { el.remove(); }, ms);
+  },
+
+  haptic(pattern = 10) {
+    if (Store?.state?.settings?.haptics === false) return;
+    try {
+      if (navigator && typeof navigator.vibrate === 'function') {
+        navigator.vibrate(pattern);
+      }
+    } catch (_) {}
+  },
+
+  initHaptics() {
+    if (this._hapticsInit) return;
+    this._hapticsInit = true;
+    document.addEventListener('click', (e) => {
+      const target = e.target && e.target.closest
+        ? e.target.closest('button, .icon-btn, .switch, .quick-prompt-chip, .chip-btn, .nav-item, .pin-key, .ai-action-icon-btn')
+        : null;
+      if (target) this.haptic(10);
+    }, { passive: true, capture: true });
+  },
+
+  notify(title, body, type = 'responses') {
+    if (!Store.state.settings.notifications[type]) return;
+    if ('Notification' in window && Notification.permission === 'granted') {
+      try { new Notification(title, { body, icon: './icon-192.png?v=5' }); } catch (_) {}
+    } else {
+      this.toast(`${title}: ${body}`);
+    }
+  }
+};
+
+if (document.readyState === 'loading') {
+  window.addEventListener('DOMContentLoaded', () => App.init());
+} else {
+  App.init();
+}
+
+
+/* ---------- 4-Digit App PIN Lock Security Module ---------- */
+const PinLock = {
+  _buf: '',
+  _locked: false,
+
+  hashPin(pin4) {
+    const str = 'cherry_pin_v1_' + String(pin4 || '').trim();
+    let h = 2166136261;
+    for (let i = 0; i < str.length; i++) {
+      h ^= str.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return 'h1_' + (h >>> 0).toString(16).padStart(8, '0');
+  },
+
+  isEnabled() {
+    const cfg = Store.state.settings.pinLock;
+    return Boolean(cfg && cfg.enabled && cfg.hash);
+  },
+
+  checkOnStartup() {
+    if (this.isEnabled()) {
+      this.showLockScreen();
+    }
+  },
+
+  showLockScreen() {
+    if (!this.isEnabled()) return;
+    this._locked = true;
+    this._buf = '';
+    const old = document.getElementById('pin-lock-overlay');
+    if (old) old.remove();
+
+    const wrap = document.createElement('div');
+    wrap.id = 'pin-lock-overlay';
+    wrap.className = 'pin-lock-overlay';
+    wrap.innerHTML = `
+      <div style="width:52px;height:52px;border-radius:16px;background:rgba(76,141,246,0.16);border:1px solid rgba(76,141,246,0.4);display:flex;align-items:center;justify-content:center;color:var(--accent);margin-bottom:14px">
+        <i data-lucide="lock" style="width:26px;height:26px"></i>
+      </div>
+      <div style="font-size:20px;font-weight:600">Cherry AI लॉक आहे</div>
+      <div id="pin-lock-sub" style="font-size:13px;color:var(--text-secondary);margin-top:4px">अनलॉक करण्यासाठी ४-अंकी PIN टाका</div>
+      <div id="pin-dots" class="pin-dots">
+        <span class="pin-dot"></span><span class="pin-dot"></span><span class="pin-dot"></span><span class="pin-dot"></span>
+      </div>
+      <div class="pin-keypad">
+        ${['1','2','3','4','5','6','7','8','9'].map((d) => `<button type="button" class="pin-key" onclick="PinLock.pressDigit('${d}')">${d}</button>`).join('')}
+        <button type="button" class="pin-key ghost" onclick="PinLock.clearBuf()">Clear</button>
+        <button type="button" class="pin-key" onclick="PinLock.pressDigit('0')">0</button>
+        <button type="button" class="pin-key ghost" onclick="PinLock.backspace()">⌫</button>
+      </div>
+    `;
+    document.body.appendChild(wrap);
+    App.refreshIcons();
+  },
+
+  _syncDots() {
+    const dots = document.querySelectorAll('#pin-dots .pin-dot');
+    dots.forEach((el, idx) => el.classList.toggle('filled', idx < this._buf.length));
+  },
+
+  pressDigit(d) {
+    if (!this._locked || this._buf.length >= 4) return;
+    this._buf += String(d);
+    this._syncDots();
+    if (this._buf.length === 4) {
+      const ok = this.hashPin(this._buf) === Store.state.settings.pinLock.hash;
+      if (ok) {
+        this._locked = false;
+        this._buf = '';
+        App.haptic([10, 25, 10]);
+        document.getElementById('pin-lock-overlay')?.remove();
+      } else {
+        App.haptic([35, 45, 35]);
+        const dotsWrap = document.getElementById('pin-dots');
+        const sub = document.getElementById('pin-lock-sub');
+        if (sub) {
+          sub.textContent = 'चुकीचा PIN — पुन्हा प्रयत्न करा';
+          sub.style.color = 'var(--danger)';
+        }
+        if (dotsWrap) {
+          dotsWrap.classList.remove('shake');
+          void dotsWrap.offsetWidth;
+          dotsWrap.classList.add('shake');
+        }
+        setTimeout(() => {
+          this._buf = '';
+          this._syncDots();
+        }, 380);
+      }
+    }
+  },
+
+  backspace() {
+    if (!this._buf.length) return;
+    this._buf = this._buf.slice(0, -1);
+    this._syncDots();
+  },
+
+  clearBuf() {
+    this._buf = '';
+    this._syncDots();
+  }
+};
+
+/* ---------- Android Web Share Target & Native Share Inbox Consumer ---------- */
+const ShareInbox = {
+  async consumePendingShare() {
+    try {
+      const params = new URLSearchParams(window.location.search || '');
+      const hasSharedFlag = params.get('shared') === '1';
+      const getTitle = (params.get('title') || '').trim();
+      const getText = (params.get('text') || '').trim();
+      const getUrl = (params.get('url') || '').trim();
+
+      let sharedParts = [];
+      const attachedImages = [];
+
+      if (hasSharedFlag && 'caches' in window) {
+        const shareCache = await caches.open('cherry-share-inbox-v1');
+        const metaRes = await shareCache.match('./__cherry_shared_meta.json');
+        if (metaRes && metaRes.ok) {
+          const meta = await metaRes.json();
+          if (meta.title) sharedParts.push(meta.title);
+          if (meta.text && meta.text !== meta.title) sharedParts.push(meta.text);
+          if (meta.url && !sharedParts.join(' ').includes(meta.url)) sharedParts.push(meta.url);
+
+          for (const f of (meta.files || [])) {
+            const fRes = await shareCache.match(f.key);
+            if (fRes && fRes.ok) {
+              const blob = await fRes.blob();
+              const dataUrl = await new Promise((resolve) => {
+                const fr = new FileReader();
+                fr.onload = () => resolve(String(fr.result || ''));
+                fr.onerror = () => resolve('');
+                fr.readAsDataURL(blob);
+              });
+              if (dataUrl) {
+                attachedImages.push({
+                  id: Store.uid('att'),
+                  name: f.name || 'shared-image.jpg',
+                  kind: 'image',
+                  mimeType: f.type || blob.type || 'image/jpeg',
+                  dataUrl,
+                  base64: dataUrl.split(',')[1] || ''
+                });
+              }
+            }
+          }
+          const keys = await shareCache.keys();
+          await Promise.all(keys.map((k) => shareCache.delete(k)));
+        }
+      }
+
+      if (getTitle) sharedParts.push(getTitle);
+      if (getText && getText !== getTitle) sharedParts.push(getText);
+      if (getUrl && !sharedParts.join(' ').includes(getUrl)) sharedParts.push(getUrl);
+
+      if (hasSharedFlag || getTitle || getText || getUrl) {
+        const cleanUrl = window.location.pathname + window.location.hash;
+        try { history.replaceState(history.state, '', cleanUrl); } catch (_) {}
+      }
+
+      const combinedText = sharedParts.join('\n').trim();
+      if (combinedText || attachedImages.length > 0) {
+        this._deliverToChat(combinedText, attachedImages);
+      }
+    } catch (_) {}
+  },
+
+  receiveNativeText(sharedText) {
+    const txt = String(sharedText || '').trim();
+    if (txt) this._deliverToChat(txt, []);
+  },
+
+  _deliverToChat(text, images = []) {
+    if (typeof App !== 'undefined' && App.currentView !== 'chat') {
+      App.navigate('chat');
+    }
+    if (typeof ChatUI !== 'undefined' && images.length > 0) {
+      ChatUI.pendingAttachments.push(...images);
+      ChatUI.render();
+    }
+    setTimeout(() => {
+      const inp = document.getElementById('chat-input');
+      if (inp && text) {
+        inp.value = (inp.value ? inp.value + '\n' : '') + text;
+        if (typeof ChatUI !== 'undefined') ChatUI.autoGrow(inp);
+        inp.focus();
+      }
+      App.toast(images.length > 0
+        ? `📤 शेअर केलेली इमेज (${images.length}) व मजकूर चॅटमध्ये आला!`
+        : '📤 शेअर केलेला मजकूर / लिंक चॅटमध्ये आली!');
+    }, 140);
+  }
+};

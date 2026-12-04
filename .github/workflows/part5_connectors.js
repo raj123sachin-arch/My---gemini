@@ -1,0 +1,4217 @@
+/* ============================================================================
+   PART 5: Connectors & Extensions Engine (v25 — + NotebookLM & OAuth Session Persistence)
+   - Dedicated Connectors UI (Cards, Brand Logos, Toggle Switches, Key/OAuth Setup)
+   - Google OAuth 2.0 (Google Identity Services) for Gmail, Drive, Calendar, Docs
+   - Google Earth & Agri Insights (@Earth / @Agri):
+     * Interactive 2D Satellite Map (Leaflet + Esri World Imagery + Hybrid Labels)
+     * Tap-to-Mark Farm Polygon Area Tool (Acres, Hectares, Guntha, Perimeter)
+     * Direct 3D Google Earth Web, Google Maps, Mahabhulekh (7/12) & BhuNaksha Links
+     * Open-Meteo Soil Moisture, 5-Point Elevation/Slope & 7-Day Agro-Weather/Spray Guide
+     * Live Maharashtra APMC Mandi Rates via Gemini Search Grounding
+   - Real Gemini API Function Calling (tools / functionDeclarations) Loop
+   - Rich In-Chat Tool Cards & Live @Mention Autocomplete
+   ============================================================================ */
+
+const CONNECTOR_DEFS = [
+  {
+    id: 'search',
+    handle: '@Search',
+    name: 'Google Search',
+    group: 'google',
+    desc: 'Real-time web grounding & clickable live sources via Gemini API.',
+    needs: 'none',
+    badge: 'Built-in',
+    color: '#4285f4',
+    logoSvg: `<svg viewBox="0 0 24 24" width="22" height="22"><path fill="#4285F4" d="M21.8 12.2c0-.7-.1-1.4-.2-2H12v3.8h5.5c-.2 1.2-1 2.3-2 3v2.5h3.2c1.9-1.8 3.1-4.3 3.1-7.3z"/><path fill="#34A853" d="M12 22c2.8 0 5.1-.9 6.8-2.5l-3.2-2.5c-.9.6-2.1 1-3.6 1-2.8 0-5.1-1.9-6-4.4H2.7v2.6C4.4 19.6 7.9 22 12 22z"/><path fill="#FBBC05" d="M6 13.6c-.2-.6-.3-1.3-.3-2s.1-1.4.3-2V7H2.7C2 8.4 1.6 10 1.6 11.6s.4 3.2 1.1 4.6l3.3-2.6z"/><path fill="#EA4335" d="M12 5.2c1.5 0 2.9.5 3.9 1.5l2.9-2.9C17.1 2.2 14.8 1.2 12 1.2 7.9 1.2 4.4 3.6 2.7 7l3.3 2.6c.9-2.5 3.2-4.4 6-4.4z"/></svg>`
+  },
+  {
+    id: 'coderun',
+    handle: '@CodeRun',
+    aliases: ['@Code', '@Python'],
+    name: 'Code Execution (Python)',
+    group: 'google',
+    desc: 'Built-in Gemini server-side Python sandbox — अचूक गणिते, आकडेमोड आणि CSV/Excel डेटा विश्लेषणासाठी.',
+    needs: 'none',
+    badge: 'Built-in',
+    color: '#81c995',
+    logoSvg: `<svg viewBox="0 0 24 24" width="22" height="22"><rect x="2.5" y="3.5" width="19" height="17" rx="4" fill="#132a1d" stroke="#81C995" stroke-width="1.5"/><path d="M8 9l3 3-3 3M13 15h4" fill="none" stroke="#81C995" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+  },
+  {
+    id: 'webreader',
+    handle: '@WebReader',
+    aliases: ['@Read', '@URL'],
+    name: 'Web Reader (URL)',
+    group: 'google',
+    desc: 'Gemini urlContext + मोफत r.jina.ai/ रीडर (Zero-CORS) वापरून कोणतीही वेबसाइट लिंक वाचून अचूक सारांश मिळवा.',
+    needs: 'none',
+    badge: 'Built-in',
+    color: '#78d9ec',
+    logoSvg: `<svg viewBox="0 0 24 24" width="22" height="22"><rect x="3" y="3" width="18" height="18" rx="4" fill="#112833" stroke="#78D9EC" stroke-width="1.5"/><path d="M7 8.5h10M7 12h10M7 15.5h6" stroke="#78D9EC" stroke-width="1.8" stroke-linecap="round"/><circle cx="17" cy="15.5" r="2" fill="#4285F4"/></svg>`
+  },
+  {
+    id: 'imagegen',
+    handle: '@ImageGen',
+    aliases: ['@Image', '@Img'],
+    name: 'Image Generator',
+    group: 'google',
+    desc: 'Paid Gemini API वापरून थेट चॅटमध्येच टेक्स्ट किंवा फोटोवरून नवीन इमेजेस जनरेट करून डाऊनलोड करा.',
+    needs: 'none',
+    badge: 'Built-in',
+    color: '#fdd663',
+    logoSvg: `<svg viewBox="0 0 24 24" width="22" height="22"><rect x="2.5" y="3.5" width="19" height="17" rx="4" fill="#2c2411" stroke="#FDD663" stroke-width="1.5"/><circle cx="8.5" cy="9" r="1.8" fill="#FDD663"/><path d="M4.5 17.5l4.8-4.8 3.2 3 3.5-4.2 3.5 6" fill="none" stroke="#81C995" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+  },
+  {
+    id: 'earth',
+    handle: '@Earth',
+    aliases: ['@Agri'],
+    name: 'Google Earth & Agri',
+    group: 'google',
+    desc: 'Satellite farm map, polygon area tool (Acres/Guntha), soil moisture, slope, 7-day spray weather, Mahabhulekh & APMC mandi rates.',
+    needs: 'none',
+    badge: 'Free Mode',
+    color: '#22c55e',
+    logoSvg: `<svg viewBox="0 0 24 24" width="22" height="22"><circle cx="12" cy="12" r="9.5" fill="#1a73e8"/><path fill="#34A853" d="M7.5 6.2c1.8-.8 3.7-.3 4.6.9.7 1-.2 2.4-1.3 2.8-1 .4-1.6 1.5-1.1 2.4.6 1 2.5.7 3.2 1.8.6 1-.3 2.6-1.6 3.5-2.6-.4-5.1-2-6.2-4.6-.7-1.6-.5-4.8 2.4-6.8z"/><path fill="#81C995" d="M15.8 7.5c1.5 1 2.7 2.8 2.6 5-.1 1.6-.9 3.1-2 4.1-.5-1.3-.1-2.8-.9-3.9-.8-1-2.2-1.1-2.2-2.2 0-1.2 1.4-2.1 2.5-3z"/><circle cx="12" cy="12" r="9.5" fill="none" stroke="#8AB4F8" stroke-width="1.1"/></svg>`
+  },
+  {
+    id: 'notebooklm',
+    handle: '@Notebook',
+    aliases: ['@NotebookLM', '@NB'],
+    name: 'NotebookLM Studio',
+    group: 'google',
+    desc: 'Query your Cherry Notebooks (PDFs, notes, web links & YouTube sources) with @NotebookLM, plus quick access to official Google NotebookLM.',
+    needs: 'none',
+    badge: 'Ready',
+    color: '#a8c7fa',
+    logoSvg: `<svg viewBox="0 0 24 24" width="22" height="22"><rect x="3" y="3" width="18" height="18" rx="4" fill="#1b2848" stroke="#8AB4F8" stroke-width="1.4"/><path d="M7 16c0-4.2 2.4-7 5-7s5 2.8 5 7" fill="none" stroke="#A8C7FA" stroke-width="1.8" stroke-linecap="round"/><path d="M9.5 16c0-2.5 1.1-4.2 2.5-4.2s2.5 1.7 2.5 4.2" fill="none" stroke="#81C995" stroke-width="1.6" stroke-linecap="round"/><circle cx="12" cy="16" r="1.3" fill="#FDD663"/></svg>`
+  },
+  {
+    id: 'youtube',
+    handle: '@YouTube',
+    name: 'YouTube',
+    group: 'google',
+    desc: 'Search videos via YouTube Data API v3 & show playable video cards in chat.',
+    needs: 'key',
+    keyField: 'youtubeApiKey',
+    keyLabel: 'YouTube Data API v3 Key',
+    keyHint: 'Google Cloud Console → APIs & Services → Enable YouTube Data API v3 → Credentials → API Key',
+    color: '#ff0000',
+    logoSvg: `<svg viewBox="0 0 24 24" width="22" height="22"><rect x="2" y="5" width="20" height="14" rx="4" fill="#FF0000"/><polygon points="10,9 16,12 10,15" fill="#FFFFFF"/></svg>`
+  },
+  {
+    id: 'maps',
+    handle: '@Maps',
+    name: 'Google Maps',
+    group: 'google',
+    desc: 'Find places, cafes, shops & directions (Google Places API or Free OSM + Google Earth links).',
+    needs: 'optional_key',
+    keyField: 'mapsApiKey',
+    keyLabel: 'Google Maps Places API Key (Optional)',
+    keyHint: 'Optional: Enable "Places API (New)" in Google Cloud. Leave blank to use free OpenStreetMap + Google Maps & Earth links.',
+    color: '#34a853',
+    logoSvg: `<svg viewBox="0 0 24 24" width="22" height="22"><path fill="#34A853" d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7z"/><circle cx="12" cy="9" r="2.7" fill="#FFFFFF"/></svg>`
+  },
+  {
+    id: 'gmail',
+    handle: '@Gmail',
+    name: 'Gmail',
+    group: 'workspace',
+    desc: 'Search & summarize your emails using Google OAuth 2.0 (read-only).',
+    needs: 'oauth',
+    scope: 'https://www.googleapis.com/auth/gmail.readonly',
+    color: '#ea4335',
+    logoSvg: `<svg viewBox="0 0 24 24" width="22" height="22"><rect x="2" y="4" width="20" height="16" rx="3" fill="#1e222a" stroke="#EA4335" stroke-width="1.6"/><path d="M3.5 6.5L12 13l8.5-6.5" fill="none" stroke="#EA4335" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+  },
+  {
+    id: 'drive',
+    handle: '@Drive',
+    name: 'Google Drive',
+    group: 'workspace',
+    desc: 'Search your Drive files, PDFs & folders directly from chat.',
+    needs: 'oauth',
+    scope: 'https://www.googleapis.com/auth/drive.metadata.readonly',
+    color: '#fbbc04',
+    logoSvg: `<svg viewBox="0 0 24 24" width="22" height="22"><polygon points="8.5,3 15.5,3 22,14.5 15,14.5" fill="#FBBC05"/><polygon points="2,14.5 8.5,3 12,9.2 5.5,20.5" fill="#34A853"/><polygon points="5.5,20.5 9,14.5 22,14.5 18.5,20.5" fill="#4285F4"/></svg>`
+  },
+  {
+    id: 'calendar',
+    handle: '@Calendar',
+    name: 'Google Calendar',
+    group: 'workspace',
+    desc: 'Check upcoming events, meetings & daily schedule.',
+    needs: 'oauth',
+    scope: 'https://www.googleapis.com/auth/calendar.readonly',
+    color: '#4285f4',
+    logoSvg: `<svg viewBox="0 0 24 24" width="22" height="22"><rect x="3" y="4" width="18" height="17" rx="3" fill="#4285F4"/><rect x="6" y="9" width="12" height="9" rx="1.5" fill="#FFFFFF"/><text x="12" y="16" text-anchor="middle" font-size="8" font-weight="700" fill="#1A73E8">31</text></svg>`
+  },
+  {
+    id: 'docs',
+    handle: '@Docs',
+    name: 'Google Docs',
+    group: 'workspace',
+    desc: 'Read and summarize your Google Docs content via OAuth 2.0.',
+    needs: 'oauth',
+    scope: 'https://www.googleapis.com/auth/documents.readonly',
+    color: '#4c8df6',
+    logoSvg: `<svg viewBox="0 0 24 24" width="22" height="22"><path d="M6 2h8l5 5v15H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z" fill="#4285F4"/><path d="M8 12h8M8 15.5h8M8 19h5" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round"/></svg>`
+  },
+  {
+    id: 'weather',
+    handle: '@Weather',
+    name: 'Weather',
+    group: 'thirdparty',
+    desc: 'Live temperature, humidity & 3-day forecast (Free Open-Meteo or OpenWeatherMap).',
+    needs: 'optional_key',
+    keyField: 'weatherApiKey',
+    keyLabel: 'OpenWeatherMap API Key (Optional)',
+    keyHint: 'Works FREE with zero key via Open-Meteo! Optionally paste an OpenWeatherMap key if preferred.',
+    color: '#fdd663',
+    logoSvg: `<svg viewBox="0 0 24 24" width="22" height="22"><circle cx="10" cy="10" r="4.5" fill="#FDD663"/><path d="M8 19h9.5a3.5 3.5 0 0 0 .4-7 5 5 0 0 0-9.6-1.2A3.5 3.5 0 0 0 8 19z" fill="#8AB4F8"/></svg>`
+  },
+  {
+    id: 'hisob',
+    handle: '@Hisob',
+    aliases: ['@Kharch', '@Diary'],
+    name: 'Hisob (खर्च व शेती डायरी)',
+    group: 'open',
+    desc: 'दैनिक खर्च, शेती/खत खर्च आणि उत्पन्न तारीख-श्रेणीसह सेव्ह करा आणि कधीही एकूण बेरीज + चार्ट बघा (Offline Local).',
+    needs: 'none',
+    badge: 'Local Diary',
+    color: '#fdd663',
+    logoSvg: `<svg viewBox="0 0 24 24" width="22" height="22"><rect x="3" y="3" width="18" height="18" rx="4" fill="#2c2411" stroke="#FDD663" stroke-width="1.5"/><path d="M8 8h8M8 12h6M10 12c2.2 0 3.2 1.2 3.2 2.5S12 17 10 17h4" fill="none" stroke="#FDD663" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+  },
+  {
+    id: 'phone',
+    handle: '@Phone',
+    aliases: ['@Call', '@WhatsApp', '@Alarm', '@SMS'],
+    name: 'Phone Actions (Call / WA / Alarm)',
+    group: 'open',
+    desc: 'चॅटमधून थेट फोन कॉल, WhatsApp मेसेज, SMS किंवा अलार्म (Android Intent) लावा आणि जवळील नंबर सेव्ह ठेवा.',
+    needs: 'phone_contacts',
+    badge: 'Android Intent',
+    color: '#34a853',
+    logoSvg: `<svg viewBox="0 0 24 24" width="22" height="22"><rect x="3" y="3" width="18" height="18" rx="4" fill="#10291b" stroke="#34A853" stroke-width="1.5"/><path d="M8.5 7.5c.4-.4 1-.4 1.4 0l1.4 1.4c.4.4.4 1 0 1.4l-.8.8a6.8 6.8 0 0 0 2.4 2.4l.8-.8c.4-.4 1-.4 1.4 0l1.4 1.4c.4.4.4 1 0 1.4l-.7.7c-1 .9-2.6.8-4.4-.2a12.5 12.5 0 0 1-3.4-3.4c-1-1.8-1.1-3.4-.2-4.4l.7-.7z" fill="#81C995"/></svg>`
+  },
+  {
+    id: 'wiki',
+    handle: '@Wiki',
+    aliases: ['@Wikipedia'],
+    name: 'Wikipedia (EN & मराठी)',
+    group: 'open',
+    desc: 'इंग्रजी आणि मराठी Wikipedia REST API वरून कोणत्याही विषयाची अचूक व सविस्तर माहिती मिळवा (Zero-Key).',
+    needs: 'none',
+    badge: 'Zero-Key',
+    color: '#e8eaed',
+    logoSvg: `<svg viewBox="0 0 24 24" width="22" height="22"><circle cx="12" cy="12" r="9.5" fill="#1d2026" stroke="#E8EAED" stroke-width="1.4"/><text x="12" y="16" text-anchor="middle" font-family="Georgia,serif" font-size="12.5" font-weight="700" fill="#FFFFFF">W</text></svg>`
+  },
+  {
+    id: 'indiainfo',
+    handle: '@IndiaInfo',
+    aliases: ['@Pin', '@Pincode', '@IFSC'],
+    name: 'India Pin Code & IFSC',
+    group: 'open',
+    desc: 'भारतातील कोणताही ६-अंकी Pin Code (पोस्ट ऑफिस) आणि बँकेचा IFSC Code (Razorpay API) तपासा.',
+    needs: 'none',
+    badge: 'Zero-Key',
+    color: '#ff9933',
+    logoSvg: `<svg viewBox="0 0 24 24" width="22" height="22"><rect x="2.5" y="4" width="19" height="5.3" rx="1.2" fill="#FF9933"/><rect x="2.5" y="9.3" width="19" height="5.4" fill="#FFFFFF"/><rect x="2.5" y="14.7" width="19" height="5.3" rx="1.2" fill="#138808"/><circle cx="12" cy="12" r="2.1" fill="none" stroke="#000080" stroke-width="1.3"/></svg>`
+  },
+  {
+    id: 'finance',
+    handle: '@Finance',
+    aliases: ['@Currency', '@FX'],
+    name: 'Live Currency Converter',
+    group: 'open',
+    desc: 'मोफत api.frankfurter.app वापरून USD, INR, EUR, GBP व इतर चलनांचे लाईव्ह विनिमय दर (Live FX Rates).',
+    needs: 'none',
+    badge: 'Zero-Key',
+    color: '#34a853',
+    logoSvg: `<svg viewBox="0 0 24 24" width="22" height="22"><rect x="2.5" y="3.5" width="19" height="17" rx="4" fill="#11291b" stroke="#34A853" stroke-width="1.5"/><path d="M7 15.5l3.5-4 3 2.5L17.5 8.5" fill="none" stroke="#81C995" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="17.5" cy="8.5" r="1.5" fill="#FDD663"/></svg>`
+  },
+  {
+    id: 'github',
+    handle: '@GitHub',
+    aliases: ['@Repo'],
+    name: 'GitHub Repo & File Reader',
+    group: 'open',
+    desc: 'पब्लिक GitHub REST API वापरून कोणत्याही रेपॉझिटरीच्या फाईल्स बघा, कोड वाचा आणि रेपो/इश्यूज शोधा (Zero-Key).',
+    needs: 'optional_key',
+    keyField: 'githubToken',
+    keyLabel: 'GitHub Personal Access Token (Optional)',
+    keyHint: 'Public repos व फाईल रीडिंग विना-टोकन १००% मोफत चालते. फक्त Private repos किंवा जास्त rate-limit साठीच PAT जोडा.',
+    color: '#e8eaed',
+    logoSvg: `<svg viewBox="0 0 24 24" width="22" height="22"><path fill="#E8EAED" d="M12 2C6.48 2 2 6.58 2 12.26c0 4.53 2.87 8.37 6.84 9.73.5.09.68-.22.68-.49 0-.24-.01-.88-.01-1.72-2.78.62-3.37-1.37-3.37-1.37-.45-1.18-1.11-1.5-1.11-1.5-.91-.64.07-.63.07-.63 1 .07 1.53 1.06 1.53 1.06.89 1.56 2.34 1.11 2.91.85.09-.66.35-1.11.63-1.37-2.22-.26-4.56-1.14-4.56-5.08 0-1.12.39-2.04 1.03-2.76-.1-.26-.45-1.31.1-2.72 0 0 .84-.28 2.75 1.05A9.3 9.3 0 0 1 12 6.84c.85 0 1.71.12 2.51.35 1.91-1.33 2.75-1.05 2.75-1.05.55 1.41.2 2.46.1 2.72.64.72 1.03 1.64 1.03 2.76 0 3.95-2.34 4.82-4.57 5.07.36.32.68.94.68 1.9 0 1.37-.01 2.48-.01 2.82 0 .27.18.59.69.49A10.22 10.22 0 0 0 22 12.26C22 6.58 17.52 2 12 2z"/></svg>`
+  },
+  {
+    id: 'notion',
+    handle: '@Notion',
+    name: 'Notion',
+    group: 'thirdparty',
+    desc: 'Search your Notion pages & databases (requires Token + CORS Proxy URL).',
+    needs: 'notion',
+    keyField: 'notionToken',
+    keyLabel: 'Notion Integration Token',
+    keyHint: 'Notion blocks direct browser requests (CORS). Add your Notion Token + your Cloudflare Worker / CORS Proxy URL.',
+    color: '#ffffff',
+    logoSvg: `<svg viewBox="0 0 24 24" width="22" height="22"><rect x="3" y="3" width="18" height="18" rx="3.5" fill="#1b1d22" stroke="#E8EAED" stroke-width="1.6"/><text x="12" y="16.5" text-anchor="middle" font-size="12" font-weight="700" fill="#FFFFFF">N</text></svg>`
+  }
+];
+
+function createDefaultConnectorsState() {
+  return {
+    enabled: {
+      search: true,
+      coderun: true,
+      webreader: true,
+      imagegen: true,
+      wiki: true,
+      indiainfo: true,
+      finance: true,
+      github: true,
+      phone: true,
+      hisob: true,
+      earth: true,
+      notebooklm: true,
+      youtube: false,
+      maps: true,
+      gmail: false,
+      drive: false,
+      calendar: false,
+      docs: false,
+      weather: true,
+      notion: false
+    },
+    keys: {
+      youtubeApiKey: '',
+      mapsApiKey: '',
+      weatherApiKey: '',
+      githubToken: '',
+      notionToken: '',
+      notionProxyUrl: '',
+      googleOAuthClientId: ''
+    }
+  };
+}
+
+const ConnectorsStore = {
+  get() {
+    if (!Store.state.settings.connectors) {
+      Store.state.settings.connectors = createDefaultConnectorsState();
+    }
+    const c = Store.state.settings.connectors;
+    const def = createDefaultConnectorsState();
+    c.enabled = { ...def.enabled, ...(c.enabled || {}) };
+    c.keys = { ...def.keys, ...(c.keys || {}) };
+    c.enabled.search = Boolean(Store.state.settings.googleSearchEnabled);
+    return c;
+  },
+
+  isEnabled(id) {
+    if (id === 'search') return Boolean(Store.state.settings.googleSearchEnabled);
+    return Boolean(this.get().enabled[id]);
+  },
+
+  setEnabled(id, val) {
+    const c = this.get();
+    const boolVal = Boolean(val);
+    c.enabled[id] = boolVal;
+    if (id === 'search') {
+      Store.state.settings.googleSearchEnabled = boolVal;
+      if (App.syncSearchPill) App.syncSearchPill();
+    }
+    Store.save();
+  },
+
+  getKey(field) {
+    return (this.get().keys[field] || '').trim();
+  },
+
+  setKey(field, val) {
+    const c = this.get();
+    c.keys[field] = String(val || '').trim();
+    Store.save();
+  },
+
+  getActiveDefs() {
+    return CONNECTOR_DEFS.filter((d) => this.isEnabled(d.id));
+  },
+
+  getActiveCount() {
+    return this.getActiveDefs().length;
+  }
+};
+
+/* ---------- Google OAuth 2.0 (Google Identity Services — Client-Side Token Flow) ---------- */
+const GoogleAuth = {
+  _token: null,
+  _expiresAt: 0,
+  _gisLoading: null,
+  _storageKey: 'cherry_google_oauth_session_v1',
+
+  _restoreSession() {
+    if (this._token && Date.now() < this._expiresAt - 15000) return;
+    try {
+      const raw = localStorage.getItem(this._storageKey);
+      if (!raw) return;
+      const saved = JSON.parse(raw);
+      if (saved && saved.token && saved.expiresAt && Date.now() < saved.expiresAt - 15000) {
+        this._token = saved.token;
+        this._expiresAt = saved.expiresAt;
+      } else {
+        localStorage.removeItem(this._storageKey);
+        this._token = null;
+        this._expiresAt = 0;
+      }
+    } catch (_) {}
+  },
+
+  _persistSession() {
+    try {
+      if (this._token && this._expiresAt) {
+        localStorage.setItem(this._storageKey, JSON.stringify({
+          token: this._token,
+          expiresAt: this._expiresAt
+        }));
+      } else {
+        localStorage.removeItem(this._storageKey);
+      }
+    } catch (_) {}
+  },
+
+  isSignedIn() {
+    this._restoreSession();
+    return Boolean(this._token && Date.now() < this._expiresAt - 15000);
+  },
+
+  getToken() {
+    return this.isSignedIn() ? this._token : null;
+  },
+
+  getRemainingMin() {
+    if (!this.isSignedIn()) return 0;
+    return Math.max(1, Math.round((this._expiresAt - Date.now()) / 60000));
+  },
+
+  loadGisScript() {
+    if (window.google?.accounts?.oauth2) return Promise.resolve();
+    if (this._gisLoading) return this._gisLoading;
+    this._gisLoading = new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = 'https://accounts.google.com/gsi/client';
+      s.async = true;
+      s.defer = true;
+      s.onload = () => resolve();
+      s.onerror = () => {
+        this._gisLoading = null;
+        reject(new Error('Google OAuth स्क्रिप्ट लोड झाली नाही (इंटरनेट तपासा).'));
+      };
+      document.head.appendChild(s);
+    });
+    return this._gisLoading;
+  },
+
+  async signIn(extraScopes = []) {
+    const clientId = ConnectorsStore.getKey('googleOAuthClientId');
+    if (!clientId) {
+      throw new Error('आधी Google OAuth Client ID सेट करा (Connectors → Workspace Setup).');
+    }
+    await this.loadGisScript();
+    if (!window.google?.accounts?.oauth2) {
+      throw new Error('Google Identity Services उपलब्ध नाही.');
+    }
+
+    const baseScopes = [
+      'https://www.googleapis.com/auth/gmail.readonly',
+      'https://www.googleapis.com/auth/drive.metadata.readonly',
+      'https://www.googleapis.com/auth/calendar.readonly',
+      'https://www.googleapis.com/auth/documents.readonly',
+      ...extraScopes
+    ];
+    const scopeStr = [...new Set(baseScopes)].join(' ');
+
+    return new Promise((resolve, reject) => {
+      try {
+        const tokenClient = window.google.accounts.oauth2.initTokenClient({
+          client_id: clientId,
+          scope: scopeStr,
+          callback: (resp) => {
+            if (resp && resp.access_token) {
+              this._token = resp.access_token;
+              this._expiresAt = Date.now() + (Number(resp.expires_in) || 3500) * 1000;
+              this._persistSession();
+              resolve(this._token);
+            } else {
+              reject(new Error(resp?.error_description || resp?.error || 'Google लॉगिन रद्द झाले किंवा अयशस्वी झाले.'));
+            }
+          },
+          error_callback: (err) => {
+            reject(new Error(err?.message || 'Google OAuth पॉप-अप उघडू शकले नाही.'));
+          }
+        });
+        tokenClient.requestAccessToken({ prompt: this._token ? '' : 'consent' });
+      } catch (err) {
+        reject(err);
+      }
+    });
+  },
+
+  signOut() {
+    this._restoreSession();
+    const tok = this._token;
+    this._token = null;
+    this._expiresAt = 0;
+    this._persistSession();
+    try {
+      if (tok && window.google?.accounts?.oauth2?.revoke) {
+        window.google.accounts.oauth2.revoke(tok, () => {});
+      }
+    } catch (_) {}
+  }
+};
+
+/* ---------- Interactive Satellite Map & Farm Polygon Engine (Leaflet + Esri + Open-Meteo) ---------- */
+const EarthMapWidget = {
+  _instances: {},
+  _leafletLoading: null,
+  _observerStarted: false,
+  _stylesInjected: false,
+
+  injectStyles() {
+    if (this._stylesInjected || document.getElementById('cherry-earth-agri-styles')) return;
+    this._stylesInjected = true;
+    const style = document.createElement('style');
+    style.id = 'cherry-earth-agri-styles';
+    style.textContent = `
+      .tc-earth-card {
+        background: var(--bg-card, #181a20);
+        border: 1px solid var(--border-subtle, rgba(255,255,255,0.1));
+        border-radius: 16px;
+        overflow: hidden;
+        margin-top: 8px;
+        color: var(--text-primary, #e8eaed);
+      }
+      .tc-earth-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 10px 12px;
+        border-bottom: 1px solid var(--border-subtle, rgba(255,255,255,0.08));
+        flex-wrap: wrap;
+      }
+      .tc-earth-title { font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 6px; }
+      .tc-earth-coords { font-size: 11.5px; color: var(--text-secondary, #9aa0a6); font-family: var(--font-mono, monospace); }
+      .tc-earth-search-bar {
+        display: flex;
+        gap: 6px;
+        padding: 8px 10px;
+        background: rgba(255,255,255,0.02);
+        border-bottom: 1px solid var(--border-subtle, rgba(255,255,255,0.06));
+      }
+      .tc-earth-search-bar input {
+        flex: 1;
+        min-width: 0;
+        background: var(--bg-input, #101217);
+        color: var(--text-primary, #e8eaed);
+        border: 1px solid var(--border-subtle, rgba(255,255,255,0.12));
+        border-radius: 10px;
+        padding: 6px 10px;
+        font-size: 12.5px;
+        outline: none;
+      }
+      .tc-earth-btn {
+        background: rgba(255,255,255,0.07);
+        color: var(--text-primary, #e8eaed);
+        border: 1px solid rgba(255,255,255,0.12);
+        border-radius: 10px;
+        padding: 6px 10px;
+        font-size: 12px;
+        font-weight: 500;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        white-space: nowrap;
+        text-decoration: none;
+      }
+      .tc-earth-btn:hover { background: rgba(255,255,255,0.13); }
+      .tc-earth-btn.active { background: #16a34a; border-color: #22c55e; color: #fff; }
+      .tc-earth-btn.primary { background: #2563eb; border-color: #3b82f6; color: #fff; }
+      .tc-earth-map-host {
+        width: 100%;
+        height: 270px;
+        background: #0b1016;
+        position: relative;
+        z-index: 1;
+      }
+      .tc-earth-map-host.fullscreen-mode { height: 55vh; min-height: 320px; }
+      .tc-earth-toolbar {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+        padding: 8px 10px;
+        border-top: 1px solid var(--border-subtle, rgba(255,255,255,0.08));
+        background: rgba(0,0,0,0.22);
+      }
+      .tc-earth-measure-bar {
+        padding: 8px 12px;
+        background: rgba(34,197,94,0.11);
+        border-top: 1px solid rgba(34,197,94,0.28);
+        font-size: 12.5px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .tc-earth-metrics {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+        gap: 8px;
+        padding: 10px 12px;
+        border-top: 1px solid var(--border-subtle, rgba(255,255,255,0.08));
+      }
+      .tc-earth-metric {
+        background: rgba(255,255,255,0.04);
+        border: 1px solid rgba(255,255,255,0.06);
+        border-radius: 10px;
+        padding: 8px 9px;
+      }
+      .tc-earth-metric-lbl { font-size: 11px; color: var(--text-secondary, #9aa0a6); }
+      .tc-earth-metric-val { font-size: 13.5px; font-weight: 600; margin-top: 2px; color: var(--text-primary, #f1f3f4); }
+      .tc-earth-days {
+        display: flex;
+        gap: 6px;
+        overflow-x: auto;
+        padding: 0 12px 10px;
+      }
+      .tc-earth-day {
+        flex: 0 0 auto;
+        min-width: 82px;
+        background: rgba(255,255,255,0.04);
+        border: 1px solid rgba(255,255,255,0.07);
+        border-radius: 10px;
+        padding: 7px 8px;
+        font-size: 11.5px;
+        text-align: center;
+      }
+      .tc-earth-links {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+        padding: 8px 12px 11px;
+        border-top: 1px solid var(--border-subtle, rgba(255,255,255,0.08));
+      }
+      .tc-earth-live-report {
+        padding: 10px 12px;
+        border-top: 1px solid rgba(59,130,246,0.28);
+        background: rgba(37,99,235,0.09);
+        font-size: 12.5px;
+        line-height: 1.55;
+      }
+      .tc-earth-corner-pin {
+        background: #22c55e;
+        color: #062814;
+        border: 2px solid #ffffff;
+        border-radius: 50%;
+        width: 22px !important;
+        height: 22px !important;
+        line-height: 18px;
+        text-align: center;
+        font-size: 11px;
+        font-weight: 700;
+        box-shadow: 0 1px 4px rgba(0,0,0,0.55);
+      }
+      .tc-link-earth-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 3px 8px;
+        border-radius: 999px;
+        background: rgba(34,197,94,0.14);
+        color: #86efac;
+        font-size: 11px;
+        font-weight: 500;
+        text-decoration: none;
+        margin-left: 6px;
+      }
+      .tc-nb-card {
+        background: var(--bg-card, #181a20);
+        border: 1px solid rgba(138,180,248,0.28);
+        border-radius: 14px;
+        padding: 11px 12px;
+        margin-top: 6px;
+        color: var(--text-primary, #e8eaed);
+      }
+      .tc-nb-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .tc-nb-title { font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 6px; color: #a8c7fa; }
+      .tc-nb-sources { font-size: 12px; color: var(--text-secondary, #9aa0a6); margin-top: 5px; line-height: 1.45; }
+      .tc-nb-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 9px; }
+      .tc-wiki-card {
+        display: flex; gap: 12px; align-items: flex-start;
+        background: var(--bg-card, #181a20); border: 1px solid var(--border-subtle, rgba(255,255,255,0.1));
+        border-radius: 15px; padding: 12px; text-decoration: none; color: inherit;
+      }
+      .tc-wiki-thumb { width: 66px; height: 66px; border-radius: 10px; object-fit: cover; flex-shrink: 0; background: #111; }
+      .tc-wiki-body { flex: 1; min-width: 0; }
+      .tc-wiki-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+      .tc-wiki-lang { font-size: 10.5px; font-weight: 600; padding: 1px 7px; border-radius: 999px; background: rgba(138,180,248,0.16); color: #8ab4f8; }
+      .tc-wiki-title { font-size: 14.5px; font-weight: 600; color: var(--text-primary); }
+      .tc-wiki-desc { font-size: 12.5px; color: var(--text-secondary); margin-top: 4px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+      .tc-india-card {
+        background: linear-gradient(135deg, rgba(255,153,51,0.12), rgba(19,136,8,0.09));
+        border: 1px solid rgba(255,153,51,0.32); border-radius: 16px; padding: 13px 14px;
+      }
+      .tc-india-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+      .tc-india-code { font-family: var(--font-mono); font-size: 15px; font-weight: 700; color: #ffb74d; }
+      .tc-india-tag { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: rgba(19,136,8,0.22); color: #81c995; }
+      .tc-india-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 6px; margin-top: 8px; font-size: 12.5px; }
+      .tc-india-kv { background: rgba(0,0,0,0.18); border-radius: 9px; padding: 6px 8px; }
+      [data-theme="light"] .tc-india-kv { background: rgba(255,255,255,0.65); }
+      .tc-india-kv span { display: block; font-size: 10.5px; color: var(--text-secondary); }
+      .tc-india-kv strong { font-size: 12.5px; color: var(--text-primary); }
+      .tc-fx-card {
+        background: linear-gradient(135deg, rgba(52,168,83,0.16), rgba(26,115,232,0.12));
+        border: 1px solid rgba(129,201,149,0.35); border-radius: 16px; padding: 14px 15px;
+      }
+      .tc-fx-big { font-size: 24px; font-weight: 700; letter-spacing: -0.02em; color: var(--text-primary); margin: 4px 0; }
+      .tc-fx-rate { font-size: 12.5px; color: var(--text-secondary); }
+      .tc-fx-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
+      .tc-fx-chip { font-size: 12px; font-weight: 600; padding: 4px 9px; border-radius: 999px; background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.1); }
+
+    `;
+    document.head.appendChild(style);
+  },
+
+  ensureLeaflet() {
+    if (window.L && typeof window.L.map === 'function') return Promise.resolve(window.L);
+    if (this._leafletLoading) return this._leafletLoading;
+    this._leafletLoading = new Promise((resolve, reject) => {
+      if (!document.querySelector('link[href*="leaflet"]')) {
+        const lk = document.createElement('link');
+        lk.rel = 'stylesheet';
+        lk.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
+        document.head.appendChild(lk);
+      }
+      const existingScript = document.querySelector('script[src*="leaflet"]');
+      if (existingScript) {
+        const waitTimer = setInterval(() => {
+          if (window.L && typeof window.L.map === 'function') {
+            clearInterval(waitTimer);
+            resolve(window.L);
+          }
+        }, 80);
+        setTimeout(() => {
+          clearInterval(waitTimer);
+          if (window.L) resolve(window.L);
+          else { this._leafletLoading = null; reject(new Error('Leaflet load timeout')); }
+        }, 7000);
+        return;
+      }
+      const s = document.createElement('script');
+      s.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+      s.onload = () => resolve(window.L);
+      s.onerror = () => {
+        this._leafletLoading = null;
+        reject(new Error('Leaflet नकाशा लायब्ररी लोड होऊ शकली नाही.'));
+      };
+      document.head.appendChild(s);
+    });
+    return this._leafletLoading;
+  },
+
+  buildGoogleEarthUrl(lat, lon) {
+    return `https://earth.google.com/web/@${Number(lat).toFixed(6)},${Number(lon).toFixed(6)},380a,1100d,35y,0h,45t,0r`;
+  },
+
+  buildGoogleMapsSatUrl(lat, lon) {
+    return `https://www.google.com/maps/@${Number(lat).toFixed(6)},${Number(lon).toFixed(6)},17z/data=!3m1!1e3`;
+  },
+
+  calcPolygonAreaSqM(points) {
+    if (!Array.isArray(points) || points.length < 3) return 0;
+    const R = 6378137;
+    const rad = Math.PI / 180;
+    let total = 0;
+    for (let i = 0; i < points.length; i++) {
+      const p1 = points[i];
+      const p2 = points[(i + 1) % points.length];
+      total += (p2.lng - p1.lng) * rad * (2 + Math.sin(p1.lat * rad) + Math.sin(p2.lat * rad));
+    }
+    return Math.abs((total * R * R) / 2);
+  },
+
+  calcPerimeterM(points) {
+    if (!Array.isArray(points) || points.length < 2 || !window.L) return 0;
+    let dist = 0;
+    for (let i = 0; i < points.length; i++) {
+      const p1 = window.L.latLng(points[i].lat, points[i].lng);
+      const p2 = window.L.latLng(points[(i + 1) % points.length].lat, points[(i + 1) % points.length].lng);
+      if (points.length === 2 && i === 1) break;
+      dist += p1.distanceTo(p2);
+    }
+    return dist;
+  },
+
+  formatAreaText(sqM) {
+    const acres = sqM / 4046.8564224;
+    const hectares = sqM / 10000;
+    const guntha = sqM / 101.17141056;
+    return {
+      sqM: Math.round(sqM),
+      acres: acres.toFixed(2),
+      hectares: hectares.toFixed(2),
+      guntha: guntha.toFixed(1)
+    };
+  },
+
+  startObserver() {
+    if (this._observerStarted) return;
+    this._observerStarted = true;
+    this.injectStyles();
+    const scan = () => {
+      document.querySelectorAll('.tc-earth-map-host[data-earth-init="0"]').forEach((el) => {
+        this.mountHost(el);
+      });
+    };
+    const obs = new MutationObserver(() => scan());
+    if (document.body) {
+      obs.observe(document.body, { childList: true, subtree: true });
+      scan();
+    } else {
+      document.addEventListener('DOMContentLoaded', () => {
+        obs.observe(document.body, { childList: true, subtree: true });
+        scan();
+      });
+    }
+  },
+
+  async mountHost(hostEl) {
+    if (!hostEl || hostEl.dataset.earthInit !== '0') return;
+    hostEl.dataset.earthInit = 'loading';
+    const mapId = hostEl.id;
+    let cfg = { lat: 21.1458, lon: 79.0882, label: 'Nagpur', zoom: 16 };
+    try {
+      if (hostEl.dataset.earthCfg) {
+        cfg = { ...cfg, ...JSON.parse(decodeURIComponent(hostEl.dataset.earthCfg)) };
+      }
+    } catch (_) {}
+
+    try {
+      const L = await this.ensureLeaflet();
+      if (!document.body.contains(hostEl)) return;
+
+      if (this._instances[mapId]?.map) {
+        try { this._instances[mapId].map.remove(); } catch (_) {}
+      }
+
+      const map = L.map(hostEl, {
+        center: [cfg.lat, cfg.lon],
+        zoom: cfg.zoom || 16,
+        zoomControl: true,
+        attributionControl: true
+      });
+
+      const satLayer = L.tileLayer(
+        'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+        { maxNativeZoom: 18, maxZoom: 20, attribution: 'Esri World Imagery' }
+      ).addTo(map);
+
+      const labelsLayer = L.tileLayer(
+        'https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
+        { maxNativeZoom: 18, maxZoom: 20, opacity: 0.9 }
+      ).addTo(map);
+
+      const osmLayer = L.tileLayer(
+        'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+        { maxZoom: 19, attribution: 'OpenStreetMap' }
+      );
+
+      const centerMarker = L.circleMarker([cfg.lat, cfg.lon], {
+        radius: 6,
+        color: '#ffffff',
+        weight: 2,
+        fillColor: '#3b82f6',
+        fillOpacity: 0.95
+      }).addTo(map).bindPopup(MD.escapeHtml(cfg.label || 'Location'));
+
+      const state = {
+        mapId,
+        map,
+        cfg,
+        satLayer,
+        labelsLayer,
+        osmLayer,
+        centerMarker,
+        layerMode: 'hybrid',
+        drawMode: false,
+        points: [],
+        markers: [],
+        polygon: null
+      };
+
+      map.on('click', (e) => {
+        if (!state.drawMode) return;
+        this.addCorner(mapId, e.latlng);
+      });
+
+      this._instances[mapId] = state;
+      hostEl.dataset.earthInit = '1';
+
+      setTimeout(() => {
+        try { map.invalidateSize(); } catch (_) {}
+      }, 220);
+    } catch (err) {
+      hostEl.dataset.earthInit = 'err';
+      hostEl.innerHTML = `<div style="padding:18px;font-size:12.5px;color:#f87171">नकाशा लोड झाला नाही: ${MD.escapeHtml(err.message)}</div>`;
+    }
+  },
+
+  toggleDraw(mapId) {
+    const st = this._instances[mapId];
+    if (!st) return;
+    st.drawMode = !st.drawMode;
+    const btn = document.getElementById(`btn-draw-${mapId}`);
+    if (btn) {
+      btn.classList.toggle('active', st.drawMode);
+      btn.textContent = st.drawMode ? '✅ कोपरे टॅप करा (चालू)' : '📐 शेत मोजा (कोपरे टॅप करा)';
+    }
+    st.map.getContainer().style.cursor = st.drawMode ? 'crosshair' : '';
+    if (st.drawMode) {
+      App.toast('नकाशावर शेताच्या ४ कोपऱ्यांवर बोटाने टॅप करा.');
+    }
+  },
+
+  addCorner(mapId, latlng) {
+    const st = this._instances[mapId];
+    if (!st || !window.L) return;
+    st.points.push({ lat: latlng.lat, lng: latlng.lng });
+    const idx = st.points.length;
+    const pin = window.L.divIcon({
+      className: 'tc-earth-corner-pin',
+      html: String(idx),
+      iconSize: [22, 22],
+      iconAnchor: [11, 11]
+    });
+    const m = window.L.marker([latlng.lat, latlng.lng], { icon: pin, draggable: true }).addTo(st.map);
+    m.on('drag', (ev) => {
+      const pos = ev.target.getLatLng();
+      st.points[idx - 1] = { lat: pos.lat, lng: pos.lng };
+      this._redrawPolygon(mapId);
+    });
+    st.markers.push(m);
+    this._redrawPolygon(mapId);
+  },
+
+  undoCorner(mapId) {
+    const st = this._instances[mapId];
+    if (!st || st.points.length === 0) return;
+    st.points.pop();
+    const m = st.markers.pop();
+    if (m) st.map.removeLayer(m);
+    this._redrawPolygon(mapId);
+  },
+
+  clearPolygon(mapId) {
+    const st = this._instances[mapId];
+    if (!st) return;
+    st.points = [];
+    st.markers.forEach((m) => st.map.removeLayer(m));
+    st.markers = [];
+    if (st.polygon) {
+      st.map.removeLayer(st.polygon);
+      st.polygon = null;
+    }
+    const bar = document.getElementById(`measure-${mapId}`);
+    if (bar) bar.classList.add('hidden');
+    const rep = document.getElementById(`report-${mapId}`);
+    if (rep) { rep.classList.add('hidden'); rep.innerHTML = ''; }
+  },
+
+  _redrawPolygon(mapId) {
+    const st = this._instances[mapId];
+    if (!st || !window.L) return;
+    if (st.polygon) {
+      st.map.removeLayer(st.polygon);
+      st.polygon = null;
+    }
+    const bar = document.getElementById(`measure-${mapId}`);
+    if (st.points.length >= 2) {
+      const latlngs = st.points.map((p) => [p.lat, p.lng]);
+      st.polygon = st.points.length >= 3
+        ? window.L.polygon(latlngs, { color: '#22c55e', weight: 2.5, fillColor: '#22c55e', fillOpacity: 0.24 }).addTo(st.map)
+        : window.L.polyline(latlngs, { color: '#22c55e', weight: 2.5, dashArray: '6,4' }).addTo(st.map);
+    }
+
+    if (!bar) return;
+    if (st.points.length === 0) {
+      bar.classList.add('hidden');
+      return;
+    }
+    bar.classList.remove('hidden');
+    const perim = Math.round(this.calcPerimeterM(st.points));
+    if (st.points.length < 3) {
+      bar.innerHTML = `<span>📍 ${st.points.length} कोपरे निवडले — क्षेत्र मोजण्यासाठी किमान ३ कोपरे टॅप करा (लांबी: ${perim} मी.)</span>`;
+      return;
+    }
+    const sqM = this.calcPolygonAreaSqM(st.points);
+    const area = this.formatAreaText(sqM);
+    const cLat = st.points.reduce((a, p) => a + p.lat, 0) / st.points.length;
+    const cLon = st.points.reduce((a, p) => a + p.lng, 0) / st.points.length;
+
+    const geLink = document.getElementById(`ge-link-${mapId}`);
+    if (geLink) geLink.href = this.buildGoogleEarthUrl(cLat, cLon);
+
+    bar.innerHTML = `
+      <div>
+        <strong>🌾 मोजलेलं क्षेत्र: ${area.acres} एकर</strong>
+        <span style="color:var(--text-secondary)"> (${area.hectares} हेक्टर &bull; ${area.guntha} गुंठे &bull; परिमिती ${perim} मी.)</span>
+      </div>
+      <button type="button" class="tc-earth-btn primary" onclick="EarthMapWidget.analyzeMarkedFarm('${mapId}')">
+        📊 या शेताचं विश्लेषण करा
+      </button>
+    `;
+  },
+
+  cycleLayer(mapId) {
+    const st = this._instances[mapId];
+    if (!st) return;
+    const modes = ['hybrid', 'satellite', 'street'];
+    const next = modes[(modes.indexOf(st.layerMode) + 1) % modes.length];
+    st.layerMode = next;
+    [st.satLayer, st.labelsLayer, st.osmLayer].forEach((ly) => {
+      if (st.map.hasLayer(ly)) st.map.removeLayer(ly);
+    });
+    if (next === 'hybrid') {
+      st.satLayer.addTo(st.map);
+      st.labelsLayer.addTo(st.map);
+    } else if (next === 'satellite') {
+      st.satLayer.addTo(st.map);
+    } else {
+      st.osmLayer.addTo(st.map);
+    }
+    const btn = document.getElementById(`btn-layer-${mapId}`);
+    const lbls = { hybrid: '🛰️ Hybrid', satellite: '🌍 Satellite', street: '🗺️ Road Map' };
+    if (btn) btn.textContent = lbls[next];
+  },
+
+  async searchVillage(mapId) {
+    const st = this._instances[mapId];
+    const inp = document.getElementById(`search-${mapId}`);
+    const q = (inp?.value || '').trim();
+    if (!st || !q) return;
+    App.toast(`"${q}" शोधत आहे...`);
+    try {
+      const geo = await ConnectorsEngine._geocodePlace(q);
+      if (!geo) {
+        App.toast(`"${q}" सापडले नाही. गावाच्या नावासोबत जिल्हा टाकून बघा.`);
+        return;
+      }
+      st.map.setView([geo.lat, geo.lon], 16);
+      st.centerMarker.setLatLng([geo.lat, geo.lon]).setPopupContent(MD.escapeHtml(geo.label)).openPopup();
+      const geLink = document.getElementById(`ge-link-${mapId}`);
+      if (geLink) geLink.href = this.buildGoogleEarthUrl(geo.lat, geo.lon);
+      const gmLink = document.getElementById(`gm-link-${mapId}`);
+      if (gmLink) gmLink.href = this.buildGoogleMapsSatUrl(geo.lat, geo.lon);
+      App.toast(`📍 ${geo.label}`);
+    } catch (err) {
+      App.toast(err.message);
+    }
+  },
+
+  async analyzeMarkedFarm(mapId) {
+    const st = this._instances[mapId];
+    const rep = document.getElementById(`report-${mapId}`);
+    if (!st || st.points.length < 3 || !rep) return;
+
+    rep.classList.remove('hidden');
+    rep.innerHTML = '⏳ निवडलेल्या शेताच्या कोपऱ्यांवरून उंची, उतार आणि मातीतील ओलावा तपासत आहे...';
+
+    try {
+      const sqM = this.calcPolygonAreaSqM(st.points);
+      const area = this.formatAreaText(sqM);
+      const cLat = st.points.reduce((a, p) => a + p.lat, 0) / st.points.length;
+      const cLon = st.points.reduce((a, p) => a + p.lng, 0) / st.points.length;
+
+      const lats = [...st.points.map((p) => p.lat), cLat].map((n) => n.toFixed(6)).join(',');
+      const lons = [...st.points.map((p) => p.lng), cLon].map((n) => n.toFixed(6)).join(',');
+
+      const [elevRes, wxRes] = await Promise.all([
+        fetch(`https://api.open-meteo.com/v1/elevation?latitude=${lats}&longitude=${lons}`).then((r) => r.json()).catch(() => null),
+        fetch(`https://api.open-meteo.com/v1/forecast?latitude=${cLat.toFixed(5)}&longitude=${cLon.toFixed(5)}&current=temperature_2m,relative_humidity_2m,wind_speed_10m,soil_moisture_0_to_1cm,soil_moisture_3_to_9cm,soil_moisture_9_to_27cm&daily=precipitation_probability_max,wind_speed_10m_max&timezone=auto&forecast_days=3`).then((r) => r.json())
+      ]);
+
+      const elevs = Array.isArray(elevRes?.elevation) ? elevRes.elevation : [];
+      let elevText = 'उपलब्ध नाही';
+      let slopeText = 'उपलब्ध नाही';
+      if (elevs.length >= 3) {
+        const cornerElevs = elevs.slice(0, st.points.length);
+        const minE = Math.min(...cornerElevs);
+        const maxE = Math.max(...cornerElevs);
+        const minIdx = cornerElevs.indexOf(minE);
+        const maxIdx = cornerElevs.indexOf(maxE);
+        const diff = maxE - minE;
+        const dist = window.L.latLng(st.points[minIdx].lat, st.points[minIdx].lng)
+          .distanceTo(window.L.latLng(st.points[maxIdx].lat, st.points[maxIdx].lng)) || 100;
+        const slopePct = (diff / dist) * 100;
+        elevText = `${Math.round(elevs[elevs.length - 1])} मी. (किमान ${Math.round(minE)} – कमाल ${Math.round(maxE)} मी.)`;
+        slopeText = `${slopePct.toFixed(1)}% (कोपरा ${maxIdx + 1} → कोपरा ${minIdx + 1} कडे निचरा)`;
+      }
+
+      const cur = wxRes?.current || {};
+      const mTop = cur.soil_moisture_0_to_1cm != null ? `${Math.round(cur.soil_moisture_0_to_1cm * 100)}%` : '—';
+      const mMid = cur.soil_moisture_3_to_9cm != null ? `${Math.round(cur.soil_moisture_3_to_9cm * 100)}%` : '—';
+      const mRoot = cur.soil_moisture_9_to_27cm != null ? `${Math.round(cur.soil_moisture_9_to_27cm * 100)}%` : '—';
+      const windNow = Math.round(cur.wind_speed_10m ?? 0);
+      const rainToday = wxRes?.daily?.precipitation_probability_max?.[0] ?? 0;
+      const sprayOk = windNow <= 15 && rainToday <= 25 ? '✅ फवारणीसाठी सध्या योग्य हवामान' : (windNow <= 22 && rainToday <= 50 ? '⚠️ सकाळी लवकरच फवारणी करा' : '❌ वारा/पावसामुळे सध्या फवारणी टाळा');
+
+      rep.innerHTML = `
+        <div style="font-weight:600;margin-bottom:6px">📍 निवडलेल्या शेताचा लाईव्ह रिपोर्ट (${cLat.toFixed(5)}, ${cLon.toFixed(5)})</div>
+        <div>• <strong>क्षेत्रफळ:</strong> ${area.acres} एकर (${area.hectares} हेक्टर / ${area.guntha} गुंठे)</div>
+        <div>• <strong>समुद्रसपाटीपासून उंची:</strong> ${MD.escapeHtml(elevText)}</div>
+        <div>• <strong>जमिनीचा उतार व निचरा:</strong> ${MD.escapeHtml(slopeText)}</div>
+        <div>• <strong>मातीतील ओलावा:</strong> वरचा थर ${mTop} &bull; ३–९ सेमी ${mMid} &bull; मुळांचा थर (९–२७ सेमी) ${mRoot}</div>
+        <div>• <strong>फवारणी स्थिती:</strong> ${sprayOk} (वारा ${windNow} km/h, पावसाची शक्यता ${rainToday}%)</div>
+      `;
+    } catch (err) {
+      rep.innerHTML = `⚠️ विश्लेषण करताना अडचण आली: ${MD.escapeHtml(err.message)}`;
+    }
+  },
+
+  openFullMapper(lat, lon, label) {
+    const modalMapId = `earth-modal-${Date.now()}`;
+    const cfgStr = encodeURIComponent(JSON.stringify({ lat: Number(lat), lon: Number(lon), label: String(label || 'Farm'), zoom: 17 }));
+    App.openModal(`🛰️ शेत मोजणी नकाशा — ${label || ''}`, `
+      <div class="tc-earth-search-bar" style="border-radius:10px;margin-bottom:8px;border:1px solid var(--border-subtle)">
+        <input id="search-${modalMapId}" type="text" placeholder="गावाचं नाव शोधा (उदा. पाटणसावंगी नागपूर)..." onkeydown="if(event.key==='Enter'){EarthMapWidget.searchVillage('${modalMapId}')}" />
+        <button type="button" class="tc-earth-btn primary" onclick="EarthMapWidget.searchVillage('${modalMapId}')">शोधा</button>
+      </div>
+      <div id="${modalMapId}" class="tc-earth-map-host fullscreen-mode" data-earth-init="0" data-earth-cfg="${cfgStr}" style="border-radius:12px;overflow:hidden"></div>
+      <div class="tc-earth-toolbar" style="border-radius:10px;margin-top:8px">
+        <button type="button" id="btn-draw-${modalMapId}" class="tc-earth-btn" onclick="EarthMapWidget.toggleDraw('${modalMapId}')">📐 शेत मोजा (कोपरे टॅप करा)</button>
+        <button type="button" class="tc-earth-btn" onclick="EarthMapWidget.undoCorner('${modalMapId}')">↩️ Undo</button>
+        <button type="button" class="tc-earth-btn" onclick="EarthMapWidget.clearPolygon('${modalMapId}')">🗑️ पुसा</button>
+        <button type="button" id="btn-layer-${modalMapId}" class="tc-earth-btn" onclick="EarthMapWidget.cycleLayer('${modalMapId}')">🛰️ Hybrid</button>
+      </div>
+      <div id="measure-${modalMapId}" class="tc-earth-measure-bar hidden" style="border-radius:10px;margin-top:8px"></div>
+      <div id="report-${modalMapId}" class="tc-earth-live-report hidden" style="border-radius:10px;margin-top:8px"></div>
+    `);
+    setTimeout(() => {
+      const el = document.getElementById(modalMapId);
+      if (el) this.mountHost(el);
+    }, 100);
+  }
+};
+
+/* ---------- Gemini Function Calling Declarations & Live Tool Executors ---------- */
+const ConnectorsEngine = {
+  _declarationsMap: {
+    notebooklm: [
+      {
+        name: 'list_cherry_notebooks',
+        description: 'List all notebooks stored in the user Cherry AI Notebooks workspace along with source counts and source names. Use when the user asks what notebooks they have or uses @NotebookLM without specifying a notebook.',
+        parameters: {
+          type: 'OBJECT',
+          properties: {}
+        }
+      },
+      {
+        name: 'query_cherry_notebook',
+        description: 'Search and retrieve grounded content from the user Cherry Notebooks (text notes, web links, YouTube notes, and PDFs) to answer a question strictly from notebook sources. Use whenever the user uses @NotebookLM, @Notebook, or @NB to ask a question from their notebooks.',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            query: { type: 'STRING', description: 'The question or keywords to search inside notebook sources' },
+            notebookName: { type: 'STRING', description: 'Optional notebook title to restrict search to a specific notebook (leave empty to search all notebooks)' }
+          },
+          required: ['query']
+        }
+      },
+      {
+        name: 'create_or_add_notebook_note',
+        description: 'Create a new Cherry Notebook or add a text/web/YouTube source note into an existing Cherry Notebook when the user explicitly asks to create a notebook or save a note via @NotebookLM.',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            notebookTitle: { type: 'STRING', description: 'Title of the notebook to create or add the source into' },
+            sourceTitle: { type: 'STRING', description: 'Optional title of the note/source to add' },
+            sourceContent: { type: 'STRING', description: 'Optional text content or URL to save inside the notebook' },
+            category: { type: 'STRING', description: 'Either "ideas" or "study" (default "ideas")' }
+          },
+          required: ['notebookTitle']
+        }
+      }
+    ],
+    earth: [
+      {
+        name: 'get_earth_agri_insights',
+        description: 'Open interactive satellite map with farm polygon area measurement tool, direct Google Earth 3D / Mahabhulekh / BhuNaksha links, real soil moisture (0-27cm), elevation, terrain slope/drainage, and 7-day agricultural weather + spraying advisory. Use for @Earth, @Agri, satellite map, farm analysis, soil moisture, elevation, slope, or spray timing.',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            location: { type: 'STRING', description: 'Village, taluka, city, or area name in India/world (e.g. "Patansawangi Nagpur", "Katol Nagpur", "Nashik")' },
+            crop: { type: 'STRING', description: 'Optional crop name (e.g. "soybean", "cotton", "orange", "wheat") for tailored agro advisory' }
+          },
+          required: ['location']
+        }
+      },
+      {
+        name: 'get_apmc_mandi_rates',
+        description: 'Fetch latest Maharashtra APMC / Agmarknet mandi market rates (Minimum, Maximum, Modal price in INR per quintal) using live Google Search grounding. Use whenever the user asks for bajarbhav, mandi rates, APMC prices, or crop market rates with @Agri or @Earth.',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            crop: { type: 'STRING', description: 'Crop name (e.g. "Soybean", "Cotton", "Tur", "Orange", "Onion", "Wheat", "Chana")' },
+            marketOrDistrict: { type: 'STRING', description: 'District or APMC market name in Maharashtra (e.g. "Nagpur", "Kalmeshwar", "Katol", "Amravati", "Lasalgaon")' }
+          },
+          required: ['crop']
+        }
+      }
+    ],
+    youtube: {
+      name: 'search_youtube',
+      description: 'Search YouTube videos using YouTube Data API v3. Use when the user asks for videos, tutorials, songs, or uses @YouTube.',
+      parameters: {
+        type: 'OBJECT',
+        properties: {
+          query: { type: 'STRING', description: 'Search query for YouTube videos' },
+          maxResults: { type: 'INTEGER', description: 'Number of videos to return (1 to 6, default 4)' }
+        },
+        required: ['query']
+      }
+    },
+    gmail: {
+      name: 'search_gmail',
+      description: 'Search and read snippets of the user Gmail inbox. Use when user asks about emails, messages, bills, or uses @Gmail.',
+      parameters: {
+        type: 'OBJECT',
+        properties: {
+          query: { type: 'STRING', description: 'Gmail search query (e.g. "from:amazon", "is:unread", "invoice", or empty for latest emails)' },
+          maxResults: { type: 'INTEGER', description: 'Max emails to fetch (1 to 8, default 5)' }
+        },
+        required: ['query']
+      }
+    },
+    drive: {
+      name: 'search_drive',
+      description: 'Search files and documents in the user Google Drive. Use when user asks to find Drive files or uses @Drive.',
+      parameters: {
+        type: 'OBJECT',
+        properties: {
+          query: { type: 'STRING', description: 'File name keyword to search in Google Drive' },
+          maxResults: { type: 'INTEGER', description: 'Max files to return (1 to 10, default 6)' }
+        },
+        required: ['query']
+      }
+    },
+    calendar: {
+      name: 'list_calendar_events',
+      description: 'List upcoming events from the user Google Calendar. Use when user asks about schedule, meetings, appointments, or uses @Calendar.',
+      parameters: {
+        type: 'OBJECT',
+        properties: {
+          query: { type: 'STRING', description: 'Optional keyword filter for events' },
+          daysAhead: { type: 'INTEGER', description: 'Number of days ahead to check (default 7)' }
+        }
+      }
+    },
+    docs: {
+      name: 'read_google_doc',
+      description: 'Find and read text content of a Google Doc by title or document ID. Use when user asks to summarize/read a Google Doc or uses @Docs.',
+      parameters: {
+        type: 'OBJECT',
+        properties: {
+          queryOrDocId: { type: 'STRING', description: 'Google Doc title to search for, or exact Google Doc ID' }
+        },
+        required: ['queryOrDocId']
+      }
+    },
+    maps: {
+      name: 'search_maps_places',
+      description: 'Search places, restaurants, nurseries, shops, addresses, and locations on Google Maps. Use when user asks for places or uses @Maps.',
+      parameters: {
+        type: 'OBJECT',
+        properties: {
+          query: { type: 'STRING', description: 'Place search query including city/area (e.g. "plant nursery in Nagpur", "cafes near Sitabuldi Nagpur")' }
+        },
+        required: ['query']
+      }
+    },
+    weather: {
+      name: 'get_weather',
+      description: 'Get live current weather and 3-day forecast for any city. Use when user asks about temperature, rain, weather, or uses @Weather.',
+      parameters: {
+        type: 'OBJECT',
+        properties: {
+          city: { type: 'STRING', description: 'City name (e.g. "Nagpur", "Pune", "Mumbai")' }
+        },
+        required: ['city']
+      }
+    },
+    hisob: [
+      {
+        name: 'hisob_add_entry',
+        description: 'Save a daily expense or income entry (including farm/fertilizer/household/business expenses) into local Hisob Diary. Use whenever the user reports spending or earning money (e.g. "खत ₹2000", "डीझेल 500 खर्च", "दूध 120", "धान्य विक्री उत्पन्न 15000") or uses @Hisob.',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            type: { type: 'STRING', description: 'Either "expense" (खर्च) or "income" (उत्पन्न), default "expense"' },
+            amount: { type: 'NUMBER', description: 'Numeric rupee amount (e.g. 2000)' },
+            category: { type: 'STRING', description: 'Category in Marathi/English (e.g. "शेती / खत", "घरखर्च", "व्यापार", "प्रवास / पेट्रोल", "आरोग्य", "उत्पन्न", "इतर")' },
+            note: { type: 'STRING', description: 'Short item/description note (e.g. "खत DAP गोणी", "भाजीपाला")' },
+            date: { type: 'STRING', description: 'Optional YYYY-MM-DD date; leave empty for today' }
+          },
+          required: ['amount', 'note']
+        }
+      },
+      {
+        name: 'hisob_get_report',
+        description: 'Retrieve saved Hisob expense & income records, calculate totals by category, and return data for a visual chart. Use whenever user asks "हिशोब दाखव", "आजचा हिशोब", "या महिन्याचा खर्च", or uses @Hisob to view summary.',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            period: { type: 'STRING', description: 'Filter period: "today", "week", "month", or "all" (default "month")' },
+            category: { type: 'STRING', description: 'Optional category keyword filter' }
+          }
+        }
+      },
+      {
+        name: 'hisob_delete_entry',
+        description: 'Delete the most recent Hisob entry or a specific entry by ID when user asks to undo/delete a logged expense.',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            deleteLast: { type: 'BOOLEAN', description: 'Set true to remove the latest logged entry' },
+            entryId: { type: 'STRING', description: 'Optional specific entry ID to delete' }
+          }
+        }
+      }
+    ],
+    phone: {
+      name: 'phone_action',
+      description: 'Trigger native Android phone actions via deep links / Intents: place a phone call (tel:), open WhatsApp chat with prefilled message (wa.me), open SMS, set an Android Alarm, or save/list quick contacts. Use for @Phone, @Call, @WhatsApp, @Alarm, @SMS, or requests like "आईला कॉल लाव", "WhatsApp मेसेज कर", "सकाळी ६ चा अलार्म लाव".',
+      parameters: {
+        type: 'OBJECT',
+        properties: {
+          action: { type: 'STRING', description: 'One of: "call", "whatsapp", "sms", "alarm", "save_contact", "list_contacts"' },
+          contactName: { type: 'STRING', description: 'Contact name in Marathi or English (e.g. "आई", "भाऊ", "Raj")' },
+          phoneNumber: { type: 'STRING', description: 'Phone number with or without country code (e.g. "9822012345" or "+919822012345")' },
+          message: { type: 'STRING', description: 'Message text for WhatsApp or SMS' },
+          alarmHour: { type: 'INTEGER', description: '24-hour clock hour (0-23) for alarm' },
+          alarmMinute: { type: 'INTEGER', description: 'Minutes (0-59) for alarm' },
+          alarmLabel: { type: 'STRING', description: 'Label/title for the alarm (e.g. "सकाळचा व्यायाम")' }
+        },
+        required: ['action']
+      }
+    },
+    wiki: {
+      name: 'search_wikipedia',
+      description: 'Search and fetch detailed factual articles from English and/or Marathi Wikipedia REST API (zero-key). Use whenever user asks for encyclopedic info, biography, history, science topic, or uses @Wiki / @Wikipedia.',
+      parameters: {
+        type: 'OBJECT',
+        properties: {
+          query: { type: 'STRING', description: 'Topic or article name to search on Wikipedia (English or Marathi)' },
+          lang: { type: 'STRING', description: 'Language edition: "en" (English), "mr" (Marathi), or "both" (default "both")' }
+        },
+        required: ['query']
+      }
+    },
+    indiainfo: [
+      {
+        name: 'lookup_india_pincode',
+        description: 'Look up any 6-digit Indian Postal PIN Code or post office name using api.postalpincode.in. Returns post office branches, taluka/block, district, division, region, delivery status, and state. Use for @IndiaInfo, @Pin, @Pincode, or PIN code queries.',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            query: { type: 'STRING', description: '6-digit Indian PIN code (e.g. "440002", "411001") or post office / area name (e.g. "Patansawangi", "Mahal")' }
+          },
+          required: ['query']
+        }
+      },
+      {
+        name: 'lookup_india_ifsc',
+        description: 'Look up any 11-character Indian Bank IFSC Code using Razorpay public IFSC API (ifsc.razorpay.com). Returns exact Bank name, Branch, Address, City, District, State, MICR, Contact, and UPI/IMPS/NEFT/RTGS support. Use for @IndiaInfo, @IFSC, or bank IFSC queries.',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            ifsc: { type: 'STRING', description: '11-character Indian bank IFSC code (e.g. "SBIN0000432", "HDFC0000102")' }
+          },
+          required: ['ifsc']
+        }
+      }
+    ],
+    finance: {
+      name: 'convert_currency_live',
+      description: 'Convert currencies and check live or historical foreign exchange (FX) rates using free api.frankfurter.app (ECB rates, zero-key). Use for @Finance, @Currency, @FX, or currency conversion questions like USD to INR, EUR to INR, GBP to INR.',
+      parameters: {
+        type: 'OBJECT',
+        properties: {
+          amount: { type: 'NUMBER', description: 'Numeric amount to convert (default 1)' },
+          from: { type: 'STRING', description: '3-letter ISO source currency code (e.g. "USD", "INR", "EUR", "GBP", "JPY")' },
+          to: { type: 'STRING', description: '3-letter ISO target currency code or comma-separated codes (e.g. "INR" or "INR,EUR,GBP")' },
+          date: { type: 'STRING', description: 'Optional historical date in YYYY-MM-DD format; leave empty for latest live rate' }
+        },
+        required: ['from', 'to']
+      }
+    },
+    github: [
+      {
+        name: 'search_github',
+        description: 'Search public GitHub repositories or issues. Use when user searches for repos, projects, or uses @GitHub.',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            query: { type: 'STRING', description: 'GitHub search query (e.g. "esp32 hydroponics", "user:raj123sachin-arch")' },
+            type: { type: 'STRING', description: 'Either "repositories" or "issues" (default "repositories")' }
+          },
+          required: ['query']
+        }
+      },
+      {
+        name: 'github_list_repo_files',
+        description: 'List files and folders inside any public GitHub repository path using GitHub REST API (zero-key). Use when user wants to browse a GitHub repo structure or find files inside owner/repo.',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            owner: { type: 'STRING', description: 'GitHub username or org (e.g. "raj123sachin-arch", "facebook")' },
+            repo: { type: 'STRING', description: 'Repository name (e.g. "My---gemini", "react")' },
+            path: { type: 'STRING', description: 'Optional folder path inside repo (leave empty for root directory)' },
+            branch: { type: 'STRING', description: 'Optional branch name (leave empty for default branch)' }
+          },
+          required: ['owner', 'repo']
+        }
+      },
+      {
+        name: 'github_read_repo_file',
+        description: 'Read the full text/code contents of a specific file inside any public GitHub repository using GitHub REST API (zero-key). Use whenever user asks to read, inspect, review, or explain a file from a GitHub repo.',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            owner: { type: 'STRING', description: 'GitHub username or org (e.g. "raj123sachin-arch")' },
+            repo: { type: 'STRING', description: 'Repository name (e.g. "My---gemini")' },
+            path: { type: 'STRING', description: 'Exact file path inside the repo (e.g. "README.md", "index.html", "src/app.js")' },
+            branch: { type: 'STRING', description: 'Optional branch name (leave empty for default branch)' }
+          },
+          required: ['owner', 'repo', 'path']
+        }
+      }
+    ],
+    notion: {
+      name: 'search_notion',
+      description: 'Search Notion workspace pages and databases. Use when user asks about Notion notes or uses @Notion.',
+      parameters: {
+        type: 'OBJECT',
+        properties: {
+          query: { type: 'STRING', description: 'Search keyword for Notion pages' }
+        },
+        required: ['query']
+      }
+    }
+  },
+
+  _fnToConnectorId: {
+    list_cherry_notebooks: 'notebooklm',
+    query_cherry_notebook: 'notebooklm',
+    create_or_add_notebook_note: 'notebooklm',
+    get_earth_agri_insights: 'earth',
+    get_apmc_mandi_rates: 'earth',
+    search_youtube: 'youtube',
+    search_gmail: 'gmail',
+    search_drive: 'drive',
+    list_calendar_events: 'calendar',
+    read_google_doc: 'docs',
+    search_maps_places: 'maps',
+    get_weather: 'weather',
+    hisob_add_entry: 'hisob',
+    hisob_get_report: 'hisob',
+    hisob_delete_entry: 'hisob',
+    phone_action: 'phone',
+    search_wikipedia: 'wiki',
+    lookup_india_pincode: 'indiainfo',
+    lookup_india_ifsc: 'indiainfo',
+    convert_currency_live: 'finance',
+    search_github: 'github',
+    github_list_repo_files: 'github',
+    github_read_repo_file: 'github',
+    search_notion: 'notion'
+  },
+
+  _intentPatterns: {
+    notebooklm: /\b(notebooklm|my\s+notebooks?|cherry\s+notebook)\b|(नोटबुकएलएम|नोटबुकमधून|नोटबुकमध्ये|माझ्या\s*नोटबुक|माझे\s*नोटबुक)/i,
+    earth: /\b(google\s*earth|satellite|soil\s*moisture|apmc|mandi|bajarbhav|mahabhulekh|bhunaksha|7\/12|slope|elevation|spray\s*weather|acre|hectare|guntha)\b|(गुगल\s*अर्थ|सॅटेलाईट|उपग्रह|शेत\s*मोज|महाभूलेख|भू-नकाशा|बाजारभाव|बाजार\s*समिती|मातीतील\s*ओलावा|फवारणी|एकर|गुंठे)/i,
+    youtube: /\b(youtube|yt|video|videos|watch|tutorial|song)\b|(युट्यूब|यूट्यूब|व्हिडिओ|गाणं|गाणे)/i,
+    gmail: /\b(gmail|email|emails|inbox|mail|mails)\b|(जीमेल|ईमेल|मेल)/i,
+    drive: /\b(google\s*drive|drive\s*files?|my\s*drive)\b|(गुगल\s*ड्राईव्ह|ड्राईव्ह)/i,
+    calendar: /\b(calendar|schedule|meeting|meetings|events?|appointment)\b|(कॅलेंडर|मीटिंग|वेळापत्रक)/i,
+    docs: /\b(google\s*docs?|gdoc)\b|(गुगल\s*डॉक)/i,
+    maps: /\b(google\s*maps?|directions?|nearby|near\s+me|location|address|route)\b|(नकाशा|मॅप|जवळच|जवळचे|ठिकाण|पत्ता)/i,
+    weather: /\b(weather|temperature|forecast|rain|humidity|climate\s+today)\b|(हवामान|तापमान|पाऊस|थंडी|उष्णता)/i,
+    hisob: /\b(hisob|kharch|expense|expenses|income|ledger|budget\s*log)\b|(हिशोब|हिशेब|खर्च|उत्पन्न|खत\s*₹?\d+|₹\s*\d+\s*(?:खर्च|दिले|मिळाले|उत्पन्न))/i,
+    phone: /\b(call\s+\w+|dial\s+\d+|whatsapp|send\s+sms|set\s+alarm|wake\s+me\s+at)\b|(कॉल\s*लाव|फोन\s*लाव|व्हॉट्सॲप|वॉट्सॲप|अलार्म\s*लाव|गजर\s*लाव|मेसेज\s*कर)/i,
+    wiki: /\b(wikipedia|wiki)\b|(विकिपीडिया|विकी)/i,
+    indiainfo: /\b(pin\s*code|pincode|postal\s*code|post\s*office|ifsc|\d{6}\b|[A-Z]{4}0[A-Z0-9]{6}\b)\b|(पिन\s*कोड|पिनकोड|पोस्ट\s*ऑफिस|आयएफएससी)/i,
+    finance: /\b(currency|exchange\s*rate|forex|convert\s+\d+|usd\s+to\s+inr|inr\s+to\s+usd|eur\s+to\s+inr|gbp\s+to\s+inr|dollar\s+rate|euro\s+rate)\b|(करन्सी|विनिमय\s*दर|डॉलर\s*भाव|डॉलर\s*दर|रुपये\s*किती)/i,
+    github: /\b(github|github\.com|repo|repos|repository|pull\s*request)\b|(गिटहब|रेपॉझिटरी)/i,
+    notion: /\b(notion)\b|(नोशन)/i
+  },
+
+  _getDeclsForId(id) {
+    const d = this._declarationsMap[id];
+    if (!d) return [];
+    return Array.isArray(d) ? d : [d];
+  },
+
+  parseMentions(text) {
+    const found = [];
+    const raw = String(text || '');
+    for (const d of CONNECTOR_DEFS) {
+      const handles = [d.handle, ...(d.aliases || [])];
+      if (handles.some((h) => new RegExp(`(^|\\s)${h}\\b`, 'i').test(raw))) {
+        found.push(d.id);
+      }
+    }
+    return found;
+  },
+
+  extractUrls(text) {
+    const matches = String(text || '').match(/https?:\/\/[^\s<>()"'\]]+/gi) || [];
+    return [...new Set(matches.map((u) => u.replace(/[.,;:!?]+$/, '')))];
+  },
+
+  resolveToolPlan(userText) {
+    const raw = String(userText || '');
+    const mentions = this.parseMentions(raw);
+
+    // 1. Explicit Built-in Paid Gemini Tool @Mentions (highest priority)
+    if (mentions.includes('imagegen')) {
+      if (!ConnectorsStore.isEnabled('imagegen')) App.toast('@ImageGen सध्या OFF आहे — तरीही इमेज बनवत आहे.');
+      return { mode: 'image_gen', declarations: [], forced: ['imagegen'] };
+    }
+    if (mentions.includes('coderun')) {
+      if (!ConnectorsStore.isEnabled('coderun')) App.toast('@CodeRun सध्या OFF आहे — तरीही Python Code Execution चालवत आहे.');
+      return { mode: 'code_execution', declarations: [], forced: ['coderun'] };
+    }
+    if (mentions.includes('webreader')) {
+      if (!ConnectorsStore.isEnabled('webreader')) App.toast('@WebReader सध्या OFF आहे — तरीही लिंक वाचत आहे.');
+      return { mode: 'web_reader', declarations: [], forced: ['webreader'], urls: this.extractUrls(raw) };
+    }
+    if (mentions.length === 1 && mentions[0] === 'search') {
+      return { mode: 'search', declarations: [], forced: ['search'] };
+    }
+
+    // 2. Explicit Function-Calling @Mentions
+    const builtInIds = new Set(['search', 'coderun', 'webreader', 'imagegen']);
+    const fnMentions = mentions.filter((id) => !builtInIds.has(id) && this._declarationsMap[id]);
+    if (fnMentions.length > 0) {
+      const disabledNames = fnMentions
+        .filter((id) => !ConnectorsStore.isEnabled(id))
+        .map((id) => CONNECTOR_DEFS.find((d) => d.id === id)?.handle || id);
+      if (disabledNames.length > 0) {
+        App.toast(`${disabledNames.join(', ')} सध्या OFF आहे — Connectors मधून ON कर (तरीही प्रयत्न करत आहे).`);
+      }
+      return {
+        mode: 'functions',
+        declarations: fnMentions.flatMap((id) => this._getDeclsForId(id)),
+        forced: fnMentions
+      };
+    }
+
+    // 3. Smart Auto-Trigger for @WebReader when user pastes a direct webpage URL
+    const urls = this.extractUrls(raw).filter((u) => !/(youtube\.com|youtu\.be|github\.com)/i.test(u));
+    if (urls.length > 0 && ConnectorsStore.isEnabled('webreader')) {
+      return { mode: 'web_reader', declarations: [], forced: ['webreader'], urls };
+    }
+
+    // 4. Smart Auto-Trigger for @CodeRun when user asks for Python execution / exact math verification
+    if (ConnectorsStore.isEnabled('coderun') && /\b(code\s*execution|run\s*python|python\s*code\s*run|execute\s*python)\b|(पायथन\s*चालव|कोड\s*रन\s*कर)/i.test(raw)) {
+      return { mode: 'code_execution', declarations: [], forced: ['coderun'] };
+    }
+
+    // 5. Function-Calling Auto Intent Matching
+    const activeFnIds = CONNECTOR_DEFS
+      .filter((d) => !builtInIds.has(d.id) && ConnectorsStore.isEnabled(d.id) && this._declarationsMap[d.id])
+      .map((d) => d.id);
+
+    if (activeFnIds.length === 0) {
+      return { mode: 'search', declarations: [], forced: [] };
+    }
+
+    const searchOn = ConnectorsStore.isEnabled('search');
+    if (!searchOn) {
+      return {
+        mode: 'functions',
+        declarations: activeFnIds.flatMap((id) => this._getDeclsForId(id)),
+        forced: []
+      };
+    }
+
+    const matchedIds = activeFnIds.filter((id) => this._intentPatterns[id]?.test(raw));
+    if (matchedIds.length > 0) {
+      return {
+        mode: 'functions',
+        declarations: matchedIds.flatMap((id) => this._getDeclsForId(id)),
+        forced: matchedIds
+      };
+    }
+
+    return { mode: 'search', declarations: [], forced: [] };
+  },
+
+  /* ---------- Dual-Engine @WebReader (Gemini url_context + Zero-CORS r.jina.ai Fallback) ---------- */
+  async runWebReader({ urls = [], userText = '', history = [], systemInstruction = '', onChunk = null, onStatus = null, signal = null }) {
+    const targetUrls = (urls && urls.length > 0) ? urls : this.extractUrls(userText);
+    const cleanPrompt = String(userText || '').replace(/(^|\s)@(?:WebReader|Read|URL)\b/gi, '').trim();
+    const cards = targetUrls.slice(0, 3).map((u) => {
+      let host = u;
+      try { host = new URL(u).hostname.replace(/^www\./, ''); } catch (_) {}
+      return {
+        type: 'link',
+        source: 'WebReader',
+        icon: 'globe',
+        color: '#78d9ec',
+        title: host,
+        sub: u,
+        url: u
+      };
+    });
+
+    if (targetUrls.length === 0) {
+      return {
+        text: 'कृपया वाचायची असलेली वेबसाईटची पूर्ण लिंक (`https://...`) मेसेजमध्ये टाका — उदा. `@WebReader https://example.com या लेखाचा सारांश दे`.',
+        toolCards: [],
+        toolsUsed: ['@WebReader']
+      };
+    }
+
+    const readerSystem = (systemInstruction ? systemInstruction + '\n\n' : '') +
+      'WEB READER MODE: Read the webpage URL(s) carefully and provide a clear, accurate, well-structured summary or answer strictly based on the actual page content. Match the user language.';
+
+    // Attempt 1: Gemini Built-in Server-Side url_context (Zero CORS, Zero Server!)
+    if (typeof onStatus === 'function') onStatus('🌐 Gemini url_context द्वारे वेबपेज वाचत आहे...');
+    try {
+      const reply = await GeminiAPI.streamGenerateContent({
+        contents: history,
+        systemInstruction: readerSystem,
+        builtInTools: [{ url_context: {} }],
+        onChunk,
+        signal
+      });
+      const cantAccess = /(cannot\s+access|unable\s+to\s+(?:access|browse|open|fetch)|do\s+not\s+have\s+access\s+to\s+(?:external|the)\s+(?:urls|websites|links)|वेबसाईट\s+उघडता\s+आली\s+नाही)/i.test(reply);
+      if (!cantAccess && reply.length > 40) {
+        return { text: reply, toolCards: cards, toolsUsed: ['@WebReader (urlContext)'] };
+      }
+    } catch (err) {
+      if (err?.name === 'AbortError') throw err;
+      // Fall through cleanly to r.jina.ai fallback
+    }
+
+    // Attempt 2: Zero-CORS r.jina.ai Reader Fallback
+    if (typeof onStatus === 'function') onStatus('📄 r.jina.ai/ रीडरद्वारे वेबपेज मजकूर काढत आहे...');
+    const fetchedDocs = [];
+    for (const u of targetUrls.slice(0, 2)) {
+      try {
+        const mdText = await GeminiAPI.fetchUrlViaJina(u);
+        fetchedDocs.push(`[WEBPAGE CONTENT FROM ${u}]:\n${mdText}`);
+      } catch (jErr) {
+        fetchedDocs.push(`[COULD NOT FETCH ${u}: ${jErr.message}]`);
+      }
+    }
+
+    const fallbackHistory = JSON.parse(JSON.stringify(history || []));
+    const lastTurn = fallbackHistory[fallbackHistory.length - 1];
+    const injectedPrompt = `${fetchedDocs.join('\n\n---\n\n')}\n\nUSER REQUEST:\n${cleanPrompt || 'या वेबपेजचा सविस्तर आणि स्पष्ट सारांश दे.'}`;
+    if (lastTurn && lastTurn.role === 'user' && Array.isArray(lastTurn.parts)) {
+      lastTurn.parts.push({ text: injectedPrompt });
+    } else {
+      fallbackHistory.push({ role: 'user', parts: [{ text: injectedPrompt }] });
+    }
+
+    if (typeof onStatus === 'function') onStatus('🧠 वाचलेल्या वेबपेजचा सारांश तयार करत आहे...');
+    const reply2 = await GeminiAPI.streamGenerateContent({
+      contents: fallbackHistory,
+      systemInstruction: readerSystem,
+      useSearch: false,
+      onChunk,
+      signal
+    });
+    return { text: reply2, toolCards: cards, toolsUsed: ['@WebReader (r.jina.ai)'] };
+  },
+
+  async executeTool(fnName, args = {}) {
+    try {
+      if (fnName === 'list_cherry_notebooks') return await this._execNotebookList();
+      if (fnName === 'query_cherry_notebook') return await this._execNotebookQuery(args);
+      if (fnName === 'create_or_add_notebook_note') return await this._execNotebookCreateOrAdd(args);
+      if (fnName === 'get_earth_agri_insights') return await this._execEarthAgri(args);
+      if (fnName === 'get_apmc_mandi_rates') return await this._execApmcMandiRates(args);
+      if (fnName === 'search_youtube') return await this._execYouTube(args);
+      if (fnName === 'search_gmail') return await this._execGmail(args);
+      if (fnName === 'search_drive') return await this._execDrive(args);
+      if (fnName === 'list_calendar_events') return await this._execCalendar(args);
+      if (fnName === 'read_google_doc') return await this._execDocs(args);
+      if (fnName === 'search_maps_places') return await this._execMaps(args);
+      if (fnName === 'get_weather') return await this._execWeather(args);
+      if (fnName === 'hisob_add_entry') return await this._execHisobAdd(args);
+      if (fnName === 'hisob_get_report') return await this._execHisobReport(args);
+      if (fnName === 'hisob_delete_entry') return await this._execHisobDelete(args);
+      if (fnName === 'phone_action') return await this._execPhoneAction(args);
+      if (fnName === 'search_wikipedia') return await this._execWikipedia(args);
+      if (fnName === 'lookup_india_pincode') return await this._execIndiaPincode(args);
+      if (fnName === 'lookup_india_ifsc') return await this._execIndiaIfsc(args);
+      if (fnName === 'convert_currency_live') return await this._execFinance(args);
+      if (fnName === 'search_github') return await this._execGitHub(args);
+      if (fnName === 'github_list_repo_files') return await this._execGitHubListFiles(args);
+      if (fnName === 'github_read_repo_file') return await this._execGitHubReadFile(args);
+      if (fnName === 'search_notion') return await this._execNotion(args);
+      return { data: { error: `Unknown tool: ${fnName}` }, cards: [] };
+    } catch (err) {
+      return { data: { error: err?.message || String(err) }, cards: [] };
+    }
+  },
+
+  /* --- 0N. NotebookLM (Cherry Local Notebooks — List, Search/PDF Grounded Query, Create/Add) --- */
+  async _execNotebookList() {
+    const nbs = Array.isArray(Store?.state?.notebooks) ? Store.state.notebooks : [];
+    const list = nbs.map((nb) => ({
+      id: nb.id,
+      title: nb.title,
+      category: nb.category || 'ideas',
+      sourceCount: (nb.sources || []).length,
+      selectedSources: (nb.sources || []).filter((s) => s.selected).length,
+      sources: (nb.sources || []).map((s) => ({ name: s.name, type: s.type, url: s.url || '' }))
+    }));
+
+    const cards = list.slice(0, 4).map((nb) => ({
+      type: 'notebook_ref',
+      nbId: nb.id,
+      title: nb.title,
+      sourceCount: nb.sourceCount,
+      sourceNames: nb.sources.map((s) => s.name).slice(0, 5)
+    }));
+
+    return {
+      data: {
+        count: list.length,
+        notebooks: list,
+        officialUrl: 'https://notebooklm.google.com/',
+        note: list.length === 0 ? 'सध्या Cherry मध्ये एकही नोटबुक तयार केलेलं नाही. डाव्या साईडबारमधील Notebooks मधून नवीन नोटबुक तयार करा.' : 'Found user notebooks.'
+      },
+      cards
+    };
+  },
+
+  async _execNotebookQuery({ query = '', notebookName = '' }) {
+    const nbs = Array.isArray(Store?.state?.notebooks) ? Store.state.notebooks : [];
+    if (nbs.length === 0) {
+      return {
+        data: { error: 'सध्या एकही नोटबुक नाही. डाव्या साईडबारमधील Notebooks → New notebook मध्ये जाऊन नोटबुक तयार करा आणि सोर्स जोडा.' },
+        cards: []
+      };
+    }
+
+    const qName = String(notebookName || '').trim().toLowerCase();
+    let targets = nbs;
+    if (qName) {
+      const matched = nbs.filter((n) => (n.title || '').toLowerCase().includes(qName));
+      if (matched.length > 0) targets = matched;
+    }
+
+    const qTokens = String(query || '')
+      .toLowerCase()
+      .split(/[\s,?.!;:()"'\/\\-]+/)
+      .filter((w) => w.length >= 2);
+
+    const passages = [];
+    const pdfQueue = [];
+    const touchedNotebooks = new Map();
+
+    for (const nb of targets) {
+      const sources = (nb.sources || []).filter((s) => s.selected !== false);
+      for (const s of sources) {
+        const blob = await MediaDB.get('blobs', s.blobId);
+        if (!blob) continue;
+
+        if (!touchedNotebooks.has(nb.id)) {
+          touchedNotebooks.set(nb.id, { nbId: nb.id, title: nb.title, sourceCount: (nb.sources || []).length, sourceNames: [] });
+        }
+
+        if (s.type === 'pdf' && blob.base64) {
+          touchedNotebooks.get(nb.id).sourceNames.push(`${s.name} (PDF)`);
+          if (pdfQueue.length < 2 && blob.base64.length < 7500000) {
+            pdfQueue.push({ nbTitle: nb.title, name: s.name, base64: blob.base64 });
+          }
+          continue;
+        }
+
+        const rawText = String(blob.text || '');
+        if (!rawText) continue;
+        touchedNotebooks.get(nb.id).sourceNames.push(s.name);
+
+        // Split into chunks (~1000 chars) and score relevance
+        const chunks = [];
+        for (let pos = 0; pos < rawText.length; pos += 950) {
+          chunks.push(rawText.slice(pos, pos + 1150));
+        }
+        chunks.forEach((ch, idx) => {
+          const low = ch.toLowerCase();
+          let score = 0;
+          for (const tk of qTokens) {
+            if (low.includes(tk)) score += 2;
+          }
+          if (qName && (nb.title || '').toLowerCase().includes(qName)) score += 2;
+          if ((s.name || '').toLowerCase().includes(String(query || '').toLowerCase())) score += 3;
+          passages.push({
+            notebook: nb.title,
+            source: s.name,
+            type: s.type || 'text',
+            url: s.url || '',
+            chunkIndex: idx + 1,
+            score,
+            excerpt: ch.trim()
+          });
+        });
+      }
+    }
+
+    // Sort best chunks first and cap total context so it stays fast
+    passages.sort((a, b) => b.score - a.score);
+    const topPassages = passages.slice(0, 8);
+
+    // If matching PDFs exist, run a quick grounded PDF extraction via Gemini inlineData
+    let pdfAnswer = '';
+    if (pdfQueue.length > 0) {
+      try {
+        const keys = GeminiAPI.getOrderedKeys();
+        if (keys.length > 0) {
+          const model = GeminiAPI.resolveModel();
+          const pdfParts = [];
+          for (const pf of pdfQueue) {
+            pdfParts.push({ text: `[NOTEBOOK: ${pf.nbTitle} | PDF: ${pf.name}]` });
+            pdfParts.push({ inlineData: { mimeType: 'application/pdf', data: pf.base64 } });
+          }
+          pdfParts.push({ text: `Strictly using ONLY the attached PDF(s) above, extract the exact facts, numbers, and answer for: "${query}". Cite the PDF filename in square brackets. If the PDF does not mention it, say so clearly.` });
+          const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(keys[0].key)}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [{ role: 'user', parts: pdfParts }],
+              generationConfig: GeminiAPI.buildGenConfig(model, 0.2)
+            })
+          });
+          const j = await res.json();
+          if (res.ok) {
+            Store.trackUsage();
+            pdfAnswer = (j?.candidates?.[0]?.content?.parts || [])
+              .filter((p) => typeof p.text === 'string' && !p.thought)
+              .map((p) => p.text)
+              .join('\n')
+              .trim();
+          }
+        }
+      } catch (_) {}
+    }
+
+    if (topPassages.length === 0 && !pdfAnswer) {
+      return {
+        data: {
+          error: 'निवडलेल्या नोटबुकमध्ये कोणताही सोर्स सापडला नाही. आधी त्या नोटबुकमध्ये PDF, नोट्स, वेब लिंक किंवा YouTube सोर्स जोडा.',
+          availableNotebooks: nbs.map((n) => ({ title: n.title, sources: (n.sources || []).length }))
+        },
+        cards: Array.from(touchedNotebooks.values()).slice(0, 2).map((x) => ({ type: 'notebook_ref', ...x }))
+      };
+    }
+
+    const cards = Array.from(touchedNotebooks.values()).slice(0, 3).map((x) => ({
+      type: 'notebook_ref',
+      nbId: x.nbId,
+      title: x.title,
+      sourceCount: x.sourceCount,
+      sourceNames: [...new Set(x.sourceNames)].slice(0, 5)
+    }));
+
+    return {
+      data: {
+        query,
+        matchedNotebooks: cards.map((c) => c.title),
+        textPassages: topPassages,
+        pdfGroundedExtract: pdfAnswer || null,
+        citationLegend: [...new Set(topPassages.map((p) => p.source))].map((name, i) => ({ ref: `[${i + 1}]`, source: name })),
+        instruction: 'Answer STRICTLY using ONLY the returned notebook passages and PDF extract. Cite inline using numeric citations like [1], [2] matching citationLegend, and include a compact Sources list at the end. If the answer is not found in these sources, clearly say so.'
+      },
+      cards
+    };
+  },
+
+  async _execNotebookCreateOrAdd({ notebookTitle = '', sourceTitle = '', sourceContent = '', category = 'ideas' }) {
+    const title = String(notebookTitle || '').trim();
+    if (!title) return { data: { error: 'नोटबुकचं नाव आवश्यक आहे.' }, cards: [] };
+
+    if (!Array.isArray(Store.state.notebooks)) Store.state.notebooks = [];
+    let nb = Store.state.notebooks.find((n) => (n.title || '').toLowerCase() === title.toLowerCase());
+    let created = false;
+    if (!nb) {
+      nb = {
+        id: Store.uid('nb'),
+        title,
+        category: category === 'study' ? 'study' : 'ideas',
+        studyGoal: '',
+        updatedAt: Date.now(),
+        sources: [],
+        messages: [],
+        studio: {}
+      };
+      Store.state.notebooks.unshift(nb);
+      created = true;
+    }
+
+    let addedSourceName = '';
+    const content = String(sourceContent || '').trim();
+    if (content) {
+      const isUrl = /^https?:\/\/\S+$/i.test(content);
+      const ytId = isUrl && typeof KnowledgeUI !== 'undefined' && KnowledgeUI._extractYouTubeId
+        ? KnowledgeUI._extractYouTubeId(content)
+        : null;
+      const srcType = ytId ? 'youtube' : (isUrl ? 'web' : 'text');
+      const sName = String(sourceTitle || '').trim() || (ytId ? `YouTube (${ytId})` : (isUrl ? content.slice(0, 50) : 'Chat Note'));
+      const blobId = Store.uid('blob');
+      await MediaDB.put('blobs', { id: blobId, text: content, url: isUrl ? content : '', mimeType: 'text/plain' });
+      nb.sources.push({
+        id: Store.uid('src'),
+        name: sName,
+        type: srcType,
+        url: isUrl ? content : '',
+        preview: content.replace(/\s+/g, ' ').slice(0, 110),
+        blobId,
+        selected: true,
+        addedAt: Date.now()
+      });
+      addedSourceName = sName;
+    }
+
+    nb.updatedAt = Date.now();
+    Store.save();
+    if (typeof KnowledgeUI !== 'undefined' && KnowledgeUI.renderSidebarNotebooks) {
+      KnowledgeUI.renderSidebarNotebooks();
+    }
+
+    return {
+      data: {
+        status: created ? 'created_notebook' : 'updated_notebook',
+        notebookId: nb.id,
+        notebookTitle: nb.title,
+        addedSource: addedSourceName || null,
+        totalSources: nb.sources.length
+      },
+      cards: [{
+        type: 'notebook_ref',
+        nbId: nb.id,
+        title: nb.title,
+        sourceCount: nb.sources.length,
+        sourceNames: nb.sources.map((s) => s.name).slice(0, 5)
+      }]
+    };
+  },
+
+  /* --- Helper: Geocode village/city (OpenStreetMap Nominatim + Open-Meteo fallback) --- */
+  async _geocodePlace(query) {
+    const cleanQ = String(query || '').trim();
+    if (!cleanQ) return null;
+
+    const coordMatch = cleanQ.match(/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/);
+    if (coordMatch) {
+      const lat = parseFloat(coordMatch[1]);
+      const lon = parseFloat(coordMatch[2]);
+      return { lat, lon, label: `${lat.toFixed(5)}, ${lon.toFixed(5)}` };
+    }
+
+    try {
+      const r = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(cleanQ)}`, {
+        headers: { Accept: 'application/json' }
+      });
+      const list = await r.json();
+      if (Array.isArray(list) && list[0]) {
+        const p = list[0];
+        const parts = (p.display_name || cleanQ).split(',').map((s) => s.trim());
+        return {
+          lat: parseFloat(p.lat),
+          lon: parseFloat(p.lon),
+          label: parts.slice(0, 3).join(', ')
+        };
+      }
+    } catch (_) {}
+
+    try {
+      const gRes = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(cleanQ)}&count=1&language=en&format=json`);
+      const gJson = await gRes.json();
+      const loc = gJson?.results?.[0];
+      if (loc) {
+        return {
+          lat: loc.latitude,
+          lon: loc.longitude,
+          label: `${loc.name}${loc.admin1 ? ', ' + loc.admin1 : ''}${loc.country ? ', ' + loc.country : ''}`
+        };
+      }
+    } catch (_) {}
+
+    return null;
+  },
+
+  /* --- 0A. Google Earth & Agri Insights (Satellite Map + Soil Moisture + Elevation/Slope + 7-Day Agro Weather) --- */
+  async _execEarthAgri({ location = 'Nagpur, Maharashtra', crop = '' }) {
+    const geo = await this._geocodePlace(location);
+    if (!geo) {
+      return {
+        data: { error: `"${location}" हे ठिकाण नकाशावर सापडले नाही. गावाच्या नावासोबत जिल्हा (उदा. पाटणसावंगी, नागपूर) टाकून पुन्हा प्रयत्न करा.` },
+        cards: []
+      };
+    }
+
+    const lat = geo.lat;
+    const lon = geo.lon;
+    const dLat = 0.0009;
+    const dLon = 0.0009 / Math.max(0.2, Math.cos((lat * Math.PI) / 180));
+    const samplePts = [
+      { dir: 'मध्य', lat, lon },
+      { dir: 'उत्तर', lat: lat + dLat, lon },
+      { dir: 'दक्षिण', lat: lat - dLat, lon },
+      { dir: 'पूर्व', lat, lon: lon + dLon },
+      { dir: 'पश्चिम', lat, lon: lon - dLon }
+    ];
+
+    const elevLats = samplePts.map((p) => p.lat.toFixed(6)).join(',');
+    const elevLons = samplePts.map((p) => p.lon.toFixed(6)).join(',');
+
+    const wxUrl = `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(5)}&longitude=${lon.toFixed(5)}&current=temperature_2m,relative_humidity_2m,wind_speed_10m,precipitation,soil_moisture_0_to_1cm,soil_moisture_1_to_3cm,soil_moisture_3_to_9cm,soil_moisture_9_to_27cm,soil_temperature_0cm&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max,et0_fao_evapotranspiration&timezone=auto&forecast_days=7`;
+    const elevUrl = `https://api.open-meteo.com/v1/elevation?latitude=${elevLats}&longitude=${elevLons}`;
+
+    const [wxRes, elevRes] = await Promise.all([
+      fetch(wxUrl).then((r) => r.json()),
+      fetch(elevUrl).then((r) => r.json()).catch(() => null)
+    ]);
+
+    const cur = wxRes?.current || {};
+    const daily = wxRes?.daily || {};
+    const elevs = Array.isArray(elevRes?.elevation) ? elevRes.elevation : [];
+    const centerElev = elevs[0] != null ? Math.round(elevs[0]) : (wxRes?.elevation != null ? Math.round(wxRes.elevation) : null);
+
+    let slopePct = null;
+    let drainageNote = 'सपाट / मध्यम';
+    if (elevs.length === 5) {
+      const minE = Math.min(...elevs);
+      const maxE = Math.max(...elevs);
+      const minDir = samplePts[elevs.indexOf(minE)]?.dir || '';
+      const maxDir = samplePts[elevs.indexOf(maxE)]?.dir || '';
+      const diff = maxE - minE;
+      slopePct = Number(((diff / 140) * 100).toFixed(1));
+      if (slopePct < 1) drainageNote = `जवळपास सपाट (${slopePct}%) — पाणी साचू न देण्यासाठी चर आवश्यक`;
+      else if (slopePct <= 3) drainageNote = `उत्तम सौम्य उतार (${slopePct}%, ${maxDir} → ${minDir})`;
+      else drainageNote = `मध्यम ते तीव्र उतार (${slopePct}%, ${maxDir} → ${minDir})`;
+    }
+
+    const moistureTop = cur.soil_moisture_0_to_1cm != null ? Math.round(cur.soil_moisture_0_to_1cm * 100) : null;
+    const moistureMid = cur.soil_moisture_3_to_9cm != null ? Math.round(cur.soil_moisture_3_to_9cm * 100) : null;
+    const moistureRoot = cur.soil_moisture_9_to_27cm != null ? Math.round(cur.soil_moisture_9_to_27cm * 100) : null;
+
+    const days = (daily.time || []).map((dt, i) => {
+      const maxT = Math.round(daily.temperature_2m_max?.[i] ?? 0);
+      const minT = Math.round(daily.temperature_2m_min?.[i] ?? 0);
+      const rainMm = Number((daily.precipitation_sum?.[i] ?? 0).toFixed(1));
+      const rainPct = Math.round(daily.precipitation_probability_max?.[i] ?? 0);
+      const windMax = Math.round(daily.wind_speed_10m_max?.[i] ?? 0);
+      const et0 = daily.et0_fao_evapotranspiration?.[i] != null ? Number(daily.et0_fao_evapotranspiration[i].toFixed(1)) : null;
+
+      let sprayStatus = 'उत्तम';
+      let sprayIcon = '✅';
+      if (windMax > 22 || rainPct > 50 || rainMm >= 2) {
+        sprayStatus = 'टाळा';
+        sprayIcon = '❌';
+      } else if (windMax > 15 || rainPct > 25) {
+        sprayStatus = 'सकाळी लवकर';
+        sprayIcon = '⚠️';
+      }
+      return { date: dt, maxT, minT, rainMm, rainPct, windMax, et0, sprayStatus, sprayIcon };
+    });
+
+    const card = {
+      type: 'earth_agri',
+      label: geo.label,
+      crop: crop || '',
+      lat,
+      lon,
+      elevationM: centerElev,
+      slopePct,
+      drainageNote,
+      tempNow: Math.round(cur.temperature_2m ?? 0),
+      humidityNow: Math.round(cur.relative_humidity_2m ?? 0),
+      windNow: Math.round(cur.wind_speed_10m ?? 0),
+      soilTemp0cm: cur.soil_temperature_0cm != null ? Math.round(cur.soil_temperature_0cm) : null,
+      moistureTop,
+      moistureMid,
+      moistureRoot,
+      days,
+      googleEarthUrl: EarthMapWidget.buildGoogleEarthUrl(lat, lon),
+      googleMapsSatUrl: EarthMapWidget.buildGoogleMapsSatUrl(lat, lon),
+      mahabhulekhUrl: 'https://bhulekh.mahabhumi.gov.in/',
+      bhunakshaUrl: 'https://mahabhunaksha.mahabhumi.gov.in/'
+    };
+
+    return {
+      data: {
+        location: geo.label,
+        coordinates: { lat, lon },
+        crop: crop || 'general',
+        elevationMeters: centerElev,
+        approxSlopePercent: slopePct,
+        drainageAssessment: drainageNote,
+        soilMoisturePercent: {
+          surface_0_1cm: moistureTop,
+          shallow_3_9cm: moistureMid,
+          rootZone_9_27cm: moistureRoot
+        },
+        soilSurfaceTempC: card.soilTemp0cm,
+        currentWeather: {
+          tempC: card.tempNow,
+          humidityPct: card.humidityNow,
+          windKmh: card.windNow
+        },
+        forecast7Days: days,
+        portalLinks: {
+          googleEarth3D: card.googleEarthUrl,
+          mahabhulekh712: card.mahabhulekhUrl,
+          mahaBhuNaksha: card.bhunakshaUrl
+        },
+        limitationsNote: 'Direct browser PWA cannot run Google Earth Engine NDVI or Sentinel historical before/after tiles without a backend server; report only the real Open-Meteo soil moisture, elevation, slope, and 7-day agro-weather data above, and mention the interactive farm area polygon tool shown in the card.'
+      },
+      cards: [card]
+    };
+  },
+
+  /* --- 0B. Maharashtra APMC Mandi Rates via Gemini Google Search Grounding --- */
+  async _execApmcMandiRates({ crop = 'Soybean', marketOrDistrict = 'Nagpur, Maharashtra' }) {
+    const keys = GeminiAPI.getOrderedKeys();
+    if (keys.length === 0) {
+      return { data: { error: 'APMC बाजारभावासाठी Gemini API Key आवश्यक आहे.' }, cards: [] };
+    }
+    const model = GeminiAPI.resolveModel();
+    const prompt = `Search Agmarknet, MSAMB (Maharashtra State Agricultural Marketing Board), and latest APMC mandi reports for current wholesale prices of "${crop}" in "${marketOrDistrict}" (and nearby major Maharashtra APMC markets).
+Return the latest available dates, APMC market names, variety (if available), Minimum rate, Maximum rate, and Modal (average) rate in ₹ per Quintal cleanly. If today's exact rate is not yet published, give the latest available recent trading date and clearly mention that date. Keep it factual with zero invented numbers.`;
+
+    const payload = {
+      contents: [{ role: 'user', parts: [{ text: prompt }] }],
+      tools: [{ google_search: {} }],
+      generationConfig: GeminiAPI.buildGenConfig(model, 0.2)
+    };
+
+    let lastErr = null;
+    for (let i = 0; i < keys.length; i++) {
+      const { key } = keys[i];
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`;
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        lastErr = new Error(json?.error?.message || `HTTP ${res.status}`);
+        continue;
+      }
+      Store.trackUsage();
+      const cand = json?.candidates?.[0];
+      const text = (cand?.content?.parts || [])
+        .filter((p) => typeof p.text === 'string' && !p.thought)
+        .map((p) => p.text)
+        .join('\n')
+        .trim();
+
+      const chunks = cand?.groundingMetadata?.groundingChunks || [];
+      const sources = chunks
+        .filter((c) => c.web?.uri)
+        .slice(0, 4)
+        .map((c) => ({
+          type: 'link',
+          source: 'APMC / Market',
+          icon: 'trending-up',
+          color: '#22c55e',
+          title: c.web.title || 'Market Rate Source',
+          sub: c.web.uri,
+          url: c.web.uri
+        }));
+
+      return {
+        data: {
+          crop,
+          marketOrDistrict,
+          liveSearchSummary: text || 'सध्याचे ताजे APMC दर सापडले नाहीत.',
+          instruction: 'Present these APMC rates in a clean Marathi Markdown table (बाजार समिती | दिनांक | किमान दर ₹/क्विंटल | कमाल दर ₹/क्विंटल | सर्वसाधारण दर ₹/क्विंटल).'
+        },
+        cards: sources
+      };
+    }
+    throw lastErr || new Error('APMC बाजारभाव मिळवता आले नाहीत.');
+  },
+
+  /* --- 1. YouTube Data API v3 --- */
+  async _execYouTube({ query, maxResults = 4 }) {
+    const key = ConnectorsStore.getKey('youtubeApiKey');
+    if (!key) {
+      return {
+        data: { error: 'YouTube Data API v3 Key सेट केलेली नाही. Customise → Connectors → YouTube मधून API Key जोडा.' },
+        cards: []
+      };
+    }
+    const max = Math.min(6, Math.max(1, Number(maxResults) || 4));
+    const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&maxResults=${max}&q=${encodeURIComponent(query)}&key=${encodeURIComponent(key)}`;
+    const res = await fetch(url);
+    const json = await res.json();
+    if (!res.ok) throw new Error(json?.error?.message || `YouTube HTTP ${res.status}`);
+
+    const items = (json.items || []).map((it) => ({
+      videoId: it.id?.videoId,
+      title: it.snippet?.title || 'Untitled Video',
+      channel: it.snippet?.channelTitle || '',
+      publishedAt: (it.snippet?.publishedAt || '').slice(0, 10),
+      thumbnail: it.snippet?.thumbnails?.medium?.url || it.snippet?.thumbnails?.default?.url || '',
+      url: `https://www.youtube.com/watch?v=${it.id?.videoId}`
+    })).filter((v) => v.videoId);
+
+    return {
+      data: { query, count: items.length, videos: items },
+      cards: items.map((v) => ({ type: 'youtube', ...v }))
+    };
+  },
+
+  /* --- 2. Gmail REST API (OAuth 2.0) --- */
+  async _execGmail({ query = '', maxResults = 5 }) {
+    const token = GoogleAuth.getToken();
+    if (!token) {
+      return {
+        data: { error: 'Google अकाउंट लॉगिन नाही. Customise → Connectors → Google Workspace मध्ये "Sign in with Google" वर टॅप करा.' },
+        cards: []
+      };
+    }
+    const max = Math.min(8, Math.max(1, Number(maxResults) || 5));
+    const listUrl = `https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=${max}${query ? `&q=${encodeURIComponent(query)}` : ''}`;
+    const listRes = await fetch(listUrl, { headers: { Authorization: `Bearer ${token}` } });
+    const listJson = await listRes.json();
+    if (!listRes.ok) throw new Error(listJson?.error?.message || `Gmail HTTP ${listRes.status}`);
+
+    const ids = (listJson.messages || []).slice(0, max).map((m) => m.id);
+    const emails = [];
+    for (const id of ids) {
+      const mRes = await fetch(
+        `https://gmail.googleapis.com/gmail/v1/users/me/messages/${id}?format=metadata&metadataHeaders=Subject&metadataHeaders=From&metadataHeaders=Date`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      if (!mRes.ok) continue;
+      const mData = await mRes.json();
+      const hdrs = mData.payload?.headers || [];
+      const getH = (n) => hdrs.find((h) => h.name.toLowerCase() === n.toLowerCase())?.value || '';
+      emails.push({
+        id,
+        subject: getH('Subject') || '(No subject)',
+        from: getH('From'),
+        date: getH('Date'),
+        snippet: mData.snippet || '',
+        url: `https://mail.google.com/mail/u/0/#inbox/${id}`
+      });
+    }
+
+    return {
+      data: { query, count: emails.length, emails },
+      cards: emails.slice(0, 4).map((e) => ({
+        type: 'link',
+        source: 'Gmail',
+        icon: 'mail',
+        color: '#ea4335',
+        title: e.subject,
+        sub: `${e.from.replace(/<[^>]+>/g, '').trim()} • ${e.snippet.slice(0, 75)}`,
+        url: e.url
+      }))
+    };
+  },
+
+  /* --- 3. Google Drive REST API (OAuth 2.0) --- */
+  async _execDrive({ query = '', maxResults = 6 }) {
+    const token = GoogleAuth.getToken();
+    if (!token) {
+      return {
+        data: { error: 'Google अकाउंट लॉगिन नाही. Connectors → Google Workspace मध्ये "Sign in with Google" करा.' },
+        cards: []
+      };
+    }
+    const max = Math.min(10, Math.max(1, Number(maxResults) || 6));
+    const safeQ = String(query || '').replace(/'/g, "\\'");
+    const qParam = safeQ ? `name contains '${safeQ}' and trashed = false` : 'trashed = false';
+    const url = `https://www.googleapis.com/drive/v3/files?pageSize=${max}&q=${encodeURIComponent(qParam)}&fields=files(id,name,mimeType,modifiedTime,webViewLink)&orderBy=modifiedTime desc`;
+    const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+    const json = await res.json();
+    if (!res.ok) throw new Error(json?.error?.message || `Drive HTTP ${res.status}`);
+
+    const files = (json.files || []).map((f) => ({
+      id: f.id,
+      name: f.name,
+      mimeType: f.mimeType,
+      modified: (f.modifiedTime || '').slice(0, 10),
+      url: f.webViewLink || `https://drive.google.com/file/d/${f.id}/view`
+    }));
+
+    return {
+      data: { query, count: files.length, files },
+      cards: files.slice(0, 4).map((f) => ({
+        type: 'link',
+        source: 'Drive',
+        icon: 'hard-drive',
+        color: '#fbbc04',
+        title: f.name,
+        sub: `Updated ${f.modified}`,
+        url: f.url
+      }))
+    };
+  },
+
+  /* --- 4. Google Calendar REST API (OAuth 2.0) --- */
+  async _execCalendar({ query = '', daysAhead = 7 }) {
+    const token = GoogleAuth.getToken();
+    if (!token) {
+      return {
+        data: { error: 'Google अकाउंट लॉगिन नाही. Connectors → Google Workspace मध्ये "Sign in with Google" करा.' },
+        cards: []
+      };
+    }
+    const now = new Date();
+    const end = new Date(now.getTime() + Math.min(60, Math.max(1, Number(daysAhead) || 7)) * 86400000);
+    let url = `https://www.googleapis.com/calendar/v3/calendars/primary/events?singleEvents=true&orderBy=startTime&maxResults=10&timeMin=${encodeURIComponent(now.toISOString())}&timeMax=${encodeURIComponent(end.toISOString())}`;
+    if (query) url += `&q=${encodeURIComponent(query)}`;
+
+    const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+    const json = await res.json();
+    if (!res.ok) throw new Error(json?.error?.message || `Calendar HTTP ${res.status}`);
+
+    const events = (json.items || []).map((ev) => ({
+      summary: ev.summary || '(Untitled event)',
+      start: ev.start?.dateTime || ev.start?.date || '',
+      end: ev.end?.dateTime || ev.end?.date || '',
+      location: ev.location || '',
+      url: ev.htmlLink || 'https://calendar.google.com'
+    }));
+
+    return {
+      data: { daysAhead, count: events.length, events },
+      cards: events.slice(0, 4).map((ev) => ({
+        type: 'link',
+        source: 'Calendar',
+        icon: 'calendar',
+        color: '#4285f4',
+        title: ev.summary,
+        sub: `${ev.start.replace('T', ' ').slice(0, 16)}${ev.location ? ' • ' + ev.location : ''}`,
+        url: ev.url
+      }))
+    };
+  },
+
+  /* --- 5. Google Docs REST API (OAuth 2.0) --- */
+  async _execDocs({ queryOrDocId = '' }) {
+    const token = GoogleAuth.getToken();
+    if (!token) {
+      return {
+        data: { error: 'Google अकाउंट लॉगिन नाही. Connectors → Google Workspace मध्ये "Sign in with Google" करा.' },
+        cards: []
+      };
+    }
+    let docId = String(queryOrDocId || '').trim();
+    let docTitle = docId;
+
+    if (!/^[a-zA-Z0-9_-]{25,}$/.test(docId)) {
+      const safeQ = docId.replace(/'/g, "\\'");
+      const qParam = `mimeType='application/vnd.google-apps.document' and name contains '${safeQ}' and trashed=false`;
+      const sRes = await fetch(
+        `https://www.googleapis.com/drive/v3/files?pageSize=3&q=${encodeURIComponent(qParam)}&fields=files(id,name,webViewLink)`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      const sJson = await sRes.json();
+      const first = sJson.files?.[0];
+      if (!first) return { data: { error: `"${docId}" नावाचं Google Doc सापडलं नाही.` }, cards: [] };
+      docId = first.id;
+      docTitle = first.name;
+    }
+
+    const dRes = await fetch(`https://docs.googleapis.com/v1/documents/${encodeURIComponent(docId)}`, {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    const doc = await dRes.json();
+    if (!dRes.ok) throw new Error(doc?.error?.message || `Docs HTTP ${dRes.status}`);
+
+    const chunks = [];
+    for (const el of (doc.body?.content || [])) {
+      const elems = el.paragraph?.elements || [];
+      for (const e of elems) {
+        if (e.textRun?.content) chunks.push(e.textRun.content);
+      }
+    }
+    const contentText = chunks.join('').trim().slice(0, 12000);
+    const url = `https://docs.google.com/document/d/${docId}/edit`;
+
+    return {
+      data: { id: docId, title: doc.title || docTitle, url, excerpt: contentText },
+      cards: [{
+        type: 'link',
+        source: 'Docs',
+        icon: 'file-text',
+        color: '#4c8df6',
+        title: doc.title || docTitle,
+        sub: contentText.slice(0, 85),
+        url
+      }]
+    };
+  },
+
+  /* --- 6. Google Maps (Places API New + Free OSM Nominatim + Google Earth Links) --- */
+  async _execMaps({ query }) {
+    const key = ConnectorsStore.getKey('mapsApiKey');
+    if (key) {
+      const res = await fetch('https://places.googleapis.com/v1/places:searchText', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Goog-Api-Key': key,
+          'X-Goog-FieldMask': 'places.displayName,places.formattedAddress,places.rating,places.userRatingCount,places.googleMapsUri,places.location'
+        },
+        body: JSON.stringify({ textQuery: query, maxResultCount: 5 })
+      });
+      const json = await res.json();
+      if (res.ok && Array.isArray(json.places)) {
+        const places = json.places.map((p) => {
+          const lat = p.location?.latitude;
+          const lon = p.location?.longitude;
+          return {
+            name: p.displayName?.text || 'Place',
+            address: p.formattedAddress || '',
+            rating: p.rating || null,
+            reviews: p.userRatingCount || 0,
+            lat,
+            lon,
+            url: p.googleMapsUri || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(p.formattedAddress || p.displayName?.text || query)}`,
+            earthUrl: (lat != null && lon != null) ? EarthMapWidget.buildGoogleEarthUrl(lat, lon) : ''
+          };
+        });
+        return {
+          data: { provider: 'Google Places', query, places },
+          cards: places.slice(0, 4).map((p) => ({
+            type: 'link',
+            source: 'Maps',
+            icon: 'map-pin',
+            color: '#34a853',
+            title: p.name,
+            sub: `${p.rating ? '★ ' + p.rating + ' • ' : ''}${p.address}`,
+            url: p.url,
+            earthUrl: p.earthUrl
+          }))
+        };
+      }
+    }
+
+    const osmUrl = `https://nominatim.openstreetmap.org/search?format=json&limit=5&q=${encodeURIComponent(query)}`;
+    const res = await fetch(osmUrl, { headers: { Accept: 'application/json' } });
+    const list = await res.json();
+    const places = (Array.isArray(list) ? list : []).map((p) => ({
+      name: (p.display_name || '').split(',')[0] || query,
+      address: p.display_name || '',
+      lat: parseFloat(p.lat),
+      lon: parseFloat(p.lon),
+      url: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${p.lat},${p.lon}`)}`,
+      earthUrl: EarthMapWidget.buildGoogleEarthUrl(p.lat, p.lon)
+    }));
+
+    return {
+      data: { provider: 'OpenStreetMap + Google Maps & Earth Links', query, count: places.length, places },
+      cards: places.slice(0, 4).map((p) => ({
+        type: 'link',
+        source: 'Maps',
+        icon: 'map-pin',
+        color: '#34a853',
+        title: p.name,
+        sub: p.address.slice(0, 90),
+        url: p.url,
+        earthUrl: p.earthUrl
+      }))
+    };
+  },
+
+  /* --- 7. Weather (OpenWeatherMap if key set, else Free Open-Meteo API) --- */
+  async _execWeather({ city = 'Nagpur' }) {
+    const owmKey = ConnectorsStore.getKey('weatherApiKey');
+    if (owmKey) {
+      const res = await fetch(`https://api.openweathermap.org/data/2.5/weather?q=${encodeURIComponent(city)}&units=metric&appid=${encodeURIComponent(owmKey)}`);
+      const d = await res.json();
+      if (res.ok && d.main) {
+        const card = {
+          type: 'weather',
+          city: `${d.name}${d.sys?.country ? ', ' + d.sys.country : ''}`,
+          temp: Math.round(d.main.temp),
+          feelsLike: Math.round(d.main.feels_like),
+          humidity: d.main.humidity,
+          wind: Math.round((d.wind?.speed || 0) * 3.6),
+          condition: d.weather?.[0]?.description || 'Clear',
+          forecast: []
+        };
+        return { data: card, cards: [card] };
+      }
+    }
+
+    const geoRes = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=1&language=en&format=json`);
+    const geoJson = await geoRes.json();
+    const loc = geoJson?.results?.[0];
+    if (!loc) throw new Error(`"${city}" हे शहर सापडलं नाही.`);
+
+    const wxRes = await fetch(
+      `https://api.open-meteo.com/v1/forecast?latitude=${loc.latitude}&longitude=${loc.longitude}&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=3`
+    );
+    const wx = await wxRes.json();
+    const codeMap = {
+      0: 'Clear sky', 1: 'Mainly clear', 2: 'Partly cloudy', 3: 'Overcast',
+      45: 'Fog', 48: 'Fog', 51: 'Light drizzle', 61: 'Light rain', 63: 'Moderate rain',
+      65: 'Heavy rain', 80: 'Rain showers', 95: 'Thunderstorm'
+    };
+    const cur = wx.current || {};
+    const daily = wx.daily || {};
+    const forecast = (daily.time || []).map((dt, i) => ({
+      date: dt,
+      max: Math.round(daily.temperature_2m_max?.[i] ?? 0),
+      min: Math.round(daily.temperature_2m_min?.[i] ?? 0),
+      rainPct: daily.precipitation_probability_max?.[i] ?? 0
+    }));
+
+    const card = {
+      type: 'weather',
+      city: `${loc.name}${loc.admin1 ? ', ' + loc.admin1 : ''}`,
+      temp: Math.round(cur.temperature_2m ?? 0),
+      feelsLike: Math.round(cur.apparent_temperature ?? cur.temperature_2m ?? 0),
+      humidity: Math.round(cur.relative_humidity_2m ?? 0),
+      wind: Math.round(cur.wind_speed_10m ?? 0),
+      condition: codeMap[cur.weather_code] || 'Fair',
+      forecast
+    };
+    return { data: card, cards: [card] };
+  },
+
+  /* --- 7Y. @Hisob (Daily Expense & Farm Ledger Diary — LocalStorage + Chart.js) --- */
+  _ensureHisobList() {
+    if (!Array.isArray(Store.state.hisobEntries)) Store.state.hisobEntries = [];
+    return Store.state.hisobEntries;
+  },
+
+  async _execHisobAdd({ type = 'expense', amount = 0, category = 'इतर', note = '', date = '' }) {
+    const amt = Number(amount);
+    if (!amt || amt <= 0) {
+      return { data: { error: 'कृपया अचूक रक्कम सांगा (उदा. खत ₹2000).' }, cards: [] };
+    }
+    const list = this._ensureHisobList();
+    const today = new Date().toISOString().slice(0, 10);
+    const dt = /^\d{4}-\d{2}-\d{2}$/.test(String(date || '').trim()) ? String(date).trim() : today;
+    const entryType = String(type || 'expense').toLowerCase() === 'income' ? 'income' : 'expense';
+    const entry = {
+      id: Store.uid('hsb'),
+      type: entryType,
+      amount: Math.round(amt * 100) / 100,
+      category: String(category || (entryType === 'income' ? 'उत्पन्न' : 'इतर')).trim(),
+      note: String(note || category || 'नोंद').trim(),
+      date: dt,
+      ts: Date.now()
+    };
+    list.unshift(entry);
+    Store.save();
+
+    const monthPrefix = today.slice(0, 7);
+    const monthItems = list.filter((e) => (e.date || '').startsWith(monthPrefix));
+    const monthExp = monthItems.filter((e) => e.type !== 'income').reduce((s, e) => s + Number(e.amount || 0), 0);
+    const monthInc = monthItems.filter((e) => e.type === 'income').reduce((s, e) => s + Number(e.amount || 0), 0);
+
+    return {
+      data: {
+        saved: true,
+        entry,
+        thisMonthExpense: monthExp,
+        thisMonthIncome: monthInc,
+        thisMonthNet: monthInc - monthExp
+      },
+      cards: [{
+        type: 'hisob_summary',
+        title: entryType === 'income' ? '✅ उत्पन्न नोंदवले' : '✅ खर्च नोंदवला',
+        periodLabel: `महिना ${monthPrefix}`,
+        totalExpense: monthExp,
+        totalIncome: monthInc,
+        netBalance: monthInc - monthExp,
+        entries: [entry]
+      }]
+    };
+  },
+
+  async _execHisobReport({ period = 'month', category = '' }) {
+    const list = this._ensureHisobList();
+    const today = new Date();
+    const todayStr = today.toISOString().slice(0, 10);
+    const weekAgo = new Date(today.getTime() - 7 * 86400000).toISOString().slice(0, 10);
+    const monthPrefix = todayStr.slice(0, 7);
+
+    const p = String(period || 'month').toLowerCase();
+    let filtered = list.filter((e) => {
+      const d = e.date || '';
+      if (p === 'today') return d === todayStr;
+      if (p === 'week') return d >= weekAgo;
+      if (p === 'month') return d.startsWith(monthPrefix);
+      return true;
+    });
+
+    const catQ = String(category || '').trim().toLowerCase();
+    if (catQ) {
+      filtered = filtered.filter((e) =>
+        (e.category || '').toLowerCase().includes(catQ) || (e.note || '').toLowerCase().includes(catQ)
+      );
+    }
+
+    const totalExpense = filtered.filter((e) => e.type !== 'income').reduce((s, e) => s + Number(e.amount || 0), 0);
+    const totalIncome = filtered.filter((e) => e.type === 'income').reduce((s, e) => s + Number(e.amount || 0), 0);
+
+    const byCategory = {};
+    for (const e of filtered) {
+      if (e.type === 'income') continue;
+      const k = e.category || 'इतर';
+      byCategory[k] = (byCategory[k] || 0) + Number(e.amount || 0);
+    }
+    const catBreakdown = Object.entries(byCategory)
+      .sort((a, b) => b[1] - a[1])
+      .map(([cat, total]) => ({ category: cat, total }));
+
+    const periodNames = { today: 'आजचा हिशोब', week: 'मागील ७ दिवसांचा हिशोब', month: 'या महिन्याचा हिशोब', all: 'एकूण सर्व हिशोब' };
+    const pLabel = periodNames[p] || 'हिशोब';
+
+    return {
+      data: {
+        period: pLabel,
+        count: filtered.length,
+        totalExpense,
+        totalIncome,
+        netBalance: totalIncome - totalExpense,
+        categoryBreakdown: catBreakdown,
+        recentEntries: filtered.slice(0, 20),
+        chartInstruction: catBreakdown.length > 0
+          ? 'Summarize the Hisob clearly in Marathi AND include a fenced ```chart JSON block (type "bar" or "doughnut") plotting the categoryBreakdown totals so the user sees a live visual chart!'
+          : 'No expenses found for this period yet; tell the user they can say "@Hisob खत ₹2000" to log an entry.'
+      },
+      cards: [{
+        type: 'hisob_summary',
+        title: `📒 ${pLabel}`,
+        periodLabel: `${filtered.length} नोंद(ी)`,
+        totalExpense,
+        totalIncome,
+        netBalance: totalIncome - totalExpense,
+        entries: filtered.slice(0, 8)
+      }]
+    };
+  },
+
+  async _execHisobDelete({ deleteLast = true, entryId = '' }) {
+    const list = this._ensureHisobList();
+    if (list.length === 0) return { data: { error: 'काढण्यासाठी कोणतीही हिशोब नोंद नाही.' }, cards: [] };
+    let removed = null;
+    if (entryId) {
+      const idx = list.findIndex((e) => e.id === entryId);
+      if (idx >= 0) removed = list.splice(idx, 1)[0];
+    } else if (deleteLast) {
+      removed = list.shift();
+    }
+    Store.save();
+    return {
+      data: removed ? { deleted: true, removed } : { error: 'ती नोंद सापडली नाही.' },
+      cards: []
+    };
+  },
+
+  /* --- 7Z. @Phone (Native Android Intents: Call, WhatsApp, SMS, Alarm + Quick Contacts) --- */
+  _getPhoneContacts() {
+    if (!Array.isArray(Store.state.settings.phoneContacts)) Store.state.settings.phoneContacts = [];
+    return Store.state.settings.phoneContacts;
+  },
+
+  _cleanPhone(raw) {
+    return String(raw || '').replace(/[^+\d]/g, '');
+  },
+
+  _findPhoneContact(nameOrNum = '') {
+    const q = String(nameOrNum || '').trim().toLowerCase();
+    if (!q) return null;
+    const contacts = this._getPhoneContacts();
+    return contacts.find((c) =>
+      (c.name || '').toLowerCase() === q ||
+      (c.name || '').toLowerCase().includes(q) ||
+      q.includes((c.name || '').toLowerCase())
+    ) || null;
+  },
+
+  async _execPhoneAction({ action = 'call', contactName = '', phoneNumber = '', message = '', alarmHour = null, alarmMinute = 0, alarmLabel = 'Cherry AI Alarm' }) {
+    const act = String(action || 'call').toLowerCase();
+    const contacts = this._getPhoneContacts();
+
+    if (act === 'list_contacts') {
+      return {
+        data: { count: contacts.length, contacts },
+        cards: []
+      };
+    }
+
+    if (act === 'save_contact') {
+      const nm = String(contactName || '').trim();
+      const num = this._cleanPhone(phoneNumber);
+      if (!nm || num.length < 7) {
+        return { data: { error: 'संपर्क सेव्ह करण्यासाठी नाव आणि अचूक मोबाईल नंबर दोन्ही आवश्यक आहेत.' }, cards: [] };
+      }
+      const existing = contacts.find((c) => c.name.toLowerCase() === nm.toLowerCase());
+      if (existing) existing.phone = num;
+      else contacts.push({ id: Store.uid('cnt'), name: nm, phone: num });
+      Store.save();
+      return {
+        data: { saved: true, contactName: nm, phoneNumber: num },
+        cards: [{
+          type: 'phone_action',
+          action: 'saved',
+          title: `👤 संपर्क सेव्ह झाला: ${nm}`,
+          sub: num,
+          buttons: [
+            { label: '📞 Call', href: `tel:${num}`, primary: true },
+            { label: '💬 WhatsApp', href: `https://wa.me/${num.replace(/^\+/, '').length === 10 ? '91' + num.replace(/^\+/, '') : num.replace(/^\+/, '')}` }
+          ]
+        }]
+      };
+    }
+
+    if (act === 'alarm') {
+      const hr = Math.max(0, Math.min(23, Number(alarmHour ?? 6)));
+      const mn = Math.max(0, Math.min(59, Number(alarmMinute ?? 0)));
+      const lbl = String(alarmLabel || 'Cherry AI Alarm').trim();
+      const intentUri = `intent:#Intent;action=android.intent.action.SET_ALARM;i.android.intent.extra.alarm.HOUR=${hr};i.android.intent.extra.alarm.MINUTES=${mn};S.android.intent.extra.alarm.MESSAGE=${encodeURIComponent(lbl)};B.android.intent.extra.alarm.SKIP_UI=false;end`;
+      const timeTxt = `${String(hr).padStart(2, '0')}:${String(mn).padStart(2, '0')}`;
+      return {
+        data: { action: 'alarm', time: timeTxt, label: lbl, intentUri },
+        cards: [{
+          type: 'phone_action',
+          action: 'alarm',
+          title: `⏰ अलार्म: ${timeTxt}`,
+          sub: lbl,
+          autoHref: intentUri,
+          buttons: [
+            { label: `⏰ ${timeTxt} अलार्म सेट करा`, href: intentUri, primary: true }
+          ]
+        }]
+      };
+    }
+
+    // Resolve phone number from argument or saved quick contacts
+    let resolvedNum = this._cleanPhone(phoneNumber);
+    let resolvedName = String(contactName || '').trim();
+    if (!resolvedNum && resolvedName) {
+      const found = this._findPhoneContact(resolvedName);
+      if (found) {
+        resolvedNum = this._cleanPhone(found.phone);
+        resolvedName = found.name;
+      }
+    }
+
+    if (!resolvedNum) {
+      return {
+        data: {
+          needsNumber: true,
+          contactName: resolvedName,
+          savedContacts: contacts.map((c) => c.name),
+          error: `"${resolvedName || 'या व्यक्तीचा'}" फोन नंबर अजून सेव्ह नाही. नंबर सांग (उदा. "@Phone आई चा नंबर 98XXXXXXXX सेव्ह कर") किंवा Connectors → @Phone मधून नंबर जोडा.`
+        },
+        cards: [{
+          type: 'phone_action',
+          action: 'need_contact',
+          title: `📱 "${resolvedName || 'Contact'}" चा नंबर सेव्ह नाही`,
+          sub: 'खालील बटणावरून झटपट नंबर सेव्ह करा.',
+          buttons: [
+            { label: '➕ Contact सेव्ह करा', onclick: `ConnectorsUI.openPhoneContactsModal()` }
+          ]
+        }]
+      };
+    }
+
+    const digitsOnly = resolvedNum.replace(/^\+/, '');
+    const waDigits = digitsOnly.length === 10 ? `91${digitsOnly}` : digitsOnly;
+    const msgTxt = String(message || '').trim();
+    const callHref = `tel:${resolvedNum}`;
+    const waHref = `https://wa.me/${waDigits}${msgTxt ? `?text=${encodeURIComponent(msgTxt)}` : ''}`;
+    const smsHref = `sms:${resolvedNum}${msgTxt ? `?body=${encodeURIComponent(msgTxt)}` : ''}`;
+
+    const primaryHref = act === 'whatsapp' ? waHref : (act === 'sms' ? smsHref : callHref);
+    const titleMap = {
+      call: `📞 कॉल: ${resolvedName || resolvedNum}`,
+      whatsapp: `💬 WhatsApp: ${resolvedName || resolvedNum}`,
+      sms: `✉️ SMS: ${resolvedName || resolvedNum}`
+    };
+
+    // Gently trigger native link on mobile/APK if user explicitly invoked action
+    setTimeout(() => {
+      try {
+        if (act === 'whatsapp') window.open(waHref, '_blank');
+        else window.location.href = primaryHref;
+      } catch (_) {}
+    }, 350);
+
+    return {
+      data: {
+        action: act,
+        contactName: resolvedName || resolvedNum,
+        phoneNumber: resolvedNum,
+        message: msgTxt || null,
+        link: primaryHref
+      },
+      cards: [{
+        type: 'phone_action',
+        action: act,
+        title: titleMap[act] || `📱 ${resolvedName || resolvedNum}`,
+        sub: `${resolvedNum}${msgTxt ? ' • ' + msgTxt : ''}`,
+        buttons: [
+          { label: '📞 Call', href: callHref, primary: act === 'call' },
+          { label: '💬 WhatsApp', href: waHref, primary: act === 'whatsapp', external: true },
+          { label: '✉️ SMS', href: smsHref, primary: act === 'sms' }
+        ]
+      }]
+    };
+  },
+
+  /* --- 7A. Wikipedia REST & MediaWiki API (English + Marathi, 100% Zero-Key & CORS-Free) --- */
+  async _fetchWikiSingle(langCode, rawQuery) {
+    const q = String(rawQuery || '').trim();
+    if (!q) return null;
+    const sUrl = `https://${langCode}.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(q)}&utf8=1&format=json&origin=*&srlimit=3`;
+    const sRes = await fetch(sUrl);
+    if (!sRes.ok) return null;
+    const sJson = await sRes.json();
+    const hits = sJson?.query?.search || [];
+    if (hits.length === 0) return null;
+
+    const topTitle = hits[0].title;
+    const encTitle = encodeURIComponent(topTitle.replace(/ /g, '_'));
+    const [sumRes, extRes] = await Promise.all([
+      fetch(`https://${langCode}.wikipedia.org/api/rest_v1/page/summary/${encTitle}`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+      fetch(`https://${langCode}.wikipedia.org/w/api.php?action=query&prop=extracts|langlinks&explaintext=1&exchars=4500&lllang=${langCode === 'mr' ? 'en' : 'mr'}&titles=${encodeURIComponent(topTitle)}&format=json&origin=*`).then((r) => (r.ok ? r.json() : null)).catch(() => null)
+    ]);
+
+    const pages = extRes?.query?.pages || {};
+    const pageObj = Object.values(pages)[0] || {};
+    const detailedExtract = (pageObj.extract || sumRes?.extract || '').trim();
+    const crossLangTitle = pageObj.langlinks?.[0]?.['*'] || '';
+
+    return {
+      lang: langCode,
+      langLabel: langCode === 'mr' ? 'मराठी विकिपीडिया' : 'English Wikipedia',
+      title: sumRes?.title || topTitle,
+      description: sumRes?.description || '',
+      summary: sumRes?.extract || detailedExtract.slice(0, 500),
+      detailedText: detailedExtract.slice(0, 4500),
+      thumbnail: sumRes?.thumbnail?.source || '',
+      url: sumRes?.content_urls?.desktop?.page || `https://${langCode}.wikipedia.org/wiki/${encTitle}`,
+      crossLangTitle,
+      relatedTitles: hits.slice(1).map((h) => h.title)
+    };
+  },
+
+  async _execWikipedia({ query = '', lang = 'both' }) {
+    const q = String(query || '').trim();
+    if (!q) return { data: { error: 'शोधायचा विषय दिलेला नाही.' }, cards: [] };
+
+    const mode = String(lang || 'both').toLowerCase();
+    const results = [];
+
+    if (mode === 'mr') {
+      const mr = await this._fetchWikiSingle('mr', q);
+      if (mr) results.push(mr);
+    } else if (mode === 'en') {
+      const en = await this._fetchWikiSingle('en', q);
+      if (en) results.push(en);
+    } else {
+      const hasDev = /[\u0900-\u097F]/.test(q);
+      const [mr, en] = await Promise.all([
+        this._fetchWikiSingle('mr', q).catch(() => null),
+        this._fetchWikiSingle('en', q).catch(() => null)
+      ]);
+      if (mr) results.push(mr);
+      if (en) {
+        results.push(en);
+      } else if (hasDev && mr?.crossLangTitle) {
+        const enLinked = await this._fetchWikiSingle('en', mr.crossLangTitle).catch(() => null);
+        if (enLinked) results.push(enLinked);
+      }
+      if (!mr && en?.crossLangTitle) {
+        const mrLinked = await this._fetchWikiSingle('mr', en.crossLangTitle).catch(() => null);
+        if (mrLinked) results.unshift(mrLinked);
+      }
+    }
+
+    if (results.length === 0) {
+      return {
+        data: { error: `"${q}" साठी मराठी किंवा इंग्रजी विकिपीडियावर लेख सापडला नाही.` },
+        cards: []
+      };
+    }
+
+    return {
+      data: {
+        query: q,
+        articles: results.map((r) => ({
+          lang: r.lang,
+          title: r.title,
+          description: r.description,
+          url: r.url,
+          detailedText: r.detailedText,
+          relatedTitles: r.relatedTitles
+        }))
+      },
+      cards: results.map((r) => ({
+        type: 'wiki',
+        langLabel: r.langLabel,
+        title: r.title,
+        desc: r.summary || r.description,
+        thumbnail: r.thumbnail,
+        url: r.url
+      }))
+    };
+  },
+
+  /* --- 7B. India Pin Code Lookup (api.postalpincode.in — 100% Free & Zero-Key) --- */
+  async _execIndiaPincode({ query = '' }) {
+    const clean = String(query || '').trim();
+    if (!clean) return { data: { error: 'कृपया ६-अंकी पिनकोड किंवा पोस्ट ऑफिसचं नाव टाका.' }, cards: [] };
+
+    const isCode = /^\d{6}$/.test(clean);
+    const url = isCode
+      ? `https://api.postalpincode.in/pincode/${clean}`
+      : `https://api.postalpincode.in/postoffice/${encodeURIComponent(clean)}`;
+
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`PostalPincode HTTP ${res.status}`);
+    const arr = await res.json();
+    const first = Array.isArray(arr) ? arr[0] : arr;
+
+    if (!first || first.Status !== 'Success' || !Array.isArray(first.PostOffice) || first.PostOffice.length === 0) {
+      return {
+        data: { error: `"${clean}" साठी कोणतीही पोस्ट ऑफिस माहिती सापडली नाही (${first?.Message || 'Not found'}).` },
+        cards: []
+      };
+    }
+
+    const offices = first.PostOffice.slice(0, 12).map((po) => ({
+      name: po.Name,
+      branchType: po.BranchType,
+      deliveryStatus: po.DeliveryStatus,
+      block: po.Block || '',
+      district: po.District,
+      division: po.Division,
+      region: po.Region,
+      state: po.State,
+      pincode: po.Pincode
+    }));
+
+    const lead = offices[0];
+    return {
+      data: {
+        query: clean,
+        totalMatches: first.PostOffice.length,
+        postOffices: offices
+      },
+      cards: [{
+        type: 'india_pincode',
+        pincode: lead.pincode,
+        count: first.PostOffice.length,
+        district: lead.district,
+        state: lead.state,
+        division: lead.division,
+        region: lead.region,
+        branches: offices.slice(0, 6).map((o) => o.name)
+      }]
+    };
+  },
+
+  /* --- 7C. India Bank IFSC Code Lookup (ifsc.razorpay.com — 100% Free, Zero-Key & CORS *) --- */
+  async _execIndiaIfsc({ ifsc = '' }) {
+    const code = String(ifsc || '').replace(/\s+/g, '').toUpperCase();
+    if (!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(code)) {
+      return {
+        data: { error: `"${ifsc}" हा वैध ११-अक्षरी IFSC कोड नाही (उदा. SBIN0000432 — ५वे अक्षर नेहमी 0 असते).` },
+        cards: []
+      };
+    }
+
+    const res = await fetch(`https://ifsc.razorpay.com/${encodeURIComponent(code)}`);
+    if (res.status === 404) {
+      return { data: { error: `IFSC कोड "${code}" सापडला नाही. कृपया कोड पुन्हा तपासा.` }, cards: [] };
+    }
+    if (!res.ok) throw new Error(`Razorpay IFSC HTTP ${res.status}`);
+    const d = await res.json();
+
+    const modes = ['UPI', 'IMPS', 'NEFT', 'RTGS'].filter((m) => Boolean(d[m]));
+    const info = {
+      ifsc: d.IFSC || code,
+      bank: d.BANK || '',
+      bankCode: d.BANKCODE || '',
+      branch: d.BRANCH || '',
+      address: d.ADDRESS || '',
+      city: d.CITY || '',
+      centre: d.CENTRE || '',
+      district: d.DISTRICT || '',
+      state: d.STATE || '',
+      micr: d.MICR || 'N/A',
+      contact: d.CONTACT || 'N/A',
+      supportedModes: modes
+    };
+
+    return {
+      data: info,
+      cards: [{ type: 'india_ifsc', ...info }]
+    };
+  },
+
+  /* --- 7D. Live Currency Converter (api.frankfurter.app + open.er-api.com Fallback) --- */
+  async _execFinance({ amount = 1, from = 'USD', to = 'INR', date = '' }) {
+    const amt = Number(amount) > 0 ? Number(amount) : 1;
+    const base = String(from || 'USD').trim().toUpperCase().slice(0, 3);
+    const targets = String(to || 'INR')
+      .split(/[,\s]+/)
+      .map((c) => c.trim().toUpperCase())
+      .filter((c) => /^[A-Z]{3}$/.test(c) && c !== base);
+    if (targets.length === 0) targets.push(base === 'INR' ? 'USD' : 'INR');
+
+    const datePath = /^\d{4}-\d{2}-\d{2}$/.test(String(date || '').trim()) ? String(date).trim() : 'latest';
+
+    // Primary: api.frankfurter.app (ECB official reference rates, zero-key, CORS *)
+    try {
+      const url = `https://api.frankfurter.app/${datePath}?amount=${encodeURIComponent(amt)}&from=${encodeURIComponent(base)}&to=${encodeURIComponent(targets.join(','))}`;
+      const res = await fetch(url);
+      if (res.ok) {
+        const j = await res.json();
+        const rates = j.rates || {};
+        const convertedList = Object.entries(rates).map(([code, val]) => ({
+          code,
+          converted: Number(val),
+          unitRate: Number((Number(val) / amt).toFixed(4))
+        }));
+        if (convertedList.length > 0) {
+          return {
+            data: {
+              provider: 'Frankfurter (ECB)',
+              date: j.date || datePath,
+              amount: amt,
+              from: base,
+              results: convertedList
+            },
+            cards: [{
+              type: 'finance_fx',
+              provider: 'Frankfurter (ECB)',
+              date: j.date || datePath,
+              amount: amt,
+              from: base,
+              results: convertedList
+            }]
+          };
+        }
+      }
+    } catch (_) {}
+
+    // Fallback for non-ECB currencies (e.g. AED, SAR, QAR, NPR): open.er-api.com (Zero-Key, CORS *)
+    const fbRes = await fetch(`https://open.er-api.com/v6/latest/${encodeURIComponent(base)}`);
+    if (!fbRes.ok) throw new Error(`Currency API HTTP ${fbRes.status}`);
+    const fbJson = await fbRes.json();
+    if (fbJson.result !== 'success' || !fbJson.rates) {
+      throw new Error(`"${base}" या चलनाचे दर उपलब्ध नाहीत.`);
+    }
+    const convertedList = targets
+      .filter((t) => typeof fbJson.rates[t] === 'number')
+      .map((t) => ({
+        code: t,
+        converted: Number((fbJson.rates[t] * amt).toFixed(4)),
+        unitRate: Number(fbJson.rates[t].toFixed(4))
+      }));
+    if (convertedList.length === 0) {
+      throw new Error(`"${targets.join(', ')}" साठी चलन दर सापडले नाहीत.`);
+    }
+    const dtStr = (fbJson.time_last_update_utc || '').slice(0, 16) || 'Live';
+    return {
+      data: {
+        provider: 'Open Exchange Rates (Fallback)',
+        date: dtStr,
+        amount: amt,
+        from: base,
+        results: convertedList
+      },
+      cards: [{
+        type: 'finance_fx',
+        provider: 'Open Exchange Rates',
+        date: dtStr,
+        amount: amt,
+        from: base,
+        results: convertedList
+      }]
+    };
+  },
+
+  /* --- Helper for GitHub Owner/Repo normalization & UTF-8 Base64 decoding --- */
+  _normalizeGitHubTarget(owner = '', repo = '', path = '') {
+    let o = String(owner || '').trim();
+    let r = String(repo || '').trim();
+    let p = String(path || '').replace(/^\/+/, '').trim();
+    const urlMatch = (o + ' ' + r).match(/github\.com\/([^\/\s]+)\/([^\/\s#?]+)(?:\/(?:blob|tree)\/[^\/\s]+\/([^\s#?]+))?/i);
+    if (urlMatch) {
+      o = urlMatch[1];
+      r = urlMatch[2].replace(/\.git$/i, '');
+      if (!p && urlMatch[3]) p = urlMatch[3];
+    } else if (o.includes('/') && !r) {
+      const parts = o.split('/').filter(Boolean);
+      o = parts[0] || '';
+      r = parts[1] || '';
+      if (!p && parts.length > 2) p = parts.slice(2).join('/');
+    }
+    return { owner: o, repo: r.replace(/\.git$/i, ''), path: p };
+  },
+
+  _decodeBase64Utf8(b64Str) {
+    const clean = String(b64Str || '').replace(/\s+/g, '');
+    const bin = atob(clean);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+  },
+
+  async _execGitHubListFiles({ owner = '', repo = '', path = '', branch = '' }) {
+    const norm = this._normalizeGitHubTarget(owner, repo, path);
+    if (!norm.owner || !norm.repo) {
+      return { data: { error: 'GitHub रेपॉझिटरीचा owner आणि repo नाव आवश्यक आहे (उदा. owner/repo).' }, cards: [] };
+    }
+    const token = ConnectorsStore.getKey('githubToken');
+    const headers = { Accept: 'application/vnd.github+json' };
+    if (token) headers.Authorization = `Bearer ${token}`;
+
+    const encodedPath = norm.path ? norm.path.split('/').map(encodeURIComponent).join('/') : '';
+    let url = `https://api.github.com/repos/${encodeURIComponent(norm.owner)}/${encodeURIComponent(norm.repo)}/contents/${encodedPath}`;
+    if (branch) url += `?ref=${encodeURIComponent(branch)}`;
+
+    const res = await fetch(url, { headers });
+    const json = await res.json();
+    if (!res.ok) throw new Error(json?.message || `GitHub HTTP ${res.status}`);
+
+    const list = Array.isArray(json) ? json : [json];
+    const items = list.slice(0, 60).map((it) => ({
+      name: it.name,
+      path: it.path,
+      type: it.type,
+      size: it.size || 0,
+      url: it.html_url
+    }));
+
+    return {
+      data: {
+        repo: `${norm.owner}/${norm.repo}`,
+        path: norm.path || '/',
+        totalEntries: list.length,
+        entries: items
+      },
+      cards: [{
+        type: 'link',
+        source: 'GitHub Repo',
+        icon: 'folder-git-2',
+        color: '#e8eaed',
+        title: `${norm.owner}/${norm.repo}${norm.path ? '/' + norm.path : ''}`,
+        sub: `${list.length} files/folders • ${items.slice(0, 5).map((i) => i.name).join(', ')}`,
+        url: `https://github.com/${norm.owner}/${norm.repo}${norm.path ? '/tree/' + (branch || 'HEAD') + '/' + norm.path : ''}`
+      }]
+    };
+  },
+
+  async _execGitHubReadFile({ owner = '', repo = '', path = '', branch = '' }) {
+    const norm = this._normalizeGitHubTarget(owner, repo, path);
+    if (!norm.owner || !norm.repo || !norm.path) {
+      return { data: { error: 'फाईल वाचण्यासाठी owner, repo आणि file path (उदा. README.md) आवश्यक आहे.' }, cards: [] };
+    }
+    const token = ConnectorsStore.getKey('githubToken');
+    const headers = { Accept: 'application/vnd.github+json' };
+    if (token) headers.Authorization = `Bearer ${token}`;
+
+    const encodedPath = norm.path.split('/').map(encodeURIComponent).join('/');
+    let url = `https://api.github.com/repos/${encodeURIComponent(norm.owner)}/${encodeURIComponent(norm.repo)}/contents/${encodedPath}`;
+    if (branch) url += `?ref=${encodeURIComponent(branch)}`;
+
+    const res = await fetch(url, { headers });
+    const json = await res.json();
+    if (!res.ok) throw new Error(json?.message || `GitHub HTTP ${res.status}`);
+
+    if (Array.isArray(json)) {
+      return this._execGitHubListFiles({ owner: norm.owner, repo: norm.repo, path: norm.path, branch });
+    }
+
+    let content = '';
+    if (json.encoding === 'base64' && json.content) {
+      content = this._decodeBase64Utf8(json.content);
+    } else if (json.download_url) {
+      const rawRes = await fetch(json.download_url);
+      if (rawRes.ok) content = await rawRes.text();
+    }
+
+    const totalLines = content ? content.split('\n').length : 0;
+    const truncated = content.length > 26000;
+    const excerpt = content.slice(0, 26000);
+
+    return {
+      data: {
+        repo: `${norm.owner}/${norm.repo}`,
+        path: json.path || norm.path,
+        sizeBytes: json.size || content.length,
+        totalLines,
+        truncated,
+        url: json.html_url,
+        content: excerpt
+      },
+      cards: [{
+        type: 'link',
+        source: 'GitHub File',
+        icon: 'file-code',
+        color: '#8ab4f8',
+        title: `${norm.owner}/${norm.repo} — ${json.path || norm.path}`,
+        sub: `${totalLines} lines • ${( (json.size || content.length) / 1024 ).toFixed(1)} KB`,
+        url: json.html_url || `https://github.com/${norm.owner}/${norm.repo}/blob/HEAD/${norm.path}`
+      }]
+    };
+  },
+
+  /* --- 8. GitHub REST API v3 --- */
+  async _execGitHub({ query, type = 'repositories' }) {
+    const token = ConnectorsStore.getKey('githubToken');
+    const headers = { Accept: 'application/vnd.github+json' };
+    if (token) headers.Authorization = `Bearer ${token}`;
+
+    const endpoint = type === 'issues'
+      ? `https://api.github.com/search/issues?q=${encodeURIComponent(query)}&per_page=5`
+      : `https://api.github.com/search/repositories?q=${encodeURIComponent(query)}&sort=stars&per_page=5`;
+
+    const res = await fetch(endpoint, { headers });
+    const json = await res.json();
+    if (!res.ok) throw new Error(json?.message || `GitHub HTTP ${res.status}`);
+
+    const items = (json.items || []).slice(0, 5).map((it) => ({
+      name: it.full_name || it.title,
+      desc: it.description || it.state || '',
+      stars: it.stargazers_count,
+      url: it.html_url
+    }));
+
+    return {
+      data: { query, type, count: items.length, items },
+      cards: items.slice(0, 4).map((it) => ({
+        type: 'link',
+        source: 'GitHub',
+        icon: 'git-branch',
+        color: '#e8eaed',
+        title: it.name,
+        sub: `${typeof it.stars === 'number' ? '★ ' + it.stars + ' • ' : ''}${(it.desc || '').slice(0, 80)}`,
+        url: it.url
+      }))
+    };
+  },
+
+  /* --- 9. Notion API (with explicit CORS Proxy support) --- */
+  async _execNotion({ query }) {
+    const token = ConnectorsStore.getKey('notionToken');
+    const proxy = ConnectorsStore.getKey('notionProxyUrl');
+    if (!token) {
+      return {
+        data: { error: 'Notion Integration Token सेट केलेला नाही. Connectors → Notion मधून Token जोडा.' },
+        cards: []
+      };
+    }
+    const base = proxy ? proxy.replace(/\/+$/, '') : 'https://api.notion.com';
+    const url = `${base}/v1/search`;
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Notion-Version': '2022-06-28',
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ query: query || '', page_size: 5 })
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json?.message || `Notion HTTP ${res.status}`);
+
+      const pages = (json.results || []).map((p) => {
+        const titleProp = Object.values(p.properties || {}).find((v) => v?.type === 'title');
+        const title = titleProp?.title?.map((t) => t.plain_text).join('') || p.id;
+        return { id: p.id, title, url: p.url || '' };
+      });
+      return {
+        data: { query, count: pages.length, pages },
+        cards: pages.slice(0, 4).map((p) => ({
+          type: 'link',
+          source: 'Notion',
+          icon: 'file-text',
+          color: '#ffffff',
+          title: p.title,
+          sub: 'Notion page',
+          url: p.url
+        }))
+      };
+    } catch (err) {
+      if (!proxy) {
+        throw new Error('Notion API थेट ब्राउझरमधून CORS ब्लॉक करते. Connectors → Notion मध्ये तुमचा Cloudflare Worker / CORS Proxy URL टाका.');
+      }
+      throw err;
+    }
+  },
+
+  /* ---------- Multi-Turn Gemini Function Calling Loop ---------- */
+  async runGeminiWithTools({ contents, systemInstruction = '', declarations = [], onStatus = null, signal = null }) {
+    const keys = GeminiAPI.getOrderedKeys();
+    if (keys.length === 0) throw new Error('NO_API_KEY');
+
+    const model = GeminiAPI.resolveModel();
+    const fullSystem = GeminiAPI.buildSystemPrompt(
+      (systemInstruction ? systemInstruction + '\n\n' : '') +
+      'CONNECTORS MODE: You have real external tools attached. When a tool can answer the user request (e.g. @Hisob expense/farm ledger, @Phone call/WhatsApp/alarm, @Wiki, @IndiaInfo, @Finance, @GitHub repo/file reader, @NotebookLM, @Earth, @Agri, @YouTube, @Weather, @Maps, @Gmail, @Drive, @Calendar, @Docs, @Notion), call the appropriate function(s) first, then summarize ONLY the real returned data cleanly and concisely in the user language. For @Hisob reports with categoryBreakdown, also include a fenced ```chart JSON block so a live chart renders.'
+    );
+
+    const workingContents = JSON.parse(JSON.stringify(contents || []));
+    const collectedCards = [];
+    const toolsUsed = [];
+
+    const callModelOnce = async () => {
+      const payload = {
+        contents: workingContents,
+        tools: [{ functionDeclarations: declarations }],
+        generationConfig: GeminiAPI.buildGenConfig(model, 0.45)
+      };
+      if (fullSystem) payload.systemInstruction = { parts: [{ text: fullSystem }] };
+
+      let lastErr = null;
+      for (let i = 0; i < keys.length; i++) {
+        const { slot, key } = keys[i];
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`;
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+          signal
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          const msg = data?.error?.message || `HTTP ${res.status}`;
+          if ((res.status === 429 || res.status === 403 || res.status === 503) && i + 1 < keys.length) {
+            App.toast(`${slot} key limit — Backup key वापरत आहे...`);
+            lastErr = new Error(msg);
+            continue;
+          }
+          throw new Error(msg);
+        }
+        Store.trackUsage();
+        return data;
+      }
+      throw lastErr || new Error('Tool call failed');
+    };
+
+    for (let round = 0; round < 3; round++) {
+      const data = await callModelOnce();
+      const cand = data?.candidates?.[0];
+      const parts = cand?.content?.parts || [];
+      const fnCalls = parts.filter((p) => p.functionCall);
+
+      if (fnCalls.length === 0) {
+        const text = parts
+          .filter((p) => typeof p.text === 'string' && !p.thought)
+          .map((p) => p.text)
+          .join('\n')
+          .trim() || 'No response text returned.';
+        return { text, toolCards: collectedCards, toolsUsed: [...new Set(toolsUsed)] };
+      }
+
+      workingContents.push({ role: 'model', parts });
+
+      const responseParts = [];
+      for (const callPart of fnCalls) {
+        const { name, args } = callPart.functionCall;
+        const connId = this._fnToConnectorId[name] || name;
+        const def = CONNECTOR_DEFS.find((d) => d.id === connId);
+        const label = name === 'get_apmc_mandi_rates' ? 'APMC बाजारभाव' : (def ? def.handle : name);
+        toolsUsed.push(label);
+        if (typeof onStatus === 'function') onStatus(`${label} वरून डेटा आणत आहे...`);
+
+        const result = await this.executeTool(name, args || {});
+        if (Array.isArray(result.cards) && result.cards.length > 0) {
+          collectedCards.push(...result.cards);
+        }
+        responseParts.push({
+          functionResponse: {
+            name,
+            response: { result: result.data }
+          }
+        });
+      }
+
+      workingContents.push({ role: 'user', parts: responseParts });
+      if (typeof onStatus === 'function') onStatus('माहिती जुळवून उत्तर तयार करत आहे...');
+    }
+
+    return {
+      text: 'टूल कॉल्स पूर्ण झाले, पण अंतिम उत्तर तयार होऊ शकले नाही.',
+      toolCards: collectedCards,
+      toolsUsed: [...new Set(toolsUsed)]
+    };
+  },
+
+  /* ---------- Render Rich Tool Result Cards Inside Chat ---------- */
+  renderToolCardsHtml(cards = []) {
+    if (!Array.isArray(cards) || cards.length === 0) return '';
+    EarthMapWidget.injectStyles();
+
+    const nbCards = cards.filter((c) => c.type === 'notebook_ref');
+    const hisobCards = cards.filter((c) => c.type === 'hisob_summary');
+    const phoneCards = cards.filter((c) => c.type === 'phone_action');
+    const earthCards = cards.filter((c) => c.type === 'earth_agri');
+    const wikiCards = cards.filter((c) => c.type === 'wiki');
+    const pinCards = cards.filter((c) => c.type === 'india_pincode');
+    const ifscCards = cards.filter((c) => c.type === 'india_ifsc');
+    const fxCards = cards.filter((c) => c.type === 'finance_fx');
+    const ytCards = cards.filter((c) => c.type === 'youtube');
+    const wxCards = cards.filter((c) => c.type === 'weather');
+    const linkCards = cards.filter((c) => c.type === 'link');
+
+    let out = '<div class="tool-cards-wrap">';
+
+    if (hisobCards.length > 0) {
+      out += hisobCards.map((hc) => `
+        <div class="tc-hisob-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+            <strong style="font-size:14.5px">${MD.escapeHtml(hc.title || '📒 हिशोब')}</strong>
+            <div style="display:flex;gap:6px;align-items:center">
+              <span style="font-size:11.5px;color:var(--text-secondary)">${MD.escapeHtml(hc.periodLabel || '')}</span>
+              <button type="button" class="tc-earth-btn" onclick="ConnectorsUI.exportHisobCsv()">CSV ↓</button>
+            </div>
+          </div>
+          <div class="tc-india-grid" style="margin-bottom:8px">
+            <div class="tc-india-kv"><span>एकूण खर्च (Expense)</span><strong style="color:#f28b82">₹${Number(hc.totalExpense || 0).toLocaleString('en-IN')}</strong></div>
+            <div class="tc-india-kv"><span>एकूण उत्पन्न (Income)</span><strong style="color:#81c995">₹${Number(hc.totalIncome || 0).toLocaleString('en-IN')}</strong></div>
+            <div class="tc-india-kv"><span>शिल्लक (Net)</span><strong>₹${Number(hc.netBalance || 0).toLocaleString('en-IN')}</strong></div>
+          </div>
+          ${Array.isArray(hc.entries) && hc.entries.length > 0 ? hc.entries.map((e) => `
+            <div class="tc-hisob-row">
+              <div>
+                <strong>${MD.escapeHtml(e.note)}</strong>
+                <div style="font-size:11px;color:var(--text-secondary)">${MD.escapeHtml(e.date)} &bull; ${MD.escapeHtml(e.category)}</div>
+              </div>
+              <strong style="color:${e.type === 'income' ? '#81c995' : '#f28b82'}">${e.type === 'income' ? '+' : '-'}₹${Number(e.amount || 0).toLocaleString('en-IN')}</strong>
+            </div>
+          `).join('') : ''}
+        </div>
+      `).join('');
+    }
+
+    if (phoneCards.length > 0) {
+      out += phoneCards.map((pc) => `
+        <div class="tc-phone-card">
+          <div style="font-size:15px;font-weight:600;color:var(--text-primary)">${MD.escapeHtml(pc.title || '📱 Phone Action')}</div>
+          ${pc.sub ? `<div style="font-size:12.5px;color:var(--text-secondary);margin-top:2px">${MD.escapeHtml(pc.sub)}</div>` : ''}
+          <div class="tc-phone-actions">
+            ${(pc.buttons || []).map((b) => b.onclick
+              ? `<button type="button" class="tc-earth-btn primary" onclick="${b.onclick}">${MD.escapeHtml(b.label)}</button>`
+              : `<a class="tc-earth-btn ${b.primary ? 'primary' : ''}" href="${MD.escapeHtml(b.href)}" ${b.external ? 'target="_blank" rel="noopener noreferrer"' : ''}>${MD.escapeHtml(b.label)}</a>`
+            ).join('')}
+          </div>
+        </div>
+      `).join('');
+    }
+
+    if (wikiCards.length > 0) {
+      out += wikiCards.map((wc) => `
+        <a class="tc-wiki-card" href="${MD.escapeHtml(wc.url)}" target="_blank" rel="noopener noreferrer">
+          ${wc.thumbnail ? `<img class="tc-wiki-thumb" src="${MD.escapeHtml(wc.thumbnail)}" alt="" loading="lazy" />` : ''}
+          <div class="tc-wiki-body">
+            <div class="tc-wiki-head">
+              <span class="tc-wiki-lang">${MD.escapeHtml(wc.langLabel || 'Wikipedia')}</span>
+              <span class="tc-wiki-title">${MD.escapeHtml(wc.title)}</span>
+            </div>
+            <div class="tc-wiki-desc">${MD.escapeHtml(wc.desc || '')}</div>
+          </div>
+          <i data-lucide="external-link" style="width:14px;height:14px;color:var(--text-muted);flex-shrink:0;margin-top:3px"></i>
+        </a>
+      `).join('');
+    }
+
+    if (pinCards.length > 0) {
+      out += pinCards.map((pc) => `
+        <div class="tc-india-card">
+          <div class="tc-india-top">
+            <div class="tc-india-code">📮 PIN: ${MD.escapeHtml(pc.pincode)}</div>
+            <span class="tc-india-tag">${pc.count} Post Office(s)</span>
+          </div>
+          <div class="tc-india-grid">
+            <div class="tc-india-kv"><span>जिल्हा (District)</span><strong>${MD.escapeHtml(pc.district)}</strong></div>
+            <div class="tc-india-kv"><span>राज्य (State)</span><strong>${MD.escapeHtml(pc.state)}</strong></div>
+            <div class="tc-india-kv"><span>विभाग (Division)</span><strong>${MD.escapeHtml(pc.division || pc.region || '—')}</strong></div>
+          </div>
+          ${Array.isArray(pc.branches) && pc.branches.length ? `
+            <div style="font-size:12px;color:var(--text-secondary);margin-top:8px">शाखा: ${pc.branches.map((b) => MD.escapeHtml(b)).join(' &bull; ')}</div>
+          ` : ''}
+        </div>
+      `).join('');
+    }
+
+    if (ifscCards.length > 0) {
+      out += ifscCards.map((ic) => `
+        <div class="tc-india-card">
+          <div class="tc-india-top">
+            <div class="tc-india-code">🏦 ${MD.escapeHtml(ic.ifsc)}</div>
+            <span class="tc-india-tag">${MD.escapeHtml((ic.supportedModes || []).join(' • ') || 'Verified')}</span>
+          </div>
+          <div style="font-size:14.5px;font-weight:600;color:var(--text-primary)">${MD.escapeHtml(ic.bank)} — ${MD.escapeHtml(ic.branch)}</div>
+          <div style="font-size:12px;color:var(--text-secondary);margin-top:3px;line-height:1.45">${MD.escapeHtml(ic.address)}</div>
+          <div class="tc-india-grid">
+            <div class="tc-india-kv"><span>शहर / जिल्हा</span><strong>${MD.escapeHtml(ic.city || ic.district)}</strong></div>
+            <div class="tc-india-kv"><span>राज्य</span><strong>${MD.escapeHtml(ic.state)}</strong></div>
+            <div class="tc-india-kv"><span>MICR</span><strong>${MD.escapeHtml(ic.micr || 'N/A')}</strong></div>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    if (fxCards.length > 0) {
+      out += fxCards.map((fc) => {
+        const first = fc.results?.[0];
+        return `
+          <div class="tc-fx-card">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+              <span style="font-size:12px;font-weight:600;color:#81c995">💱 Live Currency Converter</span>
+              <span style="font-size:11px;color:var(--text-secondary)">${MD.escapeHtml(fc.provider)} &bull; ${MD.escapeHtml(fc.date)}</span>
+            </div>
+            ${first ? `
+              <div class="tc-fx-big">${fc.amount} ${MD.escapeHtml(fc.from)} = ${first.converted.toLocaleString('en-IN', { maximumFractionDigits: 4 })} ${MD.escapeHtml(first.code)}</div>
+              <div class="tc-fx-rate">1 ${MD.escapeHtml(fc.from)} = ${first.unitRate} ${MD.escapeHtml(first.code)}</div>
+            ` : ''}
+            ${(fc.results || []).length > 1 ? `
+              <div class="tc-fx-chips">
+                ${fc.results.slice(1).map((r) => `<span class="tc-fx-chip">${r.converted.toLocaleString('en-IN', { maximumFractionDigits: 4 })} ${MD.escapeHtml(r.code)}</span>`).join('')}
+              </div>
+            ` : ''}
+          </div>
+        `;
+      }).join('');
+    }
+
+    if (nbCards.length > 0) {
+      out += nbCards.map((nc) => `
+        <div class="tc-nb-card">
+          <div class="tc-nb-head">
+            <div class="tc-nb-title">📓 ${MD.escapeHtml(nc.title)}</div>
+            <span style="font-size:11.5px;color:var(--text-secondary)">${nc.sourceCount} source(s)</span>
+          </div>
+          ${Array.isArray(nc.sourceNames) && nc.sourceNames.length > 0 ? `
+            <div class="tc-nb-sources">सोर्सेस: ${nc.sourceNames.map((n) => MD.escapeHtml(n)).join(' &bull; ')}</div>
+          ` : ''}
+          <div class="tc-nb-actions">
+            <button type="button" class="tc-earth-btn primary" onclick="KnowledgeUI.openNotebook('${MD.escapeHtml(nc.nbId)}')">
+              📖 Open Notebook
+            </button>
+            <a class="tc-earth-btn" href="https://notebooklm.google.com/" target="_blank" rel="noopener noreferrer">
+              Official NotebookLM ↗
+            </a>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    if (earthCards.length > 0) {
+      out += earthCards.map((ec, idx) => {
+        const mapId = `earth-map-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`;
+        const cfgStr = encodeURIComponent(JSON.stringify({
+          lat: ec.lat,
+          lon: ec.lon,
+          label: ec.label,
+          zoom: 16
+        }));
+        const safeLabelJs = String(ec.label || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+        return `
+          <div class="tc-earth-card">
+            <div class="tc-earth-head">
+              <div>
+                <div class="tc-earth-title">🛰️ ${MD.escapeHtml(ec.label)}</div>
+                <div class="tc-earth-coords">${Number(ec.lat).toFixed(5)}, ${Number(ec.lon).toFixed(5)}${ec.elevationM != null ? ` &bull; उंची ${ec.elevationM} मी.` : ''}</div>
+              </div>
+              <button type="button" class="tc-earth-btn primary" onclick="EarthMapWidget.openFullMapper(${Number(ec.lat)}, ${Number(ec.lon)}, '${safeLabelJs}')">
+                ⛶ मोठा नकाशा
+              </button>
+            </div>
+
+            <div class="tc-earth-search-bar">
+              <input id="search-${mapId}" type="text" placeholder="दुसरं गाव/शहर शोधा (उदा. पाटणसावंगी नागपूर)..." onkeydown="if(event.key==='Enter'){EarthMapWidget.searchVillage('${mapId}')}" />
+              <button type="button" class="tc-earth-btn" onclick="EarthMapWidget.searchVillage('${mapId}')">शोधा</button>
+            </div>
+
+            <div id="${mapId}" class="tc-earth-map-host" data-earth-init="0" data-earth-cfg="${cfgStr}"></div>
+
+            <div class="tc-earth-toolbar">
+              <button type="button" id="btn-draw-${mapId}" class="tc-earth-btn" onclick="EarthMapWidget.toggleDraw('${mapId}')">📐 शेत मोजा (कोपरे टॅप करा)</button>
+              <button type="button" class="tc-earth-btn" onclick="EarthMapWidget.undoCorner('${mapId}')">↩️ Undo</button>
+              <button type="button" class="tc-earth-btn" onclick="EarthMapWidget.clearPolygon('${mapId}')">🗑️ पुसा</button>
+              <button type="button" id="btn-layer-${mapId}" class="tc-earth-btn" onclick="EarthMapWidget.cycleLayer('${mapId}')">🛰️ Hybrid</button>
+            </div>
+
+            <div id="measure-${mapId}" class="tc-earth-measure-bar hidden"></div>
+            <div id="report-${mapId}" class="tc-earth-live-report hidden"></div>
+
+            <div class="tc-earth-metrics">
+              <div class="tc-earth-metric">
+                <div class="tc-earth-metric-lbl">🌱 मातीचा ओलावा (वरचा / मुळं)</div>
+                <div class="tc-earth-metric-val">${ec.moistureTop != null ? ec.moistureTop + '%' : '—'} / ${ec.moistureRoot != null ? ec.moistureRoot + '%' : '—'}</div>
+              </div>
+              <div class="tc-earth-metric">
+                <div class="tc-earth-metric-lbl">⛰️ उंची व उतार</div>
+                <div class="tc-earth-metric-val">${ec.elevationM != null ? ec.elevationM + ' मी.' : '—'}${ec.slopePct != null ? ' • ' + ec.slopePct + '%' : ''}</div>
+              </div>
+              <div class="tc-earth-metric">
+                <div class="tc-earth-metric-lbl">🌡️ हवामान व वारा</div>
+                <div class="tc-earth-metric-val">${ec.tempNow}&deg;C &bull; 💨 ${ec.windNow} km/h</div>
+              </div>
+            </div>
+
+            ${Array.isArray(ec.days) && ec.days.length > 0 ? `
+              <div class="tc-earth-days">
+                ${ec.days.map((d) => `
+                  <div class="tc-earth-day">
+                    <div style="color:var(--text-secondary)">${MD.escapeHtml(String(d.date).slice(5))}</div>
+                    <div style="font-weight:600;margin:2px 0">${d.maxT}&deg;/${d.minT}&deg;</div>
+                    <div>☔ ${d.rainPct}% &bull; 💨 ${d.windMax}</div>
+                    <div style="margin-top:3px;font-size:11px">${d.sprayIcon} ${MD.escapeHtml(d.sprayStatus)}</div>
+                  </div>
+                `).join('')}
+              </div>
+            ` : ''}
+
+            <div class="tc-earth-links">
+              <a id="ge-link-${mapId}" class="tc-earth-btn" href="${MD.escapeHtml(ec.googleEarthUrl)}" target="_blank" rel="noopener noreferrer">🌍 Google Earth (3D)</a>
+              <a id="gm-link-${mapId}" class="tc-earth-btn" href="${MD.escapeHtml(ec.googleMapsSatUrl)}" target="_blank" rel="noopener noreferrer">🗺️ Maps Satellite</a>
+              <a class="tc-earth-btn" href="${MD.escapeHtml(ec.mahabhulekhUrl)}" target="_blank" rel="noopener noreferrer">📜 महाभूलेख (7/12)</a>
+              <a class="tc-earth-btn" href="${MD.escapeHtml(ec.bhunakshaUrl)}" target="_blank" rel="noopener noreferrer">🧭 भू-नकाशा</a>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    if (wxCards.length > 0) {
+      out += wxCards.map((w) => `
+        <div class="tc-weather-card">
+          <div class="tc-wx-top">
+            <div>
+              <div class="tc-wx-city">${MD.escapeHtml(w.city)}</div>
+              <div class="tc-wx-cond">${MD.escapeHtml(w.condition)} &bull; Feels ${w.feelsLike}&deg;C</div>
+            </div>
+            <div class="tc-wx-temp">${w.temp}&deg;C</div>
+          </div>
+          <div class="tc-wx-stats">
+            <span>💧 Humidity: ${w.humidity}%</span>
+            <span>💨 Wind: ${w.wind} km/h</span>
+          </div>
+          ${Array.isArray(w.forecast) && w.forecast.length > 0 ? `
+            <div class="tc-wx-days">
+              ${w.forecast.map((d) => `
+                <div class="tc-wx-day">
+                  <span>${MD.escapeHtml(String(d.date).slice(5))}</span>
+                  <strong>${d.max}&deg; / ${d.min}&deg;</strong>
+                  <span>☔ ${d.rainPct}%</span>
+                </div>
+              `).join('')}
+            </div>
+          ` : ''}
+        </div>
+      `).join('');
+    }
+
+    if (ytCards.length > 0) {
+      out += `<div class="tc-yt-strip">
+        ${ytCards.map((v) => `
+          <a class="tc-yt-card" href="${MD.escapeHtml(v.url)}" target="_blank" rel="noopener noreferrer">
+            <div class="tc-yt-thumb-wrap">
+              ${v.thumbnail ? `<img src="${MD.escapeHtml(v.thumbnail)}" alt="" loading="lazy" />` : ''}
+              <span class="tc-yt-play"><i data-lucide="play"></i></span>
+            </div>
+            <div class="tc-yt-body">
+              <div class="tc-yt-title">${MD.escapeHtml(v.title)}</div>
+              <div class="tc-yt-sub">${MD.escapeHtml(v.channel)}${v.publishedAt ? ' • ' + MD.escapeHtml(v.publishedAt) : ''}</div>
+            </div>
+          </a>
+        `).join('')}
+      </div>`;
+    }
+
+    if (linkCards.length > 0) {
+      out += `<div class="tc-link-list">
+        ${linkCards.map((l) => `
+          <div style="display:flex;align-items:center;gap:6px">
+            <a class="tc-link-card" style="flex:1" href="${MD.escapeHtml(l.url || '#')}" target="_blank" rel="noopener noreferrer">
+              <div class="tc-link-icon" style="color:${MD.escapeHtml(l.color || 'var(--accent)')}">
+                <i data-lucide="${MD.escapeHtml(l.icon || 'external-link')}"></i>
+              </div>
+              <div class="tc-link-meta">
+                <div class="tc-link-title">${MD.escapeHtml(l.title)}</div>
+                <div class="tc-link-sub">${MD.escapeHtml(l.source)}${l.sub ? ' • ' + MD.escapeHtml(l.sub) : ''}</div>
+              </div>
+              <i data-lucide="external-link" style="width:14px;height:14px;color:var(--text-muted);flex-shrink:0"></i>
+            </a>
+            ${l.earthUrl ? `<a class="tc-link-earth-pill" href="${MD.escapeHtml(l.earthUrl)}" target="_blank" rel="noopener noreferrer" title="Open in Google Earth 3D">🌍 Earth</a>` : ''}
+          </div>
+        `).join('')}
+      </div>`;
+    }
+
+    out += '</div>';
+    return out;
+  }
+};
+
+/* ---------- Connectors Dedicated UI (Cards + Switches + OAuth + @Mentions) ---------- */
+const ConnectorsUI = {
+  renderPanelHtml(searchQuery = '') {
+    const q = (searchQuery || '').trim().toLowerCase();
+    const filterList = (grp) => CONNECTOR_DEFS.filter((d) => {
+      if (d.group !== grp) return false;
+      if (!q) return true;
+      const aliasStr = (d.aliases || []).join(' ').toLowerCase();
+      return d.name.toLowerCase().includes(q) || d.handle.toLowerCase().includes(q) || aliasStr.includes(q) || d.desc.toLowerCase().includes(q);
+    });
+
+    const gCore = filterList('google');
+    const gOpen = filterList('open');
+    const gWork = filterList('workspace');
+    const gThird = filterList('thirdparty');
+
+    const signedIn = GoogleAuth.isSignedIn();
+    const hasClientId = Boolean(ConnectorsStore.getKey('googleOAuthClientId'));
+    const originHint = window.location.origin || 'https://raj123sachin-arch.github.io';
+
+    const statusTag = (d) => {
+      const on = ConnectorsStore.isEnabled(d.id);
+      if (!on) return `<span class="conn-badge off">OFF</span>`;
+      if (d.needs === 'none') return `<span class="conn-badge ok">${MD.escapeHtml(d.badge || 'Ready')}</span>`;
+      if (d.needs === 'oauth') {
+        return signedIn
+          ? `<span class="conn-badge ok">Signed in (${GoogleAuth.getRemainingMin()}m)</span>`
+          : `<span class="conn-badge warn">Sign in needed</span>`;
+      }
+      if (d.needs === 'key') {
+        return ConnectorsStore.getKey(d.keyField)
+          ? `<span class="conn-badge ok">Key set</span>`
+          : `<span class="conn-badge warn">Add API Key</span>`;
+      }
+      if (d.needs === 'phone_contacts') {
+        const cnt = (Store.state.settings.phoneContacts || []).length;
+        return `<span class="conn-badge ok">${cnt > 0 ? cnt + ' Contact(s)' : 'Ready'}</span>`;
+      }
+      if (d.needs === 'optional_key') {
+        return ConnectorsStore.getKey(d.keyField)
+          ? `<span class="conn-badge ok">Key set</span>`
+          : `<span class="conn-badge ok">Free Mode</span>`;
+      }
+      if (d.needs === 'notion') {
+        const hasTok = Boolean(ConnectorsStore.getKey('notionToken'));
+        const hasPrx = Boolean(ConnectorsStore.getKey('notionProxyUrl'));
+        if (hasTok && hasPrx) return `<span class="conn-badge ok">Configured</span>`;
+        if (hasTok) return `<span class="conn-badge warn">Proxy needed</span>`;
+        return `<span class="conn-badge warn">Add Token</span>`;
+      }
+      return '';
+    };
+
+    const renderCard = (d) => {
+      const on = ConnectorsStore.isEnabled(d.id);
+      const handlesHtml = [d.handle, ...(d.aliases || [])]
+        .map((h) => `<span class="conn-handle">${MD.escapeHtml(h)}</span>`)
+        .join(' ');
+      return `
+        <div class="conn-card ${on ? 'is-on' : ''}">
+          <div class="conn-card-top">
+            <div class="conn-card-brand">
+              <div class="conn-logo-box">${d.logoSvg}</div>
+              <div class="conn-title-wrap">
+                <div class="conn-title-line">
+                  <span class="conn-name">${MD.escapeHtml(d.name)}</span>
+                  ${handlesHtml}
+                </div>
+                <div class="conn-status-row">${statusTag(d)}</div>
+              </div>
+            </div>
+            <button type="button" class="switch ${on ? 'on' : ''}" aria-label="Toggle ${MD.escapeHtml(d.name)}" onclick="ConnectorsUI.toggle('${d.id}')"></button>
+          </div>
+          <div class="conn-card-desc">${MD.escapeHtml(d.desc)}</div>
+          <div class="conn-card-actions">
+            ${d.needs !== 'none' ? `
+              <button type="button" class="btn btn-secondary btn-sm" onclick="ConnectorsUI.openConfigModal('${d.id}')">
+                <i data-lucide="${d.needs === 'oauth' ? 'key-round' : 'sliders-horizontal'}" style="width:14px;height:14px"></i>
+                <span>${d.needs === 'oauth' ? 'Workspace OAuth' : (d.needs === 'phone_contacts' ? 'Quick Contacts' : 'Setup Key')}</span>
+              </button>
+            ` : (d.id === 'notebooklm' ? `
+              <div style="display:flex;gap:6px;flex-wrap:wrap">
+                <button type="button" class="btn btn-secondary btn-sm" onclick="App.navigate('notebooks')">Open Notebooks</button>
+                <a class="btn btn-secondary btn-sm" href="https://notebooklm.google.com/" target="_blank" rel="noopener noreferrer" style="text-decoration:none">Official ↗</a>
+              </div>
+            ` : `<span style="font-size:12px;color:var(--text-muted)">${d.group === 'open' || d.id === 'earth' ? '100% Free • Zero-Key • No CORS' : 'Built-in Paid Gemini API Tool'}</span>`)}
+            <button type="button" class="conn-try-btn" onclick="ConnectorsUI.tryInChat('${d.handle}')">
+              Use ${MD.escapeHtml(d.handle)} &rarr;
+            </button>
+          </div>
+        </div>
+      `;
+    };
+
+    return `
+      <div class="cust-page-head" style="padding-bottom:12px">
+        <h1 class="cust-page-title">Connectors &amp; Extensions</h1>
+        <div class="cust-page-sub">Turn tools ON/OFF and call them in chat using <code>@Search</code>, <code>@CodeRun</code>, <code>@WebReader</code>, <code>@ImageGen</code>, <code>@Wiki</code>, <code>@IndiaInfo</code>, <code>@Finance</code>, <code>@GitHub</code> &amp; more</div>
+      </div>
+
+      ${gCore.length > 0 ? `
+        <div class="conn-group-label">Paid Gemini Built-in Tools &amp; Google Apps</div>
+        <div class="conn-grid">${gCore.map(renderCard).join('')}</div>
+      ` : ''}
+
+      ${gOpen.length > 0 ? `
+        <div class="conn-group-label" style="margin-top:20px">100% Free &amp; Zero-Key Open Connectors</div>
+        <div class="conn-grid">${gOpen.map(renderCard).join('')}</div>
+      ` : ''}
+
+      ${gWork.length > 0 ? `
+        <div class="conn-group-label" style="margin-top:20px">Google Workspace (OAuth 2.0)</div>
+        <div class="conn-oauth-banner">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+            <div>
+              <div style="font-size:14.5px;font-weight:600;color:var(--text-primary)">
+                ${signedIn ? '✓ Google Account Connected' : 'Google Account Sign-In (OAuth 2.0)'}
+              </div>
+              <div style="font-size:12px;color:var(--text-secondary);margin-top:2px">
+                ${signedIn
+                  ? `Session active (~${GoogleAuth.getRemainingMin()} min left) — Gmail, Drive, Calendar & Docs ready.`
+                  : (hasClientId
+                      ? 'Client ID set! Tap Sign in to connect Gmail, Drive, Calendar & Docs.'
+                      : `Set your Google OAuth Client ID (Origin: ${originHint}) to connect Workspace apps.`)}
+              </div>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button type="button" class="btn btn-secondary btn-sm" onclick="ConnectorsUI.openWorkspaceOAuthModal()">OAuth ID</button>
+              ${signedIn
+                ? `<button type="button" class="btn btn-danger btn-sm" onclick="ConnectorsUI.signOutGoogle()">Disconnect</button>`
+                : `<button type="button" class="btn btn-primary btn-sm" onclick="ConnectorsUI.signInGoogle()">Sign in with Google</button>`
+              }
+            </div>
+          </div>
+        </div>
+        <div class="conn-grid">${gWork.map(renderCard).join('')}</div>
+      ` : ''}
+
+      ${gThird.length > 0 ? `
+        <div class="conn-group-label" style="margin-top:20px">Third-Party Plugins</div>
+        <div class="conn-grid">${gThird.map(renderCard).join('')}</div>
+      ` : ''}
+
+      <div class="conn-env-box">
+        <div style="font-size:13px;font-weight:500;color:var(--text-primary);margin-bottom:4px">Local Key Security (GitHub Pages PWA)</div>
+        <div style="font-size:12px;color:var(--text-secondary);line-height:1.5">
+          तुमच्या सर्व API Keys व OAuth Client ID फक्त या डिव्हाइसच्या ब्राउझरमध्ये (localStorage) सेव्ह राहतात — GitHub वर कधीही अपलोड करू नका.
+        </div>
+        <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
+          <button type="button" class="btn btn-secondary btn-sm" onclick="ConnectorsUI.downloadEnvTemplate()">Download .env.example</button>
+        </div>
+      </div>
+    `;
+  },
+
+  toggle(id) {
+    const next = !ConnectorsStore.isEnabled(id);
+    ConnectorsStore.setEnabled(id, next);
+    const def = CONNECTOR_DEFS.find((d) => d.id === id);
+    if (App.currentView === 'gems') KnowledgeUI.renderGems();
+    if (App.currentView === 'settings') SettingsUI.render('connectors');
+    App.toast(`${def?.name || id}: ${next ? 'ON' : 'OFF'}`);
+  },
+
+  tryInChat(handle) {
+    App.navigate('chat');
+    setTimeout(() => {
+      const inp = document.getElementById('chat-input');
+      if (inp) {
+        inp.value = `${handle} `;
+        ChatUI.autoGrow(inp);
+        inp.focus();
+      }
+    }, 60);
+  },
+
+  openConfigModal(id) {
+    const d = CONNECTOR_DEFS.find((x) => x.id === id);
+    if (!d) return;
+    if (d.needs === 'oauth') {
+      this.openWorkspaceOAuthModal();
+      return;
+    }
+    if (d.needs === 'phone_contacts') {
+      this.openPhoneContactsModal();
+      return;
+    }
+
+    const curVal = ConnectorsStore.getKey(d.keyField);
+    const notionExtra = d.needs === 'notion'
+      ? `<div class="field">
+           <label>CORS Proxy / Cloudflare Worker URL (Notion साठी आवश्यक)</label>
+           <input id="conn-notion-proxy" class="input" placeholder="https://my-notion-proxy.workers.dev" value="${MD.escapeHtml(ConnectorsStore.getKey('notionProxyUrl'))}" />
+         </div>`
+      : '';
+
+    App.openModal(`${d.name} Settings`, `
+      <div style="font-size:13px;color:var(--text-secondary);margin-bottom:12px;line-height:1.5">${MD.escapeHtml(d.keyHint || d.desc)}</div>
+      <div class="field">
+        <label>${MD.escapeHtml(d.keyLabel || 'API Key / Token')}</label>
+        <input id="conn-key-input" type="password" class="input" autocomplete="off" placeholder="Paste key or token..." value="${MD.escapeHtml(curVal)}" />
+      </div>
+      ${notionExtra}
+      <div style="display:flex;gap:8px;margin-top:8px">
+        <button type="button" class="btn btn-primary" style="flex:1" onclick="ConnectorsUI.saveConfigModal('${d.id}')">Save &amp; Enable</button>
+        ${curVal ? `<button type="button" class="btn btn-danger" onclick="ConnectorsUI.clearConfigKey('${d.id}')">Clear</button>` : ''}
+      </div>
+    `);
+    setTimeout(() => document.getElementById('conn-key-input')?.focus(), 50);
+  },
+
+  saveConfigModal(id) {
+    const d = CONNECTOR_DEFS.find((x) => x.id === id);
+    if (!d) return;
+    const val = (document.getElementById('conn-key-input')?.value || '').trim();
+    ConnectorsStore.setKey(d.keyField, val);
+    if (d.needs === 'notion') {
+      const prx = (document.getElementById('conn-notion-proxy')?.value || '').trim();
+      ConnectorsStore.setKey('notionProxyUrl', prx);
+    }
+    ConnectorsStore.setEnabled(d.id, true);
+    App.closeModal();
+    if (App.currentView === 'gems') KnowledgeUI.renderGems();
+    if (App.currentView === 'settings') SettingsUI.render('connectors');
+    App.toast(`${d.name} सेटिंग्ज सेव्ह झाली!`);
+  },
+
+  clearConfigKey(id) {
+    const d = CONNECTOR_DEFS.find((x) => x.id === id);
+    if (!d) return;
+    ConnectorsStore.setKey(d.keyField, '');
+    if (d.needs === 'notion') ConnectorsStore.setKey('notionProxyUrl', '');
+    App.closeModal();
+    if (App.currentView === 'gems') KnowledgeUI.renderGems();
+    if (App.currentView === 'settings') SettingsUI.render('connectors');
+    App.toast(`${d.name} key काढली`);
+  },
+
+  openWorkspaceOAuthModal() {
+    const curId = ConnectorsStore.getKey('googleOAuthClientId');
+    const origin = window.location.origin || 'https://raj123sachin-arch.github.io';
+    App.openModal('Google Workspace OAuth 2.0', `
+      <div style="font-size:13px;color:var(--text-secondary);line-height:1.55;margin-bottom:12px">
+        Gmail, Drive, Calendar आणि Docs सुरक्षितरीत्या जोडण्यासाठी Google Cloud मध्ये <strong>Web Application OAuth 2.0 Client ID</strong> तयार करा आणि <strong>Authorized JavaScript origins</strong> मध्ये हा पत्ता टाका:
+        <div style="margin-top:6px;padding:7px 10px;border-radius:10px;background:var(--bg-card);font-family:var(--font-mono);font-size:12px;color:var(--accent);word-break:break-all">${MD.escapeHtml(origin)}</div>
+      </div>
+      <div class="field">
+        <label>Google OAuth 2.0 Client ID</label>
+        <input id="conn-oauth-client-id" class="input" placeholder="1234567890-xxxx.apps.googleusercontent.com" value="${MD.escapeHtml(curId)}" />
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button type="button" class="btn btn-primary" style="flex:1" onclick="ConnectorsUI.saveOAuthClientId(true)">Save &amp; Sign In</button>
+        <button type="button" class="btn btn-secondary" onclick="ConnectorsUI.saveOAuthClientId(false)">Save Only</button>
+      </div>
+    `);
+  },
+
+  async saveOAuthClientId(andSignIn = false) {
+    const val = (document.getElementById('conn-oauth-client-id')?.value || '').trim();
+    ConnectorsStore.setKey('googleOAuthClientId', val);
+    App.closeModal();
+    if (andSignIn && val) {
+      await this.signInGoogle();
+    } else {
+      if (App.currentView === 'gems') KnowledgeUI.renderGems();
+      if (App.currentView === 'settings') SettingsUI.render('connectors');
+      App.toast('OAuth Client ID सेव्ह झाला');
+    }
+  },
+
+  async signInGoogle() {
+    if (!ConnectorsStore.getKey('googleOAuthClientId')) {
+      this.openWorkspaceOAuthModal();
+      return;
+    }
+    App.toast('Google Sign-In उघडत आहे...');
+    try {
+      await GoogleAuth.signIn();
+      ['gmail', 'drive', 'calendar', 'docs'].forEach((id) => ConnectorsStore.setEnabled(id, true));
+      if (App.currentView === 'gems') KnowledgeUI.renderGems();
+      if (App.currentView === 'settings') SettingsUI.render('connectors');
+      App.toast('✓ Google Workspace (Gmail, Drive, Calendar, Docs) कनेक्ट झाले!');
+    } catch (err) {
+      App.toast(err.message, 4500);
+    }
+  },
+
+  signOutGoogle() {
+    GoogleAuth.signOut();
+    if (App.currentView === 'gems') KnowledgeUI.renderGems();
+    if (App.currentView === 'settings') SettingsUI.render('connectors');
+    App.toast('Google Account डिस्कनेक्ट झाले');
+  },
+
+  openPhoneContactsModal() {
+    const list = Array.isArray(Store.state.settings.phoneContacts) ? Store.state.settings.phoneContacts : [];
+    const rows = list.length === 0
+      ? `<div style="font-size:12.5px;color:var(--text-secondary);padding:8px 2px">अजून कोणताही नंबर सेव्ह नाही. खाली नाव व नंबर टाकून सेव्ह करा — मग चॅटमध्ये "आईला कॉल लाव" म्हणताच थेट कॉल लागेल!</div>`
+      : list.map((c) => `
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:10px;background:var(--bg-card);margin-bottom:6px">
+            <div>
+              <div style="font-size:14px;font-weight:600">${MD.escapeHtml(c.name)}</div>
+              <div style="font-size:12px;color:var(--text-secondary)">${MD.escapeHtml(c.phone)}</div>
+            </div>
+            <button type="button" class="icon-btn sm" onclick="ConnectorsUI.deletePhoneContact('${c.id}')">
+              <i data-lucide="trash-2" style="color:var(--danger)"></i>
+            </button>
+          </div>
+        `).join('');
+
+    App.openModal('📱 @Phone Quick Contacts', `
+      <div class="field">
+        <label>नाव (उदा. आई, भाऊ, डॉक्टर)</label>
+        <input id="ph-cnt-name" class="input" placeholder="आई" />
+      </div>
+      <div class="field">
+        <label>मोबाईल नंबर</label>
+        <input id="ph-cnt-num" type="tel" class="input" placeholder="98220XXXXX" />
+      </div>
+      <button type="button" class="btn btn-primary btn-block" style="margin-bottom:14px" onclick="ConnectorsUI.savePhoneContactFromModal()">+ Save Contact</button>
+      <div>${rows}</div>
+    `);
+  },
+
+  savePhoneContactFromModal() {
+    const nm = (document.getElementById('ph-cnt-name')?.value || '').trim();
+    const num = (document.getElementById('ph-cnt-num')?.value || '').replace(/[^+\d]/g, '');
+    if (!nm || num.length < 7) return App.toast('योग्य नाव आणि मोबाईल नंबर टाका.');
+    if (!Array.isArray(Store.state.settings.phoneContacts)) Store.state.settings.phoneContacts = [];
+    Store.state.settings.phoneContacts.push({ id: Store.uid('cnt'), name: nm, phone: num });
+    Store.save();
+    this.openPhoneContactsModal();
+    App.toast(`✓ ${nm} सेव्ह झाले!`);
+  },
+
+  deletePhoneContact(id) {
+    Store.state.settings.phoneContacts = (Store.state.settings.phoneContacts || []).filter((c) => c.id !== id);
+    Store.save();
+    this.openPhoneContactsModal();
+  },
+
+  exportHisobCsv() {
+    const list = Array.isArray(Store.state.hisobEntries) ? Store.state.hisobEntries : [];
+    if (list.length === 0) return App.toast('डाऊनलोडसाठी हिशोब नोंदी नाहीत.');
+    const lines = ['Date,Type,Category,Amount_INR,Note'];
+    for (const e of list) {
+      const esc = (v) => '"' + String(v || '').replace(/"/g, '""') + '"';
+      lines.push([esc(e.date), esc(e.type), esc(e.category), Number(e.amount || 0), esc(e.note)].join(','));
+    }
+    const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `cherry-hisob-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+    App.toast('✓ हिशोब CSV (Excel) डाऊनलोड झाला!');
+  },
+
+  downloadEnvTemplate() {
+    const content = `# Cherry AI Connectors — Local Environment Template (.env.example)
+# IMPORTANT: Never commit real API keys or tokens to a public GitHub repository!
+# On GitHub Pages PWA, enter these directly inside: Cherry AI -> Settings -> Connectors
+
+GEMINI_API_KEY=AIzaSy_your_gemini_key_here
+YOUTUBE_DATA_API_KEY=AIzaSy_your_youtube_v3_key_here
+GOOGLE_OAUTH_CLIENT_ID=1234567890-xxxx.apps.googleusercontent.com
+GOOGLE_MAPS_API_KEY=optional_places_api_new_key
+GITHUB_PERSONAL_ACCESS_TOKEN=optional_ghp_token
+OPENWEATHER_API_KEY=optional_openweather_key_or_leave_blank_for_free_open_meteo
+NOTION_API_TOKEN=secret_your_notion_token
+NOTION_CORS_PROXY_URL=https://your-cloudflare-worker.workers.dev
+`;
+    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = '.env.example';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+    App.toast('.env.example डाऊनलोड झाले');
+  },
+
+  /* ---------- Live @Mention Autocomplete Above Chat Input ---------- */
+  updateAtMentionMenu(textarea) {
+    const menu = document.getElementById('at-mention-menu');
+    if (!menu || !textarea) return;
+    const val = textarea.value || '';
+    const pos = textarea.selectionStart ?? val.length;
+    const before = val.slice(0, pos);
+
+    // Sub-menu: If user typed "@Notebook " (with optional notebook filter), show saved Notebooks list!
+    const nbSubMatch = before.match(/(?:^|\s)@(?:Notebook(?:LM)?|NB)\s+([^"\n]{0,30})$/i);
+    const nbExactMatch = before.match(/(?:^|\s)@(notebook(?:lm)?|nb)$/i);
+    const nbDef = CONNECTOR_DEFS.find((d) => d.id === 'notebooklm');
+    const savedNotebooks = Array.isArray(Store?.state?.notebooks) ? Store.state.notebooks : [];
+
+    if (nbSubMatch && nbDef) {
+      const nbFilter = (nbSubMatch[1] || '').trim().toLowerCase();
+      const matchedNbs = savedNotebooks.filter((n) => !nbFilter || (n.title || '').toLowerCase().includes(nbFilter));
+      if (matchedNbs.length === 0) {
+        menu.classList.add('hidden');
+        menu.innerHTML = '';
+        return;
+      }
+      menu.innerHTML = matchedNbs.slice(0, 10).map((nb) => {
+        const safeTitle = String(nb.title || 'Notebook').replace(/'/g, "\\'").replace(/"/g, '');
+        return `
+          <button type="button" class="at-mention-item" onclick="ConnectorsUI.insertNotebookMention('${safeTitle}')">
+            <span class="at-mention-logo">${nbDef.logoSvg}</span>
+            <span class="at-mention-meta">
+              <strong>@Notebook "${MD.escapeHtml(nb.title)}"</strong>
+              <span>${(nb.sources || []).length} source(s) &bull; Strict Grounded</span>
+            </span>
+          </button>
+        `;
+      }).join('');
+      menu.classList.remove('hidden');
+      return;
+    }
+
+    const match = before.match(/(?:^|\s)@([a-zA-Z]*)$/);
+    if (!match) {
+      menu.classList.add('hidden');
+      menu.innerHTML = '';
+      return;
+    }
+
+    const q = (match[1] || '').toLowerCase();
+    const entries = [];
+    for (const d of CONNECTOR_DEFS) {
+      if (!q) {
+        entries.push({ def: d, handle: d.handle });
+      } else {
+        const handles = [d.handle, ...(d.aliases || [])];
+        const matchedHandle = handles.find((h) => h.toLowerCase().includes('@' + q));
+        if (matchedHandle || d.name.toLowerCase().includes(q) || d.id.includes(q)) {
+          entries.push({ def: d, handle: matchedHandle || d.handle });
+        }
+      }
+    }
+
+    if (entries.length === 0) {
+      menu.classList.add('hidden');
+      return;
+    }
+
+    entries.sort((a, b) => Number(ConnectorsStore.isEnabled(b.def.id)) - Number(ConnectorsStore.isEnabled(a.def.id)));
+
+    let html = entries.slice(0, 16).map(({ def: d, handle }) => {
+      const on = ConnectorsStore.isEnabled(d.id);
+      return `
+        <button type="button" class="at-mention-item" onclick="ConnectorsUI.insertMention('${handle}')">
+          <span class="at-mention-logo">${d.logoSvg}</span>
+          <span class="at-mention-meta">
+            <strong>${MD.escapeHtml(handle)}</strong>
+            <span>${MD.escapeHtml(d.name)}${on ? '' : ' (OFF)'}</span>
+          </span>
+        </button>
+      `;
+    }).join('');
+
+    if ((nbExactMatch || (q.length >= 2 && 'notebooklm'.includes(q))) && nbDef && savedNotebooks.length > 0) {
+      html += savedNotebooks.slice(0, 8).map((nb) => {
+        const safeTitle = String(nb.title || 'Notebook').replace(/'/g, "\\'").replace(/"/g, '');
+        return `
+          <button type="button" class="at-mention-item" onclick="ConnectorsUI.insertNotebookMention('${safeTitle}')">
+            <span class="at-mention-logo">${nbDef.logoSvg}</span>
+            <span class="at-mention-meta">
+              <strong>📓 @Notebook "${MD.escapeHtml(nb.title)}"</strong>
+              <span>${(nb.sources || []).length} source(s) &bull; या नोटबुकमधून विचारा</span>
+            </span>
+          </button>
+        `;
+      }).join('');
+    }
+
+    menu.innerHTML = html;
+    menu.classList.remove('hidden');
+  },
+
+  insertNotebookMention(nbTitle) {
+    const inp = document.getElementById('chat-input');
+    const menu = document.getElementById('at-mention-menu');
+    if (menu) menu.classList.add('hidden');
+    if (!inp) return;
+
+    const val = inp.value || '';
+    const pos = inp.selectionStart ?? val.length;
+    const before = val.slice(0, pos);
+    const after = val.slice(pos);
+    const token = `@Notebook "${nbTitle}" `;
+
+    let replaced = before;
+    if (/(?:^|\s)@(?:Notebook(?:LM)?|NB)\s+[^"\n]{0,30}$/i.test(before)) {
+      replaced = before.replace(/@(?:Notebook(?:LM)?|NB)\s+[^"\n]{0,30}$/i, token);
+    } else if (/(?:^|\s)@[a-zA-Z]*$/.test(before)) {
+      replaced = before.replace(/@[a-zA-Z]*$/, token);
+    } else {
+      const prefix = before && !/\s$/.test(before) ? before + ' ' : before;
+      replaced = prefix + token;
+    }
+    inp.value = replaced + after;
+    inp.setSelectionRange(replaced.length, replaced.length);
+    ChatUI.autoGrow(inp);
+    inp.focus();
+  },
+
+  insertMention(handle) {
+    const inp = document.getElementById('chat-input');
+    const menu = document.getElementById('at-mention-menu');
+    if (menu) menu.classList.add('hidden');
+    if (!inp) return;
+
+    const val = inp.value || '';
+    const pos = inp.selectionStart ?? val.length;
+    const before = val.slice(0, pos);
+    const after = val.slice(pos);
+
+    if (/(?:^|\s)@[a-zA-Z]*$/.test(before)) {
+      const replaced = before.replace(/@[a-zA-Z]*$/, `${handle} `);
+      inp.value = replaced + after;
+      const newPos = replaced.length;
+      inp.setSelectionRange(newPos, newPos);
+    } else {
+      const prefix = before && !/\s$/.test(before) ? before + ' ' : before;
+      inp.value = `${prefix}${handle} ${after}`;
+    }
+    ChatUI.autoGrow(inp);
+    inp.focus();
+  }
+};
+
+// Auto-mount interactive satellite maps whenever chat cards are rendered or reloaded
+GoogleAuth._restoreSession();
+EarthMapWidget.startObserver();

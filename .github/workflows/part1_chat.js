@@ -1,0 +1,3658 @@
+/* ============================================================================
+   PART 1: Main Chat Engine, Model Selector, 7-Item Options Menu, Sidebar Chats,
+   Live Camera (getUserMedia + Fallback), Strict Document Picker & Voice Input
+   ============================================================================ */
+
+const ChatUI = {
+  pendingAttachments: [], // { id, name, kind: 'image'|'pdf'|'text', mimeType, dataUrl?, base64?, textContent? }
+  isGenerating: false,
+  streamingMsgId: null,
+  abortController: null,
+  chatFilter: 'all', // all | pinned | unread
+  recognition: null,
+  isRecording: false,
+  mediaRecorder: null,
+  audioStream: null,
+  audioChunks: [],
+  recStartTime: 0,
+  recTimerId: null,
+  recCancelled: false,
+  cameraStream: null,
+  cameraFacing: 'environment',
+  activeToolMode: null, // null | 'images' | 'guided' | 'canvas'
+  editingMsgIdx: null,
+  homeTab: 'chat', // 'chat' | 'task'
+  isTempChat: false,
+  tempChat: null,
+  _quickChips: [
+    { id: 'translate', icon: '🌐', label: 'मराठीत भाषांतर करा', mode: 'prefix', prompt: 'याचा नैसर्गिक मराठीत भाषांतर कर:\n' },
+    { id: 'letter', icon: '📝', label: 'अर्ज लिहा', mode: 'prefix', prompt: 'या विषयावर औपचारिक मराठी अर्ज लिहून दे: ' },
+    { id: 'hisob', icon: '📒', label: 'आजचा हिशोब', mode: 'send', prompt: '@Hisob आजचा आणि या महिन्याचा पूर्ण हिशोब व चार्ट दाखव' },
+    { id: 'summary', icon: '✨', label: 'सारांश द्या', mode: 'prefix', prompt: 'खालील मजकुराचा मुद्देसूद मराठी सारांश दे:\n' },
+    { id: 'weather', icon: '☀️', label: 'नागपूर हवामान', mode: 'send', prompt: '@Weather नागपूरचं आजचं हवामान आणि पुढील ३ दिवसांचा अंदाज सांग' },
+    { id: 'english', icon: '🗣️', label: 'इंग्रजी सुधारा', mode: 'prefix', prompt: 'हे इंग्रजी वाक्य नैसर्गिक आणि अचूक करून मराठीत समजावून सांग:\n' }
+  ],
+  _holdTimer: null,
+  _suppressNextClick: false,
+
+  init() {
+    const photoIn = document.getElementById('input-photos');
+    const camIn = document.getElementById('input-camera-fallback');
+    const fileIn = document.getElementById('input-files');
+
+    if (photoIn) photoIn.addEventListener('change', (e) => this.handleImageFiles(e.target.files, e.target));
+    if (camIn) camIn.addEventListener('change', (e) => this.handleImageFiles(e.target.files, e.target));
+    if (fileIn) fileIn.addEventListener('change', (e) => this.handleDocFiles(e.target.files, e.target));
+
+    this.renderSidebarChats();
+  },
+
+  getActiveChat() {
+    if (this.isTempChat) return this.tempChat;
+    if (!Store.state.activeChatId) return null;
+    return Store.state.chats.find((c) => c.id === Store.state.activeChatId) || null;
+  },
+
+  getChatById(chatId = null) {
+    if (chatId) return Store.state.chats.find((c) => c.id === chatId) || null;
+    return this.getActiveChat();
+  },
+
+  toggleTempChat() {
+    if (this.isGenerating) return App.toast('आधी चालू उत्तर पूर्ण होऊ दे.');
+    this.isTempChat = !this.isTempChat;
+    this.tempChat = null;
+    this.pendingAttachments = [];
+    if (typeof ProTools !== 'undefined') ProTools.dismissEnhanceBar();
+    this.editingMsgIdx = null;
+    if (this.isTempChat) {
+      Store.state.activeChatId = null;
+      App.toast('🕵️ Temporary Chat ON — ही चॅट हिस्ट्रीमध्ये सेव्ह होणार नाही');
+    } else {
+      App.toast('Temporary Chat बंद केली (नेहमीचा मोड सुरू)');
+    }
+    this.render();
+    this.renderSidebarChats();
+  },
+
+  useQuickChip(chipId) {
+    const chip = (this._quickChips || []).find((c) => c.id === chipId);
+    if (!chip) return;
+    const inp = document.getElementById('chat-input');
+    const existing = (inp?.value || '').trim();
+    if (chip.mode === 'send') {
+      this.sendMessage(chip.prompt);
+      return;
+    }
+    if (existing) {
+      this.sendMessage(chip.prompt + existing);
+    } else if (inp) {
+      inp.value = chip.prompt;
+      this.autoGrow(inp);
+      inp.focus();
+      inp.setSelectionRange(inp.value.length, inp.value.length);
+    }
+  },
+
+  startNewChat(opts = {}) {
+    this.isTempChat = Boolean(opts.temp);
+    this.tempChat = null;
+    Store.state.activeChatId = null;
+    this.pendingAttachments = [];
+    this.editingMsgIdx = null;
+    this.activeToolMode = opts.mode || null;
+    this._pendingGemId = opts.gemId || null;
+    this._pendingStylePrompt = opts.stylePrompt || null;
+    this.render();
+    this.renderSidebarChats();
+  },
+
+  openChat(chatId) {
+    const chat = Store.state.chats.find((c) => c.id === chatId);
+    if (!chat) return;
+    this.isTempChat = false;
+    this.tempChat = null;
+    chat.unread = false;
+    Store.state.activeChatId = chatId;
+    this.pendingAttachments = [];
+    this.editingMsgIdx = null;
+    this.activeToolMode = chat.mode || null;
+    this._pendingGemId = chat.gemId || null;
+    Store.save();
+    this.renderSidebarChats();
+    if (typeof App !== 'undefined' && App._pushHistory) App._pushHistory(`chat:${chatId}`);
+    App.navigate('chat', null, { fromBack: true });
+  },
+
+  toggleSidebarSearch() {
+    const wrap = document.getElementById('sidebar-search-wrap');
+    const inp = document.getElementById('sidebar-search-input');
+    wrap.classList.toggle('hidden');
+    if (!wrap.classList.contains('hidden')) {
+      if (Store.state.settings.sidebarChatsCollapsed) {
+        Store.state.settings.sidebarChatsCollapsed = false;
+        Store.save();
+        this.renderSidebarChats();
+      }
+      inp.focus();
+    } else {
+      inp.value = '';
+      this.renderSidebarChats();
+    }
+  },
+
+  toggleSidebarChatsCollapse() {
+    Store.state.settings.sidebarChatsCollapsed = !Store.state.settings.sidebarChatsCollapsed;
+    Store.save();
+    this.renderSidebarChats();
+  },
+
+  cycleChatFilter() {
+    const order = ['all', 'pinned', 'unread'];
+    this.chatFilter = order[(order.indexOf(this.chatFilter) + 1) % order.length];
+    if (Store.state.settings.sidebarChatsCollapsed) {
+      Store.state.settings.sidebarChatsCollapsed = false;
+      Store.save();
+    }
+    const badge = document.getElementById('sidebar-filter-badge');
+    if (this.chatFilter === 'all') {
+      badge.classList.add('hidden');
+    } else {
+      badge.textContent = `Filter: ${this.chatFilter === 'pinned' ? 'Pinned' : 'Updated'}`;
+      badge.classList.remove('hidden');
+    }
+    this.renderSidebarChats();
+  },
+
+  renderSidebarChats() {
+    const list = document.getElementById('sidebar-chats-list');
+    if (!list) return;
+    const query = (document.getElementById('sidebar-search-input')?.value || '').trim().toLowerCase();
+    const isCollapsed = Boolean(Store.state.settings.sidebarChatsCollapsed) && !query;
+    const toggleBtn = document.getElementById('btn-sidebar-all-toggle');
+    const badge = document.getElementById('sidebar-filter-badge');
+
+    if (toggleBtn) {
+      toggleBtn.setAttribute('aria-expanded', isCollapsed ? 'false' : 'true');
+      toggleBtn.innerHTML = `<span>All</span><i data-lucide="${isCollapsed ? 'chevron-right' : 'chevron-down'}"></i>`;
+    }
+    if (isCollapsed) {
+      list.classList.add('hidden');
+      if (badge) badge.classList.add('hidden');
+      App.refreshIcons();
+      return;
+    }
+    list.classList.remove('hidden');
+    if (badge && this.chatFilter !== 'all') badge.classList.remove('hidden');
+
+    let chats = [...Store.state.chats];
+    if (this.chatFilter === 'pinned') chats = chats.filter((c) => c.pinned);
+    if (this.chatFilter === 'unread') chats = chats.filter((c) => c.unread);
+    if (query) {
+      chats = chats.filter((c) =>
+        (c.title || '').toLowerCase().includes(query) ||
+        (c.messages || []).some((m) => (m.text || '').toLowerCase().includes(query))
+      );
+    }
+
+    chats.sort((a, b) => {
+      if (!!b.pinned !== !!a.pinned) return b.pinned ? 1 : -1;
+      return (b.updatedAt || 0) - (a.updatedAt || 0);
+    });
+
+    if (chats.length === 0) {
+      list.innerHTML = `<div style="padding:10px 12px;font-size:13px;color:var(--text-muted)">No chats yet</div>`;
+      return;
+    }
+
+    list.innerHTML = chats.map((c) => `
+      <div class="chat-list-item ${c.id === Store.state.activeChatId ? 'active' : ''}"
+           onclick="ChatUI._handleSidebarChatClick('${c.id}')"
+           oncontextmenu="ChatUI.openSidebarChatMenu('${c.id}', event)"
+           ontouchstart="ChatUI._startChatHold('${c.id}', event)"
+           ontouchend="ChatUI._endChatHold()"
+           ontouchmove="ChatUI._endChatHold()"
+           ontouchcancel="ChatUI._endChatHold()">
+        <span class="chat-list-title">${MD.escapeHtml(c.title || 'Untitled chat')}</span>
+        ${c.unread ? '<span class="blue-dot" title="Updated"></span>' : ''}
+        ${c.pinned ? '<i data-lucide="pin" class="pin-icon"></i>' : ''}
+        <button type="button" class="chat-item-more" title="Options" onclick="ChatUI.openSidebarChatMenu('${c.id}', event)">
+          <i data-lucide="more-vertical" style="width:15px;height:15px"></i>
+        </button>
+      </div>
+    `).join('');
+    App.refreshIcons();
+  },
+
+  _startChatHold(chatId, e) {
+    if (e?.target?.closest?.('.chat-item-more')) return;
+    this._endChatHold();
+    this._holdTimer = setTimeout(() => {
+      this._holdTimer = null;
+      this._suppressNextClick = true;
+      try { if (navigator.vibrate) navigator.vibrate(18); } catch (_) {}
+      this.openSidebarChatMenu(chatId, null);
+    }, 450);
+  },
+
+  _endChatHold() {
+    if (this._holdTimer) {
+      clearTimeout(this._holdTimer);
+      this._holdTimer = null;
+    }
+  },
+
+  _handleSidebarChatClick(chatId) {
+    if (this._suppressNextClick) {
+      this._suppressNextClick = false;
+      return;
+    }
+    this.openChat(chatId);
+  },
+
+  openSidebarChatMenu(chatId, e) {
+    if (e) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+    this._endChatHold();
+    const chat = this.getChatById(chatId);
+    if (!chat) return;
+    App.openSheet(`
+      <div style="font-size:14.5px;font-weight:600;margin-bottom:10px;opacity:0.88;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
+        ${MD.escapeHtml(chat.title || 'Untitled chat')}
+      </div>
+      <div class="sheet-list">
+        <button class="sheet-row" onclick="ChatUI.actionShare('${chat.id}')">
+          <div class="sheet-row-left">
+            <i data-lucide="share-2"></i>
+            <div class="sheet-row-title">Share conversation</div>
+          </div>
+        </button>
+        <button class="sheet-row" onclick="ChatUI.actionPin('${chat.id}')">
+          <div class="sheet-row-left">
+            <i data-lucide="pin"></i>
+            <div class="sheet-row-title">${chat.pinned ? 'Unpin' : 'Pin'}</div>
+          </div>
+        </button>
+        <button class="sheet-row" onclick="ChatUI.actionRename('${chat.id}')">
+          <div class="sheet-row-left">
+            <i data-lucide="pencil"></i>
+            <div class="sheet-row-title">Rename</div>
+          </div>
+        </button>
+        <button class="sheet-row" onclick="ChatUI.actionAddToNotebook('${chat.id}')">
+          <div class="sheet-row-left">
+            <i data-lucide="book-open"></i>
+            <div class="sheet-row-title">Add to notebook</div>
+          </div>
+        </button>
+        <button class="sheet-row danger" onclick="ChatUI.actionDelete('${chat.id}')">
+          <div class="sheet-row-left">
+            <i data-lucide="trash-2"></i>
+            <div class="sheet-row-title">Delete</div>
+          </div>
+        </button>
+      </div>
+    `);
+  },
+
+  setHomeTab(tab) {
+    this.homeTab = tab === 'task' ? 'task' : 'chat';
+    this.render();
+  },
+
+  handlePrimaryAction() {
+    if (this.isGenerating && this.abortController) {
+      this.stopGeneration();
+      return;
+    }
+    const inp = document.getElementById('chat-input');
+    const hasText = Boolean((inp && inp.value || '').trim());
+    if (hasText || this.pendingAttachments.length > 0) {
+      this.sendMessage();
+    } else {
+      this.openLiveVoice();
+    }
+  },
+
+  syncSendButton() {
+    const btn = document.getElementById('btn-send');
+    if (!btn || this.isGenerating) return;
+    const inp = document.getElementById('chat-input');
+    const hasContent = Boolean((inp && inp.value || '').trim()) || this.pendingAttachments.length > 0;
+    const nextMode = hasContent ? 'send' : 'live';
+    if (btn.dataset.mode === nextMode) return;
+    btn.dataset.mode = nextMode;
+    if (hasContent) {
+      btn.className = 'prompt-send-btn';
+      btn.title = 'Send';
+      btn.innerHTML = '<i data-lucide="arrow-up"></i>';
+    } else {
+      btn.className = 'prompt-send-btn live-idle';
+      btn.title = 'Live Voice Mode (Hands-Free)';
+      btn.innerHTML = '<i data-lucide="audio-lines"></i>';
+    }
+    App.refreshIcons();
+  },
+
+  render() {
+    const pane = document.getElementById('view-chat');
+    if (!pane) return;
+
+    const chat = this.getActiveChat();
+    const isHome = !chat || !chat.messages || chat.messages.length === 0;
+    pane.classList.toggle('is-home', isHome);
+    pane.classList.toggle('is-temp-chat', Boolean(this.isTempChat));
+
+    const preset = GeminiAPI.resolvePreset();
+    const thinkLvl = (Store.state.api.thinkingLevel || 'medium');
+    const thinkCap = thinkLvl.charAt(0).toUpperCase() + thinkLvl.slice(1);
+    const isOR = Store.state.api.provider === 'openrouter';
+    const pillTitle = isOR
+      ? `⚡ ${(Store.state.api.openRouterModel || 'openrouter/free').split('/').pop().replace(':free', '')}`
+      : preset.shortLabel;
+    const pillSub = isOR ? 'OR' : thinkCap;
+
+    const prof = Store.state.profile || {};
+    const avatarInitial = (prof.initial || prof.name?.[0] || 'S').toUpperCase();
+    const avatarBg = prof.avatarColor || '#1a73e8';
+    const hasActiveKey = isOR
+      ? !!(Store.state.api.openRouterKey || '').trim()
+      : GeminiAPI.getOrderedKeys().length > 0;
+
+    const activeGemId = chat?.gemId || this._pendingGemId;
+    const activeGem = activeGemId ? Store.state.gems.find((g) => g.id === activeGemId) : null;
+
+    let bannerHtml = '';
+    if (activeGem) {
+      bannerHtml = `
+        <div class="active-mode-banner">
+          <span>Gem active: ${MD.escapeHtml(activeGem.name)}</span>
+          <button onclick="ChatUI.clearMode()" style="font-weight:700">&times;</button>
+        </div>`;
+    } else if (this.activeToolMode === 'guided') {
+      bannerHtml = `
+        <div class="active-mode-banner">
+          <span>Guided Learning mode (Step-by-step tutor)</span>
+          <button onclick="ChatUI.clearMode()" style="font-weight:700">&times;</button>
+        </div>`;
+    } else if (this.activeToolMode === 'images') {
+      bannerHtml = `
+        <div class="active-mode-banner">
+          <span>Image Creation mode active</span>
+          <button onclick="ChatUI.clearMode()" style="font-weight:700">&times;</button>
+        </div>`;
+    } else if (this._pendingStylePrompt) {
+      bannerHtml = `
+        <div class="active-mode-banner">
+          <span>Custom Style applied</span>
+          <button onclick="ChatUI.clearMode()" style="font-weight:700">&times;</button>
+        </div>`;
+    }
+
+    let feedHtml = '';
+    if (isHome) {
+      const rawName = (prof.name || '').trim();
+      const firstName = rawName && rawName !== 'Personal Workspace' ? rawName.split(' ')[0] : '';
+      const greet = firstName ? `Ask away, ${MD.escapeHtml(firstName)}!` : 'Ask away!';
+
+      const noKeyPill = !hasActiveKey
+        ? `<button type="button" class="gem-key-pill" onclick="App.navigate('settings','account')">
+             <i data-lucide="key-round" style="width:13px;height:13px"></i>
+             <span>Add API Key to start</span>
+           </button>`
+        : '';
+
+      const suggestionsHtml = this.homeTab === 'task'
+        ? `
+          <button type="button" class="gem-sugg-row" onclick="App.navigate('scheduled')">
+            <span class="gem-sugg-icon"><i data-lucide="clock" style="width:20px;height:20px"></i></span>
+            <span>Open Scheduled Tasks &amp; routines</span>
+          </button>
+          <button type="button" class="gem-sugg-row" onclick="ChatUI.activateTool('guided')">
+            <span class="gem-sugg-icon"><i data-lucide="graduation-cap" style="width:20px;height:20px"></i></span>
+            <span>Start Guided Learning step-by-step</span>
+          </button>
+          <button type="button" class="gem-sugg-row" onclick="App.navigate('notebooks')">
+            <span class="gem-sugg-icon"><i data-lucide="book-open" style="width:20px;height:20px"></i></span>
+            <span>Open Notebooks &amp; saved sources</span>
+          </button>
+        `
+        : `
+          <button type="button" class="gem-sugg-row" onclick="ChatUI.activateTool('images')">
+            <span class="gem-sugg-icon"><i data-lucide="palette" style="width:20px;height:20px"></i></span>
+            <span>Create an image or visual design</span>
+          </button>
+          <button type="button" class="gem-sugg-row" onclick="App.navigate('research')">
+            <span class="gem-sugg-icon"><i data-lucide="compass" style="width:20px;height:20px"></i></span>
+            <span>Deep research any topic</span>
+          </button>
+          <button type="button" class="gem-sugg-row" onclick="App.navigate('canvas')">
+            <span class="gem-sugg-icon"><i data-lucide="code-2" style="width:20px;height:20px"></i></span>
+            <span>Open Canvas for code &amp; writing</span>
+          </button>
+        `;
+
+      feedHtml = `
+        <div class="gem-home-wrap">
+          <div class="gem-hero">
+            <svg class="gem-sparkle-svg" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+              <defs>
+                <linearGradient id="cherryGemGrad" x1="6" y1="6" x2="42" y2="42" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stop-color="#ff6b6b"/>
+                  <stop offset="32%" stop-color="#fbbc04"/>
+                  <stop offset="65%" stop-color="#34a853"/>
+                  <stop offset="100%" stop-color="#4285f4"/>
+                </linearGradient>
+              </defs>
+              <path d="M24 3C25.9 15.1 32.9 22.1 45 24C32.9 25.9 25.9 32.9 24 45C22.1 32.9 15.1 25.9 3 24C15.1 22.1 22.1 15.1 24 3Z" fill="url(#cherryGemGrad)"/>
+            </svg>
+            <h1 class="gem-greeting">${greet}</h1>
+            ${noKeyPill}
+          </div>
+          <div class="gem-suggestions">
+            ${suggestionsHtml}
+          </div>
+        </div>
+      `;
+    } else {
+      feedHtml = chat.messages.map((m, idx) => this._renderMessage(m, idx)).join('');
+      if (this.isGenerating && !this.streamingMsgId) {
+        feedHtml += `
+          <div class="msg-row-ai">
+            <div class="ai-meta">${this._sparkleSvgHtml(true)}<span>Thinking...</span></div>
+            <div class="typing-dots"><span></span><span></span><span></span></div>
+          </div>`;
+      }
+    }
+
+    const attStrip = this.pendingAttachments.length > 0
+      ? `<div class="pending-attachments">
+          ${this.pendingAttachments.map((a) => `
+            <div class="pending-chip">
+              ${a.kind === 'image'
+                ? `<img src="${a.dataUrl}" alt="" style="cursor:pointer" title="Tap to Draw / Markup" onclick="ProTools.openPhotoMarkup('${a.id}')">`
+                : `<i data-lucide="${a.kind === 'large' ? 'cloud-upload' : 'file-text'}" style="width:16px;height:16px;flex-shrink:0;${a.kind === 'large' ? 'color:#34a853' : ''}"></i>`}
+              <span>${MD.escapeHtml(a.name)}${a.sizeLabel ? ` (${a.sizeLabel})` : ''}</span>
+              ${a.kind === 'image'
+                ? `<button type="button" class="pending-markup-btn ${a.annotated ? 'marked' : ''}" title="Draw / Circle on photo" onclick="ProTools.openPhotoMarkup('${a.id}')">${a.annotated ? '✓ Marked' : '✏️ Draw'}</button>`
+                : ''}
+              <button class="pending-remove" onclick="ChatUI.removeAttachment('${a.id}')">&times;</button>
+            </div>
+          `).join('')}
+        </div>`
+      : '';
+
+    const homeTabsHtml = isHome
+      ? `<div class="gem-mode-tabs">
+           <button type="button" class="gem-mode-tab ${this.homeTab === 'chat' ? 'active' : ''}" onclick="ChatUI.setHomeTab('chat')">Chat</button>
+           <button type="button" class="gem-mode-tab ${this.homeTab === 'task' ? 'active' : ''}" onclick="ChatUI.setHomeTab('task')">Task</button>
+         </div>`
+      : '';
+
+    const primaryIsSend = this.pendingAttachments.length > 0;
+    const primaryBtnClass = this.isGenerating
+      ? (this.abortController ? 'stopping' : 'muted')
+      : (primaryIsSend ? '' : 'live-idle');
+    const primaryBtnIcon = this.isGenerating
+      ? (this.abortController ? 'square' : 'loader-2')
+      : (primaryIsSend ? 'arrow-up' : 'audio-lines');
+    const primaryBtnMode = this.isGenerating ? 'stop' : (primaryIsSend ? 'send' : 'live');
+    const primaryBtnTitle = this.isGenerating
+      ? 'Stop'
+      : (primaryIsSend ? 'Send' : 'Live Voice Mode (Hands-Free)');
+
+    const avatarDotColor = !hasActiveKey ? '#fbbc04' : (isOR ? '#c58af9' : '');
+    const avatarDot = avatarDotColor
+      ? `<span class="top-avatar-dot" style="background:${avatarDotColor}"></span>`
+      : '';
+
+    pane.innerHTML = `
+      <header class="top-bar">
+        <div class="top-bar-left">
+          <button class="icon-btn" title="Menu" onclick="App.openSidebar()"><i data-lucide="menu"></i></button>
+          ${!isHome ? `<button class="icon-btn" title="Back" onclick="App.goBack()"><i data-lucide="arrow-left"></i></button>` : ''}
+          <button class="model-pill" onclick="${isOR ? 'App.openOpenRouterModal()' : 'ChatUI.openModelSelector()'}">
+            <span>${MD.escapeHtml(pillTitle)}</span>
+            <span class="model-sub">${MD.escapeHtml(pillSub)}</span>
+            <i data-lucide="chevron-down"></i>
+          </button>
+        </div>
+        <div class="top-bar-right">
+          <button class="icon-btn ${this.isTempChat ? 'temp-on' : ''}" title="${this.isTempChat ? 'Exit Temporary Chat' : 'Temporary Chat (Incognito)'}" onclick="ChatUI.toggleTempChat()">
+            <i data-lucide="${this.isTempChat ? 'eye-off' : 'ghost'}"></i>
+          </button>
+          <button class="icon-btn" title="New chat" onclick="App.newChat()"><i data-lucide="square-pen"></i></button>
+          ${!isHome && !this.isTempChat ? `<button class="icon-btn" title="Chat options" onclick="ChatUI.openChatMenu(event)"><i data-lucide="more-vertical"></i></button>` : ''}
+          <div class="top-avatar-ring">
+            <button type="button" class="top-avatar-btn" title="Quick Controls, Search, OpenRouter &amp; Cloud" style="background:${MD.escapeHtml(avatarBg)}" onclick="App.openQuickControlsSheet()">
+              ${MD.escapeHtml(avatarInitial)}${avatarDot}
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <div id="chat-feed" class="chat-feed">${feedHtml}</div>
+
+      <div class="prompt-dock">
+        ${this.isTempChat ? `
+          <div class="temp-chat-banner">
+            <span>🕵️ Temporary Chat (Incognito) — हिस्ट्रीमध्ये सेव्ह होणार नाही</span>
+            <button type="button" style="font-weight:700;font-size:15px" onclick="ChatUI.toggleTempChat()">&times;</button>
+          </div>
+        ` : ''}
+        ${bannerHtml}
+        <div id="voice-rec-slot"></div>
+        <div id="at-mention-menu" class="at-mention-menu hidden"></div>
+        ${attStrip}
+        <div id="magic-enhance-slot"></div>
+        ${homeTabsHtml}
+        <div class="prompt-capsule">
+          <button class="icon-btn sm" title="Add tools & files" onclick="ChatUI.openToolsSheet()"><i data-lucide="plus"></i></button>
+          <textarea id="chat-input" class="prompt-textarea" rows="1" placeholder="${this.activeToolMode === 'images' ? 'Describe your image...' : 'Ask Cherry'}" oninput="ChatUI.autoGrow(this)" onkeydown="ChatUI.handleKeydown(event)"></textarea>
+          <button type="button" class="icon-btn sm magic-enhance-btn" id="btn-magic-enhance" title="Magic Prompt Enhancer (✨)" onclick="ProTools.enhancePrompt()"><i data-lucide="sparkles"></i></button>
+          <button class="icon-btn sm mic-btn ${this.isRecording ? 'recording' : ''}" id="btn-mic" title="Voice input" onclick="ChatUI.toggleVoiceInput()"><i data-lucide="mic"></i></button>
+          <button class="prompt-send-btn ${primaryBtnClass}" id="btn-send" data-mode="${primaryBtnMode}" title="${primaryBtnTitle}" onclick="ChatUI.handlePrimaryAction()">
+            <i data-lucide="${primaryBtnIcon}"></i>
+          </button>
+        </div>
+      </div>
+    `;
+
+    App.refreshIcons();
+    const feed = document.getElementById('chat-feed');
+    if (feed && !isHome) feed.scrollTop = feed.scrollHeight;
+  },
+
+  _renderMessage(m, idx) {
+    if (m.role === 'user') {
+      const atts = (m.attachments || []).length > 0
+        ? `<div class="msg-attachments">
+            ${m.attachments.map((a) => a.kind === 'image' && a.previewUrl
+              ? `<img class="att-thumb" src="${a.previewUrl}" alt="${MD.escapeHtml(a.name)}">`
+              : `<span class="att-file-badge"><i data-lucide="file-text" style="width:14px;height:14px"></i>${MD.escapeHtml(a.name)}</span>`
+            ).join('')}
+          </div>`
+        : '';
+
+      if (this.editingMsgIdx === idx) {
+        return `
+          <div class="msg-row-user">
+            ${atts}
+            <div class="user-edit-card">
+              <textarea id="inline-edit-textarea" class="user-edit-textarea" onkeydown="if(event.key==='Escape'){ChatUI.cancelEditMessage();}else if(event.key==='Enter'&&(event.ctrlKey||event.metaKey)){ChatUI.submitEditMessage(${idx});}">${MD.escapeHtml(m.text || '')}</textarea>
+              <div class="user-edit-footer">
+                <span class="user-edit-hint">येथून पुढील सर्व मेसेज काढून नवीन उत्तर तयार होईल</span>
+                <div style="display:flex;gap:8px">
+                  <button type="button" class="or-btn ghost" style="padding:6px 12px;font-size:12.5px" onclick="ChatUI.cancelEditMessage()">Cancel</button>
+                  <button type="button" class="or-btn" style="padding:6px 13px;font-size:12.5px" onclick="ChatUI.submitEditMessage(${idx})">Update &amp; Send</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      return `
+        <div class="msg-row-user">
+          ${atts}
+          ${m.text ? `<div class="user-bubble editable" title="Tap to Copy or Edit" onclick="ChatUI.openUserMsgMenu(${idx}, this, event)" oncontextmenu="ChatUI.openUserMsgMenu(${idx}, this, event)">${MD.escapeHtml(m.text)}</div>` : ''}
+        </div>
+      `;
+    }
+
+    const msgId = m.id || `msg_${idx}`;
+    const isStreamingThis = this.isGenerating && this.streamingMsgId === msgId;
+    const imgHtml = m.imageDataUrl
+      ? `<div class="ai-img-wrap" style="margin-top:8px">
+           <img class="ai-generated-img" src="${m.imageDataUrl}" alt="Generated image" onclick="StudioUI.openLightbox('${m.mediaId || ''}', this.src)">
+           <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">
+             <a class="btn btn-primary btn-sm" style="text-decoration:none" href="${m.imageDataUrl}" download="cherry-ai-image-${msgId}.png">
+               <i data-lucide="download" style="width:14px;height:14px"></i> Download Image
+             </a>
+             <button type="button" class="btn btn-secondary btn-sm" onclick="StudioUI.openLightbox('${m.mediaId || ''}', '${m.imageDataUrl}')">
+               <i data-lucide="maximize-2" style="width:14px;height:14px"></i> Full View
+             </button>
+           </div>
+         </div>`
+      : '';
+
+    const toolBadgesHtml = (!isStreamingThis && Array.isArray(m.toolsUsed) && m.toolsUsed.length > 0)
+      ? `<div class="ai-tools-used">${m.toolsUsed.map((t) => `<span class="ai-tool-chip">${MD.escapeHtml(t)}</span>`).join('')}</div>`
+      : '';
+    const toolCardsHtml = (!isStreamingThis && Array.isArray(m.toolCards) && m.toolCards.length > 0 && typeof ConnectorsEngine !== 'undefined')
+      ? ConnectorsEngine.renderToolCardsHtml(m.toolCards)
+      : '';
+
+    const thoughtBlockHtml = (m.thoughtText && m.thoughtText.trim())
+      ? `<details class="thinking-accordion" id="stream-thought-box-${msgId}" ${isStreamingThis && !m.text ? 'open' : ''}>
+           <summary>
+             <span class="thinking-sum-left">
+               <i data-lucide="sparkles" style="width:14px;height:14px;color:#8ab4f8"></i>
+               <span>${isStreamingThis && !m.text ? 'Thinking...' : 'Show thinking'}</span>
+             </span>
+             <i data-lucide="chevron-down" class="thinking-chevron"></i>
+           </summary>
+           <div class="thinking-body" id="stream-thought-body-${msgId}">${MD.render(m.thoughtText)}</div>
+         </details>`
+      : `<div id="stream-thought-slot-${msgId}"></div>`;
+
+    const bodyContent = isStreamingThis
+      ? (m.text ? `${this._renderStreamingHtml(m.text)}<span class="stream-cursor"></span>` : `<div class="typing-dots"><span></span><span></span><span></span></div>`)
+      : `${toolBadgesHtml}${toolCardsHtml}${MD.render(m.text || '')}${imgHtml}`;
+
+    const hasRichCanvas = /```(?:html|jsx|tsx|react|css|js|javascript)/i.test(m.text || '') || (m.text || '').length > 420;
+    const fb = m.feedback || null;
+    const actionsHtml = isStreamingThis
+      ? ''
+      : `<div class="ai-actions">
+          <div class="ai-actions-left" style="flex-wrap:wrap">
+            <button type="button" class="ai-action-icon-btn ${fb === 'up' ? 'liked' : ''}" title="Good response" onclick="ChatUI.rateMsg(${idx}, 'up')">
+              <i data-lucide="thumbs-up"></i>
+            </button>
+            <button type="button" class="ai-action-icon-btn ${fb === 'down' ? 'disliked' : ''}" title="Bad response" onclick="ChatUI.rateMsg(${idx}, 'down')">
+              <i data-lucide="thumbs-down"></i>
+            </button>
+            <button type="button" class="ai-modify-chip" title="Modify response (Shorter, Longer, Simpler...)" onclick="ChatUI.openModifyResponseSheet(${idx})">
+              <i data-lucide="sliders-horizontal"></i>
+              <span>Modify</span>
+            </button>
+            <button type="button" class="ai-action-icon-btn" title="Copy" onclick="ChatUI.copyMsgByIdx(${idx}, this)">
+              <i data-lucide="copy"></i>
+            </button>
+            <button type="button" class="ai-action-icon-btn" title="Regenerate" onclick="ChatUI.regenerateMessage(${idx})">
+              <i data-lucide="rotate-cw"></i>
+            </button>
+            <button type="button" class="ai-action-icon-btn" title="Share" onclick="ChatUI.shareSingleMsg(${idx})">
+              <i data-lucide="share-2"></i>
+            </button>
+            <button type="button" class="ai-action-icon-btn ${typeof ProTools !== 'undefined' && ProTools.isSaved('chat_' + (this.getActiveChat()?.id || '') + '_' + msgId) ? 'bookmarked' : ''}" title="Save Offline (Vault)" onclick="ProTools.saveChatMsgOffline(${idx}, this)">
+              <i data-lucide="bookmark"></i>
+            </button>
+            ${hasRichCanvas ? `
+              <button type="button" class="ai-canvas-pill highlight" title="Open in Split-Screen Canvas" onclick="ChatUI.openMsgInCanvasByIdx(${idx})">
+                <i data-lucide="layout-panel-left"></i>
+                <span>Canvas</span>
+              </button>
+            ` : ''}
+            <button type="button" class="ai-action-icon-btn" title="More options" onclick="ChatUI.openAiMsgMoreMenu(${idx})">
+              <i data-lucide="more-horizontal"></i>
+            </button>
+          </div>
+          <button type="button" class="ai-action-icon-btn tts-btn" title="Read aloud" onclick="ChatUI.speakMsgByIdx(${idx}, '${msgId}', this)">
+            <i data-lucide="volume-2"></i>
+          </button>
+        </div>`;
+
+    return `
+      <div class="msg-row-ai">
+        <div class="ai-meta">
+          ${this._sparkleSvgHtml(isStreamingThis)}
+          <span>${MD.escapeHtml(m.modelLabel || 'Cherry')}${isStreamingThis ? ' • streaming' : ''}</span>
+        </div>
+        ${thoughtBlockHtml}
+        <div class="ai-body" id="stream-body-${msgId}">${bodyContent}</div>
+        ${actionsHtml}
+      </div>
+    `;
+  },
+
+  _sparkleSvgHtml(isThinking = false) {
+    return `<svg class="gem-msg-sparkle ${isThinking ? 'is-thinking' : ''}" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+      <defs>
+        <linearGradient id="gSpkGrad" x1="2" y1="2" x2="26" y2="26" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#4285F4"/>
+          <stop offset="52%" stop-color="#9B72CB"/>
+          <stop offset="100%" stop-color="#D96570"/>
+        </linearGradient>
+      </defs>
+      <path d="M14 2C15.1 9.1 18.9 12.9 26 14C18.9 15.1 15.1 18.9 14 26C12.9 18.9 9.1 15.1 2 14C9.1 12.9 12.9 9.1 14 2Z" fill="url(#gSpkGrad)"/>
+    </svg>`;
+  },
+
+  _renderStreamingHtml(fullText) {
+    const html = MD.render(fullText || '');
+    // Softly fade-in the latest trailing word inside the final text node without disturbing tags/blocks
+    return html.replace(/([^<>\s]+)(\s*<\/(?:p|li|strong|em|h\d)>)\s*$/i, '<span class="stream-word-in">$1</span>$2');
+  },
+
+  rateMsg(idx, vote) {
+    const chat = this.getActiveChat();
+    const msg = chat?.messages?.[idx];
+    if (!msg) return;
+    msg.feedback = (msg.feedback === vote) ? null : vote;
+    if (!this.isTempChat) Store.save();
+    this.render();
+    if (msg.feedback === 'up') App.toast('👍 आवडले — फीडबॅक नोंदवला');
+    else if (msg.feedback === 'down') App.toast('👎 फीडबॅक नोंदवला — Modify किंवा Regenerate वापरू शकता');
+  },
+
+  openModifyResponseSheet(idx) {
+    const chat = this.getActiveChat();
+    if (!chat?.messages?.[idx]) return;
+    const styles = [
+      { id: 'shorter', icon: 'minimize-2', title: 'Shorter (थोडक्यांत)', sub: 'उत्तर अधिक लहान आणि मुद्देसूद करा' },
+      { id: 'longer', icon: 'maximize-2', title: 'Longer (सविस्तर)', sub: 'अधिक उदाहरणांसह सखोल माहिती द्या' },
+      { id: 'simpler', icon: 'sparkles', title: 'Simpler (सोप्या भाषेत)', sub: 'अतिशय सोप्या दैनंदिन भाषेत समजावून सांगा' },
+      { id: 'casual', icon: 'smile', title: 'More Casual (मोकळ्या भाषेत)', sub: 'जवळच्या मित्रासारख्या सहज शैलीत लिहा' },
+      { id: 'professional', icon: 'briefcase', title: 'More Professional (व्यावसायिक)', sub: 'औपचारिक, प्रभावी व नेमक्या शैलीत लिहा' }
+    ];
+    App.openSheet(`
+      <div style="font-size:15.5px;font-weight:600;margin-bottom:10px">Modify response</div>
+      <div class="sheet-list">
+        ${styles.map((st) => `
+          <button type="button" class="sheet-row" onclick="ChatUI.modifyResponse(${idx}, '${st.id}')">
+            <div class="sheet-row-left">
+              <i data-lucide="${st.icon}" style="color:var(--accent)"></i>
+              <div>
+                <div class="sheet-row-title">${st.title}</div>
+                <div class="sheet-row-sub">${st.sub}</div>
+              </div>
+            </div>
+          </button>
+        `).join('')}
+      </div>
+    `);
+  },
+
+  async modifyResponse(idx, mode) {
+    App.closeAllSheets();
+    if (this.isGenerating) return App.toast('आधी चालू उत्तर पूर्ण होऊ दे.');
+    const chat = this.getActiveChat();
+    const targetMsg = chat?.messages?.[idx];
+    if (!targetMsg || targetMsg.role !== 'model') return;
+
+    const instructions = {
+      shorter: 'Rewrite the previous answer to be significantly SHORTER, tighter, and crisp while keeping all essential facts. Match the exact same language.',
+      longer: 'Expand the previous answer to be MORE DETAILED with practical examples, nuances, and clear structure. Match the exact same language.',
+      simpler: 'Rewrite the previous answer in MUCH SIMPLER, beginner-friendly everyday language so even a 10-year-old understands it effortlessly. Match the exact same language.',
+      casual: 'Rewrite the previous answer in a WARM, CASUAL, friendly conversational tone like talking to a close friend. Match the exact same language.',
+      professional: 'Rewrite the previous answer in a POLISHED, PROFESSIONAL, executive tone with crisp formatting. Match the exact same language.'
+    };
+    const labelMap = { shorter: 'Shorter', longer: 'Longer', simpler: 'Simpler', casual: 'Casual', professional: 'Professional' };
+    const prevText = targetMsg.text || '';
+
+    this.isGenerating = true;
+    this.streamingMsgId = targetMsg.id;
+    this.abortController = new AbortController();
+    targetMsg.text = '';
+    targetMsg.thoughtText = '';
+    targetMsg.modelLabel = `${GeminiAPI.resolvePreset().shortLabel} • ${labelMap[mode] || 'Modified'}`;
+    this.render();
+
+    try {
+      const reply = await GeminiAPI.streamGenerateContent({
+        contents: [{ role: 'user', parts: [{ text: `${instructions[mode]}
+
+ORIGINAL ANSWER:
+${prevText}` }] }],
+        useSearch: false,
+        onChunk: (partial) => {
+          targetMsg.text = partial;
+          const el = document.getElementById(`stream-body-${targetMsg.id}`);
+          if (el) el.innerHTML = `${this._renderStreamingHtml(partial)}<span class="stream-cursor"></span>`;
+        },
+        onThought: (th) => {
+          targetMsg.thoughtText = th;
+          this._paintLiveThought(targetMsg.id, th);
+        },
+        signal: this.abortController.signal
+      });
+      targetMsg.text = reply;
+      App.haptic([12, 30, 12]);
+    } catch (err) {
+      if (err?.name !== 'AbortError') {
+        targetMsg.text = prevText;
+        App.toast(`Modify error: ${err.message}`, 3800);
+      }
+    } finally {
+      this.isGenerating = false;
+      this.streamingMsgId = null;
+      this.abortController = null;
+      if (!this.isTempChat) Store.save();
+      this.render();
+    }
+  },
+
+  _paintLiveThought(msgId, thoughtText) {
+    if (!thoughtText) return;
+    let bodyEl = document.getElementById(`stream-thought-body-${msgId}`);
+    if (!bodyEl) {
+      const slot = document.getElementById(`stream-thought-slot-${msgId}`);
+      if (!slot) return;
+      slot.innerHTML = `
+        <details class="thinking-accordion" id="stream-thought-box-${msgId}" open>
+          <summary>
+            <span class="thinking-sum-left">
+              <i data-lucide="sparkles" style="width:14px;height:14px;color:#8ab4f8"></i>
+              <span>Thinking...</span>
+            </span>
+            <i data-lucide="chevron-down" class="thinking-chevron"></i>
+          </summary>
+          <div class="thinking-body" id="stream-thought-body-${msgId}"></div>
+        </details>`;
+      App.refreshIcons();
+      bodyEl = document.getElementById(`stream-thought-body-${msgId}`);
+    }
+    if (bodyEl) {
+      bodyEl.innerHTML = MD.render(thoughtText);
+      bodyEl.scrollTop = bodyEl.scrollHeight;
+    }
+  },
+
+  copyMsg(encoded) {
+    App.closeAllSheets();
+    navigator.clipboard.writeText(decodeURIComponent(encoded)).then(() => App.toast('Copied to clipboard'));
+  },
+
+  copyMsgByIdx(idx, btnEl = null) {
+    App.closeAllSheets();
+    const chat = this.getActiveChat();
+    const text = chat?.messages?.[idx]?.text || '';
+    if (!text) return App.toast('कॉपी करण्यासाठी मजकूर नाही.');
+    navigator.clipboard.writeText(text).then(() => {
+      App.toast('कॉपी केले (Copied)');
+      if (btnEl) {
+        btnEl.classList.add('active');
+        setTimeout(() => btnEl.classList.remove('active'), 1100);
+      }
+    }).catch(() => App.toast('कॉपी होऊ शकले नाही.'));
+  },
+
+  speakMsgByIdx(idx, msgId, btnEl) {
+    const chat = this.getActiveChat();
+    const text = chat?.messages?.[idx]?.text || '';
+    if (!text) return;
+    Voice.speak(text, msgId, btnEl);
+  },
+
+  shareSingleMsg(idx) {
+    App.closeAllSheets();
+    const chat = this.getActiveChat();
+    const text = chat?.messages?.[idx]?.text || '';
+    if (!text) return App.toast('शेअर करण्यासाठी मजकूर नाही.');
+    if (navigator.share) {
+      navigator.share({ title: chat?.title || 'Cherry AI', text }).catch(() => {});
+    } else {
+      navigator.clipboard.writeText(text).then(() => App.toast('उत्तर कॉपी केले — कुठेही पेस्ट कर!'));
+    }
+  },
+
+  async regenerateMessage(idx) {
+    App.closeAllSheets();
+    if (this.isGenerating) {
+      return App.toast('आधी चालू उत्तर पूर्ण होऊ दे किंवा थांबव.');
+    }
+    const chat = this.getActiveChat();
+    if (!chat || !Array.isArray(chat.messages)) return;
+
+    let userIdx = idx - 1;
+    while (userIdx >= 0 && chat.messages[userIdx]?.role !== 'user') {
+      userIdx -= 1;
+    }
+    if (userIdx < 0) return App.toast('पुन्हा तयार करण्यासाठी मूळ प्रश्न सापडला नाही.');
+
+    const userMsg = chat.messages[userIdx];
+    const promptText = (userMsg?.text || '').trim();
+    if (!promptText || promptText.startsWith('🎤 Voice message')) {
+      return App.toast('ऑडिओ मेसेज थेट रिजनरेट करता येत नाही — पुन्हा बोलून किंवा टाईप करून विचार.');
+    }
+
+    chat.messages = chat.messages.slice(0, userIdx);
+    this.editingMsgIdx = null;
+    Store.save();
+    await this.sendMessage(promptText);
+  },
+
+  openAiMsgMoreMenu(idx) {
+    const chat = this.getActiveChat();
+    const msg = chat?.messages?.[idx];
+    if (!msg) return;
+    App.openSheet(`
+      <div class="sheet-list">
+        <button class="sheet-row" onclick="ChatUI.openMsgInCanvasByIdx(${idx})">
+          <div class="sheet-row-left">
+            <i data-lucide="layout-panel-left" style="color:var(--accent)"></i>
+            <div>
+              <div class="sheet-row-title">Open in Canvas</div>
+              <div class="sheet-row-sub">हे उत्तर कॅनव्हासमध्ये एडिट किंवा प्रिव्ह्यू करा</div>
+            </div>
+          </div>
+        </button>
+        <button class="sheet-row" onclick="App.closeAllSheets();ProTools.saveChatMsgOffline(${idx})">
+          <div class="sheet-row-left">
+            <i data-lucide="bookmark-check" style="color:#fdd663"></i>
+            <div>
+              <div class="sheet-row-title">Save Offline (Vault)</div>
+              <div class="sheet-row-sub">इंटरनेट नसतानाही वाचण्यासाठी Saved / Offline टॅबमध्ये सेव्ह करा</div>
+            </div>
+          </div>
+        </button>
+        <button class="sheet-row" onclick="ChatUI.addSingleMsgToNotebook(${idx})">
+          <div class="sheet-row-left">
+            <i data-lucide="book-open" style="color:#81c995"></i>
+            <div>
+              <div class="sheet-row-title">Add reply to Notebook</div>
+              <div class="sheet-row-sub">फक्त हे उत्तर नोटबुकमध्ये सेव्ह करा</div>
+            </div>
+          </div>
+        </button>
+        <button class="sheet-row" onclick="ChatUI.downloadSingleMsg(${idx})">
+          <div class="sheet-row-left">
+            <i data-lucide="download" style="color:#c58af9"></i>
+            <div>
+              <div class="sheet-row-title">Save as Markdown (.md)</div>
+              <div class="sheet-row-sub">फोनमध्ये टेक्स्ट/मार्कडाऊन फाईल म्हणून डाऊनलोड करा</div>
+            </div>
+          </div>
+        </button>
+      </div>
+    `);
+  },
+
+  openMsgInCanvasByIdx(idx) {
+    App.closeAllSheets();
+    const chat = this.getActiveChat();
+    const text = chat?.messages?.[idx]?.text || '';
+    if (!text) return;
+    StudioUI.openTextInCanvas(text);
+  },
+
+  addSingleMsgToNotebook(idx) {
+    App.closeAllSheets();
+    const chat = this.getActiveChat();
+    const text = chat?.messages?.[idx]?.text || '';
+    if (!text) return App.toast('सेव्ह करण्यासाठी मजकूर नाही.');
+    if (!Store.state.notebooks || Store.state.notebooks.length === 0) {
+      App.toast('आधी एक नोटबुक तयार कर.');
+      KnowledgeUI.openNewNotebookModal();
+      return;
+    }
+    const items = Store.state.notebooks.map((nb) => `
+      <button class="sheet-row" onclick="ChatUI.confirmAddSingleMsgToNotebook('${nb.id}', ${idx})">
+        <div class="sheet-row-left">
+          <i data-lucide="book-open"></i>
+          <div class="sheet-row-title">${MD.escapeHtml(nb.title)}</div>
+        </div>
+      </button>
+    `).join('');
+    App.openModal('Add reply to Notebook', `<div class="sheet-list">${items}</div>`);
+  },
+
+  async confirmAddSingleMsgToNotebook(nbId, idx) {
+    const chat = this.getActiveChat();
+    const text = chat?.messages?.[idx]?.text || '';
+    const nb = Store.state.notebooks.find((n) => n.id === nbId);
+    if (!text || !nb) return;
+    const blobId = Store.uid('blob');
+    await MediaDB.put('blobs', { id: blobId, text, mimeType: 'text/plain' });
+    nb.sources.push({
+      id: Store.uid('src'),
+      name: `Note: ${(chat?.title || 'Cherry Reply').slice(0, 32)}`,
+      type: 'text',
+      preview: text.slice(0, 120),
+      blobId,
+      selected: true
+    });
+    nb.updatedAt = Date.now();
+    Store.save();
+    App.closeModal();
+    App.toast(`"${nb.title}" मध्ये सेव्ह केले`);
+  },
+
+  downloadSingleMsg(idx) {
+    App.closeAllSheets();
+    const chat = this.getActiveChat();
+    const text = chat?.messages?.[idx]?.text || '';
+    if (!text) return;
+    const slug = (chat?.title || 'cherry-reply').replace(/[^a-z0-9_-]+/gi, '_').slice(0, 36) || 'cherry-reply';
+    const blob = new Blob([text], { type: 'text/markdown;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `${slug}.md`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+    App.toast('फाईल डाऊनलोड झाली');
+  },
+
+  openUserMsgMenu(idx, el, e) {
+    if (e) {
+      if (e.type === 'click') {
+        const sel = window.getSelection ? String(window.getSelection()).trim() : '';
+        if (sel) return;
+      }
+      e.preventDefault();
+      e.stopPropagation();
+    }
+    const chat = this.getActiveChat();
+    const msg = chat?.messages?.[idx];
+    if (!msg || msg.role !== 'user') return;
+
+    App.closeAllSheets();
+    if (typeof App !== 'undefined' && App._pushHistory) App._pushHistory('menu');
+    const rect = el.getBoundingClientRect();
+    const menu = document.createElement('div');
+    menu.className = 'dropdown-menu user-msg-popover';
+    const topPos = Math.min(window.innerHeight - 126, Math.max(64, rect.bottom + 6));
+    menu.style.top = `${topPos}px`;
+    menu.style.right = '16px';
+    menu.style.left = 'auto';
+
+    menu.innerHTML = `
+      <button class="dropdown-item" onclick="ChatUI.copyMsg('${encodeURIComponent(msg.text || '')}')">
+        <i data-lucide="copy"></i><span>Copy</span>
+      </button>
+      <button class="dropdown-item" onclick="ChatUI.startEditMessage(${idx})">
+        <i data-lucide="pencil"></i><span>Edit</span>
+      </button>
+    `;
+    document.body.appendChild(menu);
+    document.getElementById('sheet-backdrop').classList.remove('hidden');
+    App.refreshIcons();
+  },
+
+  startEditMessage(idx) {
+    App.closeAllSheets();
+    if (this.isGenerating) {
+      return App.toast('आधी चालू उत्तर थांबवा किंवा पूर्ण होऊ दे.');
+    }
+    if (typeof App !== 'undefined' && App._pushHistory) App._pushHistory('edit');
+    this.editingMsgIdx = idx;
+    this.render();
+    setTimeout(() => {
+      const ta = document.getElementById('inline-edit-textarea');
+      if (ta) {
+        ta.focus();
+        ta.setSelectionRange(ta.value.length, ta.value.length);
+        ta.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }, 40);
+  },
+
+  cancelEditMessage() {
+    this.editingMsgIdx = null;
+    this.render();
+  },
+
+  async submitEditMessage(idx) {
+    const ta = document.getElementById('inline-edit-textarea');
+    const newText = (ta?.value || '').trim();
+    if (!newText) {
+      App.toast('कृपया काहीतरी मेसेज लिहा.');
+      return;
+    }
+    const chat = this.getActiveChat();
+    if (!chat) return;
+
+    // Truncate this message and all subsequent messages so conversation branches fresh
+    chat.messages = chat.messages.slice(0, idx);
+    if (idx === 0) {
+      chat.title = newText.slice(0, 42);
+    }
+    this.editingMsgIdx = null;
+    Store.save();
+    this.renderSidebarChats();
+    await this.sendMessage(newText);
+  },
+
+  clearMode() {
+    this.activeToolMode = null;
+    this._pendingGemId = null;
+    this._pendingStylePrompt = null;
+    const chat = this.getActiveChat();
+    if (chat) {
+      chat.mode = null;
+      chat.gemId = null;
+      Store.save();
+    }
+    this.render();
+  },
+
+  autoGrow(el) {
+    el.style.height = 'auto';
+    el.style.height = Math.min(el.scrollHeight, 132) + 'px';
+    this.syncSendButton();
+    if (typeof ConnectorsUI !== 'undefined' && el && el.id === 'chat-input') {
+      ConnectorsUI.updateAtMentionMenu(el);
+    }
+  },
+
+  handleKeydown(e) {
+    if (e.key === 'Enter' && !e.shiftKey && window.innerWidth >= 768) {
+      e.preventDefault();
+      this.sendMessage();
+    }
+  },
+
+  /* ---------- Model Selector Sheet (Gemini 4 Series + Gemini 3.8 Live) ---------- */
+  openModelSelector() {
+    const activePreset = GeminiAPI.resolvePreset();
+    const curPreset = activePreset.id;
+    const curThink = Store.state.api.thinkingLevel || 'high';
+    const curLive = GeminiAPI.resolveLiveModel();
+
+    const presetRows = Object.values(MODEL_PRESETS).map((p) => {
+      const isSelected = p.isLiveOnly ? false : (p.id === curPreset);
+      const badgeColor = p.badge === 'Free' ? '#81c995' : (p.badge === 'Live' ? '#c58af9' : 'var(--accent)');
+      const iconName = p.isLiveOnly ? 'audio-lines' : (isSelected ? 'check-circle-2' : 'circle');
+      const iconColor = p.isLiveOnly ? '#c58af9' : (isSelected ? 'var(--accent)' : 'var(--text-muted)');
+      return `
+        <button class="sheet-row" onclick="ChatUI.selectModelPreset('${p.id}')">
+          <div class="sheet-row-left">
+            <i data-lucide="${iconName}" style="color:${iconColor}"></i>
+            <div style="min-width:0">
+              <div class="sheet-row-title" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                <span>${MD.escapeHtml(p.label)}</span>
+                <span style="font-size:10.5px;padding:1px 7px;border-radius:999px;background:var(--bg-card);border:1px solid var(--border-subtle);color:${badgeColor};font-weight:600">${MD.escapeHtml(p.badge || p.model)}</span>
+              </div>
+              <div class="sheet-row-sub">${MD.escapeHtml(p.desc)}</div>
+            </div>
+          </div>
+          ${p.isLiveOnly ? `<span style="font-size:11.5px;color:#c58af9;font-weight:600;flex-shrink:0">${curLive === p.model ? 'Start ↗' : 'Use ↗'}</span>` : ''}
+        </button>
+      `;
+    }).join('');
+
+    const levels = [
+      { id: 'low', lbl: 'Low' },
+      { id: 'medium', lbl: 'Medium' },
+      { id: 'high', lbl: 'High' },
+      { id: 'xhigh', lbl: 'XHigh' }
+    ].map((lv) => `
+      <button class="btn ${curThink === lv.id ? 'btn-primary' : 'btn-secondary'} btn-sm" style="flex:1;padding:7px 4px" onclick="ChatUI.selectThinkingLevel('${lv.id}')">
+        ${lv.lbl}
+      </button>
+    `).join('');
+
+    App.openSheet(`
+      <div style="font-size:16px;font-weight:600;margin-bottom:4px">Gemini 4 मॉडेल निवडा</div>
+      <div style="font-size:12px;color:var(--text-secondary);margin-bottom:8px">Free API Key साठी <strong>Gemini 4 Hydrogen</strong> व <strong>3.8 Live</strong> वापरा; Neon/Carbon/Argon साठी Paid Billing आवश्यक.</div>
+      <div class="sheet-list">${presetRows}</div>
+      <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border-subtle)">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+          <span style="font-size:13px;color:var(--text-secondary)">Thinking level</span>
+          <span style="font-size:11px;color:var(--text-muted)">XHigh: Neon &amp; Hydrogen</span>
+        </div>
+        <div style="display:flex;gap:6px">${levels}</div>
+      </div>
+    `);
+  },
+
+  selectModelPreset(id) {
+    const p = MODEL_PRESETS[id];
+    if (!p) return;
+    if (p.isLiveOnly) {
+      Store.state.api.liveModel = p.model;
+      Store.save();
+      App.closeAllSheets();
+      App.toast(`Live Model: ${p.label} (${p.model})`);
+      this.openLiveVoice();
+      return;
+    }
+    Store.state.api.modelPreset = p.id;
+    Store.save();
+    App.closeAllSheets();
+    this.render();
+    App.toast(`Model: ${p.label} (${p.model})`);
+  },
+
+  selectThinkingLevel(lvl) {
+    Store.state.api.thinkingLevel = lvl;
+    Store.save();
+    this.openModelSelector();
+    this.render();
+  },
+
+  /* ---------- Exact 7-Item Three-Dots Chat Options Menu ---------- */
+  openChatMenu(e) {
+    e.stopPropagation();
+    App.closeAllSheets();
+    if (typeof App !== 'undefined' && App._pushHistory) App._pushHistory('menu');
+    const chat = this.getActiveChat();
+    const menu = document.createElement('div');
+    menu.className = 'dropdown-menu';
+    menu.innerHTML = `
+      <button class="dropdown-item" onclick="ChatUI.actionShare()"><i data-lucide="share-2"></i><span>Share conversation</span></button>
+      <button class="dropdown-item" onclick="ChatUI.actionPin()"><i data-lucide="pin"></i><span>${chat?.pinned ? 'Unpin' : 'Pin'}</span></button>
+      <button class="dropdown-item" onclick="ChatUI.actionAddToNotebook()"><i data-lucide="book-open"></i><span>Add to notebook</span></button>
+      <button class="dropdown-item" onclick="ChatUI.actionRename()"><i data-lucide="pencil"></i><span>Rename</span></button>
+      <button class="dropdown-item" onclick="ChatUI.actionHelp()"><i data-lucide="help-circle"></i><span>Help</span></button>
+      <button class="dropdown-item" onclick="ChatUI.actionFeedback()"><i data-lucide="message-square-warning"></i><span>Feedback</span></button>
+      <button class="dropdown-item danger" onclick="ChatUI.actionDelete()"><i data-lucide="trash-2"></i><span>Delete</span></button>
+    `;
+    document.body.appendChild(menu);
+    document.getElementById('sheet-backdrop').classList.remove('hidden');
+    App.refreshIcons();
+  },
+
+  actionShare(chatId = null) {
+    App.closeAllSheets();
+    const chat = this.getChatById(chatId);
+    if (!chat || !chat.messages.length) return App.toast('Nothing to share in this chat.');
+    const transcript = `# ${chat.title}\n\n` + chat.messages.map((m) => `**${m.role === 'user' ? 'You' : 'Gemini'}:**\n${m.text}`).join('\n\n---\n\n');
+    if (navigator.share) {
+      navigator.share({ title: chat.title, text: transcript }).catch(() => {});
+    } else {
+      navigator.clipboard.writeText(transcript).then(() => App.toast('Conversation copied to share!'));
+    }
+  },
+
+  actionPin(chatId = null) {
+    App.closeAllSheets();
+    const chat = this.getChatById(chatId);
+    if (!chat) return App.toast('Start a chat first to pin it.');
+    chat.pinned = !chat.pinned;
+    Store.save();
+    this.renderSidebarChats();
+    App.toast(chat.pinned ? 'Chat pinned' : 'Chat unpinned');
+  },
+
+  actionAddToNotebook(chatId = null) {
+    App.closeAllSheets();
+    const chat = this.getChatById(chatId);
+    if (!chat || !chat.messages.length) return App.toast('Send at least one message first.');
+    if (Store.state.notebooks.length === 0) {
+      App.toast('Create a notebook first.');
+      KnowledgeUI.openNewNotebookModal();
+      return;
+    }
+    const items = Store.state.notebooks.map((nb) => `
+      <button class="sheet-row" onclick="ChatUI.confirmAddToNotebook('${nb.id}', '${chat.id}')">
+        <div class="sheet-row-left">
+          <i data-lucide="book-open"></i>
+          <div class="sheet-row-title">${MD.escapeHtml(nb.title)}</div>
+        </div>
+      </button>
+    `).join('');
+    App.openModal('Add chat to notebook', `<div class="sheet-list">${items}</div>`);
+  },
+
+  async confirmAddToNotebook(nbId, chatId = null) {
+    const chat = this.getChatById(chatId);
+    const nb = Store.state.notebooks.find((n) => n.id === nbId);
+    if (!chat || !nb) return;
+    const content = chat.messages.map((m) => `${m.role === 'user' ? 'User' : 'Gemini'}: ${m.text}`).join('\n\n');
+    const blobId = Store.uid('blob');
+    await MediaDB.put('blobs', { id: blobId, text: content, mimeType: 'text/plain' });
+    nb.sources.push({
+      id: Store.uid('src'),
+      name: `Chat: ${chat.title}`,
+      type: 'text',
+      preview: content.slice(0, 120),
+      blobId,
+      selected: true
+    });
+    nb.updatedAt = Date.now();
+    Store.save();
+    App.closeModal();
+    App.toast(`Added to "${nb.title}"`);
+  },
+
+  actionRename(chatId = null) {
+    App.closeAllSheets();
+    const chat = this.getChatById(chatId);
+    if (!chat) return App.toast('No chat selected to rename.');
+    App.openModal('Rename chat', `
+      <div class="field">
+        <label>Chat title</label>
+        <input id="rename-chat-input" class="input" value="${MD.escapeHtml(chat.title)}" onkeydown="if(event.key==='Enter') ChatUI.confirmRename('${chat.id}')" />
+      </div>
+      <button class="btn btn-primary btn-block" onclick="ChatUI.confirmRename('${chat.id}')">Save title</button>
+    `);
+    setTimeout(() => document.getElementById('rename-chat-input')?.focus(), 50);
+  },
+
+  confirmRename(chatId = null) {
+    const chat = this.getChatById(chatId);
+    const val = document.getElementById('rename-chat-input')?.value.trim();
+    if (chat && val) {
+      chat.title = val;
+      Store.save();
+      this.renderSidebarChats();
+      App.closeModal();
+      App.toast('Chat renamed');
+    }
+  },
+
+  actionHelp() {
+    App.closeAllSheets();
+    App.openModal('Quick Help', `
+      <div style="font-size:14px;color:var(--text-secondary);display:flex;flex-direction:column;gap:10px">
+        <p><strong>1. API Key:</strong> Go to Settings &rarr; Manage account to add your free Gemini API key (and optional Backup key for automatic rate-limit failover).</p>
+        <p><strong>2. Files &amp; Drive:</strong> Tap <code>+</code> &rarr; <code>Files</code> to open Android's system file picker (includes Google Drive) for PDF, TXT, CSV, and code documents.</p>
+        <p><strong>3. Personal Memory:</strong> Enable Memory in Settings &rarr; Personal Intelligence to inject your instructions &amp; facts automatically into every reply.</p>
+        <button class="btn btn-secondary btn-block" onclick="App.closeModal();App.navigate('settings','about')">Open Full API &amp; PWA Guide</button>
+      </div>
+    `);
+  },
+
+  actionFeedback() {
+    App.closeAllSheets();
+    const existing = (Store.state.feedbackNotes || []).slice(-5).reverse();
+    App.openModal('Local Feedback & Bug Notes', `
+      <div class="field">
+        <label>Write a note or improvement idea for your personal workspace</label>
+        <textarea id="feedback-note-input" class="textarea" placeholder="E.g. Add shortcut for Marathi vocabulary quiz..."></textarea>
+      </div>
+      <button class="btn btn-primary btn-block" onclick="ChatUI.saveFeedbackNote()">Save Note Locally</button>
+      ${existing.length ? `<div style="margin-top:14px"><div style="font-size:12px;color:var(--text-secondary);margin-bottom:6px">Recent notes</div>${existing.map((n) => `<div class="card" style="padding:10px;font-size:13px">${MD.escapeHtml(n.text)}</div>`).join('')}</div>` : ''}
+    `);
+  },
+
+  saveFeedbackNote() {
+    const val = document.getElementById('feedback-note-input')?.value.trim();
+    if (!val) return;
+    Store.state.feedbackNotes.push({ id: Store.uid('fb'), text: val, createdAt: Date.now() });
+    Store.save();
+    App.closeModal();
+    App.toast('Feedback note saved locally');
+  },
+
+  actionDelete(chatId = null) {
+    App.closeAllSheets();
+    const chat = this.getChatById(chatId);
+    if (!chat) return App.toast('Nothing to delete.');
+    const wasActive = Store.state.activeChatId === chat.id;
+    Store.state.chats = Store.state.chats.filter((c) => c.id !== chat.id);
+    if (wasActive) {
+      Store.state.activeChatId = null;
+      this.editingMsgIdx = null;
+    }
+    Store.save();
+    this.renderSidebarChats();
+    if (wasActive) this.render();
+    App.toast('Chat deleted');
+  },
+
+  /* ---------- + Tools Bottom Sheet ---------- */
+  openToolsSheet() {
+    const memOn = Store.state.settings.memoryEnabled;
+    App.openSheet(`
+      <div class="attach-row">
+        <button class="attach-card" onclick="ChatUI.triggerPhotos()">
+          <i data-lucide="image"></i><span>Photos</span>
+        </button>
+        <button class="attach-card" onclick="ChatUI.openLiveCamera()">
+          <i data-lucide="camera"></i><span>Camera</span>
+        </button>
+        <button class="attach-card" onclick="ChatUI.triggerFiles()">
+          <i data-lucide="file-text"></i><span>Files</span>
+        </button>
+        <button class="attach-card" onclick="App.closeAllSheets();KnowledgeUI.openNotebookPicker()">
+          <i data-lucide="book-open"></i><span>Notebooks</span>
+        </button>
+      </div>
+
+      <div class="sheet-list">
+        <button class="sheet-row" onclick="ProTools.openVoiceMemoModal()">
+          <div class="sheet-row-left">
+            <i data-lucide="mic-vocal" style="color:#ff6961"></i>
+            <div>
+              <div class="sheet-row-title">Voice Memo &amp; Lecture Summarizer</div>
+              <div class="sheet-row-sub">लाँग ऑडिओ रेकॉर्डिंग किंवा भाषण ऐकून मराठीत नोट्स व Action Items तयार करा</div>
+            </div>
+          </div>
+        </button>
+        <button class="sheet-row" onclick="ProTools.openDocFormModal()">
+          <div class="sheet-row-left">
+            <i data-lucide="file-scan" style="color:#78d9ec"></i>
+            <div>
+              <div class="sheet-row-title">Document &amp; Form Helper</div>
+              <div class="sheet-row-sub">PDF किंवा कागदपत्रांचा फोटो स्कॅन करून डेटा तक्त्यात काढा व अर्ज भरण्याची मदत घ्या</div>
+            </div>
+          </div>
+        </button>
+        <button class="sheet-row" onclick="App.closeAllSheets();App.navigate('vault')">
+          <div class="sheet-row-left">
+            <i data-lucide="bookmark-check" style="color:#fdd663"></i>
+            <div>
+              <div class="sheet-row-title">Saved / Offline Vault</div>
+              <div class="sheet-row-sub">इंटरनेट नसतानाही सेव्ह केलेली उत्तरे वाचा आणि ऐका</div>
+            </div>
+          </div>
+        </button>
+        <button class="sheet-row" onclick="ChatUI.triggerLargeMediaPicker()">
+          <div class="sheet-row-left">
+            <i data-lucide="cloud-upload" style="color:#34a853"></i>
+            <div>
+              <div class="sheet-row-title">Large File / Video / Audio (2 GB)</div>
+              <div class="sheet-row-sub">मोठ्या PDF, व्हिडिओ, ऑडिओ फाईल्स Gemini Files API ने अपलोड करा</div>
+            </div>
+          </div>
+        </button>
+        <button class="sheet-row" onclick="ChatUI.activateTool('images')">
+          <div class="sheet-row-left">
+            <i data-lucide="palette" style="color:#fbbc04"></i>
+            <div>
+              <div class="sheet-row-title">Create images</div>
+              <div class="sheet-row-sub">Generate artwork directly in chat or Images studio</div>
+            </div>
+          </div>
+        </button>
+        <button class="sheet-row" onclick="App.closeAllSheets();App.navigate('canvas')">
+          <div class="sheet-row-left">
+            <i data-lucide="layout-panel-left" style="color:#4c8df6"></i>
+            <div>
+              <div class="sheet-row-title">Canvas</div>
+              <div class="sheet-row-sub">Split-screen code &amp; document workspace with Live Preview</div>
+            </div>
+          </div>
+        </button>
+        <button class="sheet-row" onclick="App.closeAllSheets();App.navigate('research')">
+          <div class="sheet-row-left">
+            <i data-lucide="globe" style="color:#81c995"></i>
+            <div>
+              <div class="sheet-row-title">Deep Research</div>
+              <div class="sheet-row-sub">Editable 5-step plan &amp; detailed multi-section report</div>
+            </div>
+          </div>
+        </button>
+        <button class="sheet-row" onclick="ChatUI.activateTool('guided')">
+          <div class="sheet-row-left">
+            <i data-lucide="graduation-cap" style="color:#c58af9"></i>
+            <div>
+              <div class="sheet-row-title">Guided Learning</div>
+              <div class="sheet-row-sub">Step-by-step tutor with checks and quizzes</div>
+            </div>
+          </div>
+        </button>
+      </div>
+
+      ${typeof ConnectorsStore !== 'undefined' ? `
+        <div class="tools-connectors-box">
+          <div class="tools-connectors-head">
+            <span>Active Connectors (@)</span>
+            <button type="button" class="tools-conn-manage" onclick="App.closeAllSheets();KnowledgeUI.setGemTab('connectors');App.navigate('gems')">Manage &rarr;</button>
+          </div>
+          <div class="tools-connectors-strip">
+            ${ConnectorsStore.getActiveDefs().map((d) => `
+              <button type="button" class="tools-conn-chip" onclick="App.closeAllSheets();ConnectorsUI.insertMention('${d.handle}')">
+                <span class="tools-conn-dot" style="background:${d.color}"></span>
+                <span>${MD.escapeHtml(d.handle)}</span>
+              </button>
+            `).join('') || `<span style="font-size:12px;color:var(--text-muted)">No connectors active — tap Manage to turn ON</span>`}
+          </div>
+        </div>
+      ` : ''}
+
+      <div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border-subtle);display:flex;align-items:center;justify-content:space-between;gap:12px">
+        <div>
+          <div style="font-size:14.5px;font-weight:500">Personal Intelligence</div>
+          <div style="font-size:12px;color:var(--text-secondary)">Use your saved instructions &amp; memory summary</div>
+        </div>
+        <button class="switch ${memOn ? 'on' : ''}" onclick="ChatUI.toggleMemoryFromSheet(this)"></button>
+      </div>
+    `);
+  },
+
+  activateTool(mode) {
+    App.closeAllSheets();
+    this.activeToolMode = mode;
+    this.render();
+    document.getElementById('chat-input')?.focus();
+  },
+
+  toggleMemoryFromSheet(btn) {
+    Store.state.settings.memoryEnabled = !Store.state.settings.memoryEnabled;
+    Store.save();
+    btn.classList.toggle('on', Store.state.settings.memoryEnabled);
+    App.toast(Store.state.settings.memoryEnabled ? 'Personal Memory ON' : 'Personal Memory OFF');
+  },
+
+  /* ---------- Strict Separated Pickers & Real Live Camera ---------- */
+  triggerPhotos() {
+    App.closeAllSheets();
+    document.getElementById('input-photos')?.click();
+  },
+
+  triggerFiles() {
+    App.closeAllSheets();
+    document.getElementById('input-files')?.click();
+  },
+
+  triggerLargeMediaPicker() {
+    App.closeAllSheets();
+    let inp = document.getElementById('input-large-media-dynamic');
+    if (!inp) {
+      inp = document.createElement('input');
+      inp.id = 'input-large-media-dynamic';
+      inp.type = 'file';
+      inp.multiple = true;
+      inp.accept = '.pdf,audio/*,video/*,image/*,.txt,.csv,.md,.json';
+      inp.style.display = 'none';
+      inp.addEventListener('change', (e) => this.handleDocFiles(e.target.files, e.target));
+      document.body.appendChild(inp);
+    }
+    inp.click();
+  },
+
+  async openLiveCamera() {
+    App.closeAllSheets();
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      document.getElementById('input-camera-fallback')?.click();
+      return;
+    }
+
+    App.openModal('Live Camera', `
+      <div class="camera-box">
+        <video id="live-cam-video" autoplay playsinline muted></video>
+      </div>
+      <div class="camera-controls">
+        <button class="btn btn-secondary btn-sm" onclick="ChatUI.flipCamera()">Flip</button>
+        <button class="shutter-btn" title="Capture photo" onclick="ChatUI.captureCameraPhoto()"></button>
+        <button class="btn btn-secondary btn-sm" onclick="ChatUI.useNativeCameraFallback()">Device Cam</button>
+      </div>
+    `);
+
+    await this._startCameraStream();
+  },
+
+  async _startCameraStream() {
+    this.stopCameraStream();
+    try {
+      this.cameraStream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: this.cameraFacing },
+        audio: false
+      });
+      const vid = document.getElementById('live-cam-video');
+      if (vid) vid.srcObject = this.cameraStream;
+    } catch (err) {
+      App.closeModal();
+      App.toast('Opening native camera...');
+      document.getElementById('input-camera-fallback')?.click();
+    }
+  },
+
+  stopCameraStream() {
+    if (this.cameraStream) {
+      this.cameraStream.getTracks().forEach((t) => t.stop());
+      this.cameraStream = null;
+    }
+  },
+
+  async flipCamera() {
+    this.cameraFacing = this.cameraFacing === 'environment' ? 'user' : 'environment';
+    await this._startCameraStream();
+  },
+
+  useNativeCameraFallback() {
+    App.closeModal();
+    document.getElementById('input-camera-fallback')?.click();
+  },
+
+  captureCameraPhoto() {
+    const vid = document.getElementById('live-cam-video');
+    if (!vid || !vid.videoWidth) return;
+    const canvas = document.createElement('canvas');
+    canvas.width = vid.videoWidth;
+    canvas.height = vid.videoHeight;
+    canvas.getContext('2d').drawImage(vid, 0, 0);
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+    const base64 = dataUrl.split(',')[1];
+
+    this.pendingAttachments.push({
+      id: Store.uid('att'),
+      name: `Camera_${new Date().toLocaleTimeString().replace(/[: ]/g, '-')}.jpg`,
+      kind: 'image',
+      mimeType: 'image/jpeg',
+      dataUrl,
+      base64
+    });
+    App.closeModal();
+    this.render();
+    App.toast('Photo captured');
+  },
+
+  handleImageFiles(files, inputEl) {
+    if (!files || !files.length) return;
+    Array.from(files).forEach((file) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const dataUrl = reader.result;
+        this.pendingAttachments.push({
+          id: Store.uid('att'),
+          name: file.name,
+          kind: 'image',
+          mimeType: file.type || 'image/jpeg',
+          dataUrl,
+          base64: dataUrl.split(',')[1]
+        });
+        this.render();
+      };
+      reader.readAsDataURL(file);
+    });
+    if (inputEl) inputEl.value = '';
+  },
+
+  _formatBytes(bytes) {
+    if (!bytes || bytes < 1024) return `${bytes || 0} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  },
+
+  handleDocFiles(files, inputEl) {
+    if (!files || !files.length) return;
+    const LARGE_THRESHOLD = 8 * 1024 * 1024; // 8 MB -> use Gemini Files API instead of base64 RAM
+    Array.from(files).forEach((file) => {
+      const lower = (file.name || '').toLowerCase();
+      const isPdf = file.type === 'application/pdf' || lower.endsWith('.pdf');
+      const isVideo = (file.type || '').startsWith('video/') || /\.(mp4|mov|webm|mkv)$/.test(lower);
+      const isAudio = (file.type || '').startsWith('audio/') || /\.(mp3|wav|m4a|ogg|flac)$/.test(lower);
+      const isImg = (file.type || '').startsWith('image/') || /\.(png|jpg|jpeg|webp)$/.test(lower);
+
+      if (isVideo || isAudio || file.size > LARGE_THRESHOLD) {
+        this.pendingAttachments.push({
+          id: Store.uid('att'),
+          name: file.name,
+          kind: 'large',
+          mimeType: file.type || (isPdf ? 'application/pdf' : isVideo ? 'video/mp4' : isAudio ? 'audio/mpeg' : 'application/octet-stream'),
+          sizeLabel: this._formatBytes(file.size),
+          fileObj: file
+        });
+        this.render();
+        App.toast(`मोठी फाईल जोडली (${this._formatBytes(file.size)}) — पाठवताना Gemini Files API ने अपलोड होईल.`);
+        return;
+      }
+
+      if (isImg) {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const dataUrl = reader.result;
+          this.pendingAttachments.push({
+            id: Store.uid('att'),
+            name: file.name,
+            kind: 'image',
+            mimeType: file.type || 'image/jpeg',
+            dataUrl,
+            base64: dataUrl.split(',')[1]
+          });
+          this.render();
+        };
+        reader.readAsDataURL(file);
+        return;
+      }
+
+      const isExcel = /\.(xlsx|xls|ods)$/.test(lower) ||
+        file.type === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' ||
+        file.type === 'application/vnd.ms-excel';
+      const isCsv = lower.endsWith('.csv') || file.type === 'text/csv';
+
+      const reader = new FileReader();
+      if (isPdf) {
+        reader.onload = () => {
+          const base64 = reader.result.split(',')[1];
+          this.pendingAttachments.push({
+            id: Store.uid('att'),
+            name: file.name,
+            kind: 'pdf',
+            mimeType: 'application/pdf',
+            base64
+          });
+          this.render();
+        };
+        reader.readAsDataURL(file);
+      } else if (isExcel) {
+        reader.onload = () => {
+          try {
+            if (typeof window.XLSX === 'undefined') {
+              throw new Error('Excel library loading — कृपया २ सेकंदांनी पुन्हा अपलोड कर.');
+            }
+            const data = new Uint8Array(reader.result);
+            const wb = window.XLSX.read(data, { type: 'array' });
+            const sheetChunks = [];
+            let totalRows = 0;
+            for (const sName of wb.SheetNames.slice(0, 6)) {
+              const ws = wb.Sheets[sName];
+              const csv = window.XLSX.utils.sheet_to_csv(ws, { blankrows: false });
+              const rows = csv.split(/\r?\n/).filter((r) => r.replace(/,/g, '').trim().length > 0);
+              totalRows += rows.length;
+              sheetChunks.push(`### Sheet: ${sName} (${rows.length} rows)\n${rows.slice(0, 250).join('\n')}`);
+            }
+            const parsedText = sheetChunks.join('\n\n').slice(0, 85000);
+            this.pendingAttachments.push({
+              id: Store.uid('att'),
+              name: file.name,
+              kind: 'table',
+              mimeType: 'text/csv',
+              sizeLabel: `${wb.SheetNames.length} sheet(s), ${totalRows} rows`,
+              textContent: parsedText
+            });
+            this.render();
+            App.toast(`📊 Excel वाचली: ${file.name} (${wb.SheetNames.length} sheet, ${totalRows} rows)`);
+          } catch (err) {
+            App.toast(`Excel error: ${err.message}`, 4000);
+          }
+        };
+        reader.readAsArrayBuffer(file);
+      } else {
+        reader.onload = () => {
+          const rawTxt = String(reader.result || '').slice(0, 80000);
+          this.pendingAttachments.push({
+            id: Store.uid('att'),
+            name: file.name,
+            kind: isCsv ? 'table' : 'text',
+            mimeType: isCsv ? 'text/csv' : 'text/plain',
+            textContent: rawTxt
+          });
+          this.render();
+        };
+        reader.readAsText(file);
+      }
+    });
+    if (inputEl) inputEl.value = '';
+  },
+
+  removeAttachment(id) {
+    this.pendingAttachments = this.pendingAttachments.filter((a) => a.id !== id);
+    this.render();
+  },
+
+  /* ---------- Voice Input: Direct Audio (Gemini) + Permission-Safe STT ---------- */
+  openLiveVoice() {
+    if (typeof LiveVoice !== 'undefined') LiveVoice.open();
+  },
+
+  _pickAudioMime() {
+    if (typeof MediaRecorder === 'undefined') return '';
+    const candidates = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'];
+    for (const t of candidates) {
+      try { if (MediaRecorder.isTypeSupported(t)) return t; } catch (_) {}
+    }
+    return '';
+  },
+
+  async ensureMicPermission() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return true;
+    try {
+      const s = await navigator.mediaDevices.getUserMedia({ audio: true });
+      s.getTracks().forEach((t) => t.stop());
+      return true;
+    } catch (err) {
+      App.toast('माईक परवानगी (Mic Permission) नाही — Chrome च्या Site Settings मधून Microphone Allow कर.');
+      return false;
+    }
+  },
+
+  async toggleVoiceInput(forceSTT = false) {
+    if (this.isGenerating) return App.toast('आधी चालू उत्तर पूर्ण होऊ दे.');
+
+    // If Direct Audio recording is active -> stop & send
+    if (this.mediaRecorder && this.mediaRecorder.state === 'recording') {
+      this.stopDirectAudio(false);
+      return;
+    }
+    // If SpeechRecognition is active -> stop
+    if (this.isRecording && this.recognition) {
+      this.recognition.stop();
+      return;
+    }
+
+    const canDirectAudio =
+      !forceSTT &&
+      Store.state.api.provider !== 'openrouter' &&
+      Store.state.settings.voice.directAudio !== false &&
+      typeof MediaRecorder !== 'undefined' &&
+      navigator.mediaDevices &&
+      typeof navigator.mediaDevices.getUserMedia === 'function';
+
+    if (canDirectAudio) {
+      await this.startDirectAudio();
+      return;
+    }
+
+    await this.startBrowserSTT();
+  },
+
+  async startDirectAudio() {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+      });
+      this.audioStream = stream;
+      this.audioChunks = [];
+      this.recCancelled = false;
+      const mimeType = this._pickAudioMime();
+      const rec = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+
+      rec.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) this.audioChunks.push(ev.data);
+      };
+
+      rec.onstop = async () => {
+        const durSec = Math.max(1, Math.round((Date.now() - this.recStartTime) / 1000));
+        const blobType = rec.mimeType || mimeType || 'audio/webm';
+        const blob = new Blob(this.audioChunks, { type: blobType });
+        this._cleanupAudioRec();
+        if (!this.recCancelled && blob.size > 600) {
+          await this.sendAudioMessage(blob, durSec);
+        } else if (!this.recCancelled) {
+          App.toast('आवाज खूप लहान होता, पुन्हा बोलून बघ.');
+        }
+      };
+
+      this.mediaRecorder = rec;
+      this.isRecording = true;
+      this.recStartTime = Date.now();
+      document.getElementById('btn-mic')?.classList.add('recording');
+      this._renderRecBar(0);
+      this.recTimerId = setInterval(() => {
+        const secs = Math.floor((Date.now() - this.recStartTime) / 1000);
+        this._renderRecBar(secs);
+        if (secs >= 90) this.stopDirectAudio(false);
+      }, 400);
+
+      rec.start();
+    } catch (err) {
+      this._cleanupAudioRec();
+      App.toast('माईक सुरू झाला नाही — Chrome मध्ये Microphone परवानगी Allow कर.');
+    }
+  },
+
+  _renderRecBar(secs) {
+    const slot = document.getElementById('voice-rec-slot');
+    if (!slot) return;
+    const mm = Math.floor(secs / 60);
+    const ss = String(secs % 60).padStart(2, '0');
+    slot.innerHTML = `
+      <div class="voice-rec-bar">
+        <div style="display:flex;align-items:center;gap:8px;font-weight:600">
+          <span class="voice-rec-dot"></span>
+          <span>थेट आवाज रेकॉर्डिंग ${mm}:${ss}</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:6px">
+          <button type="button" class="or-btn ghost" style="padding:4px 9px;font-size:11.5px" onclick="ChatUI.stopDirectAudio(true)">Cancel</button>
+          <button type="button" class="or-btn" style="padding:4px 10px;font-size:11.5px;background:#ea4335" onclick="ChatUI.stopDirectAudio(false)">Send ↑</button>
+        </div>
+      </div>
+    `;
+  },
+
+  stopDirectAudio(cancel = false) {
+    this.recCancelled = cancel;
+    if (this.mediaRecorder && this.mediaRecorder.state === 'recording') {
+      try { this.mediaRecorder.stop(); } catch (_) { this._cleanupAudioRec(); }
+    } else {
+      this._cleanupAudioRec();
+    }
+  },
+
+  _cleanupAudioRec() {
+    if (this.recTimerId) { clearInterval(this.recTimerId); this.recTimerId = null; }
+    if (this.audioStream) {
+      this.audioStream.getTracks().forEach((t) => t.stop());
+      this.audioStream = null;
+    }
+    this.mediaRecorder = null;
+    this.audioChunks = [];
+    this.isRecording = false;
+    document.getElementById('btn-mic')?.classList.remove('recording');
+    const slot = document.getElementById('voice-rec-slot');
+    if (slot) slot.innerHTML = '';
+  },
+
+  async startBrowserSTT() {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) return App.toast('या ब्राउझरमध्ये Speech-to-Text उपलब्ध नाही.');
+    const ok = await this.ensureMicPermission();
+    if (!ok) return;
+
+    const rec = new SR();
+    rec.lang = Store.state.settings.voice.sttLang || 'mr-IN';
+    rec.interimResults = false;
+    rec.onstart = () => {
+      this.isRecording = true;
+      document.getElementById('btn-mic')?.classList.add('recording');
+      App.toast('ऐकत आहे (Listening)...');
+    };
+    rec.onresult = (ev) => {
+      const text = ev.results?.[0]?.[0]?.transcript || '';
+      const inp = document.getElementById('chat-input');
+      if (inp && text) {
+        inp.value = (inp.value ? inp.value + ' ' : '') + text;
+        this.autoGrow(inp);
+      }
+    };
+    rec.onerror = () => App.toast('माईक एरर — Chrome ची Microphone परवानगी तपासा.');
+    rec.onend = () => {
+      this.isRecording = false;
+      document.getElementById('btn-mic')?.classList.remove('recording');
+    };
+    this.recognition = rec;
+    rec.start();
+  },
+
+  _blobToBase64(blob) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        const res = String(reader.result || '');
+        const idx = res.indexOf(',');
+        resolve(idx >= 0 ? res.slice(idx + 1) : res);
+      };
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(blob);
+    });
+  },
+
+  async sendAudioMessage(audioBlob, durationSec = 1, opts = {}) {
+    if (this.isGenerating) return '';
+    if (Store.state.api.provider === 'openrouter') {
+      App.toast('थेट ऑडिओ फक्त Gemini API वर चालतो. OpenRouter साठी Browser Speech वापरा.');
+      return '';
+    }
+
+    const base64 = await this._blobToBase64(audioBlob);
+    const cleanMime = (audioBlob.type || 'audio/webm').split(';')[0] || 'audio/webm';
+    const voiceLabel = `🎤 Voice message (${durationSec}s)`;
+
+    let chat = this.getActiveChat();
+    if (!chat) {
+      chat = {
+        id: Store.uid('chat'),
+        title: `Voice chat (${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })})`,
+        pinned: false,
+        unread: false,
+        updatedAt: Date.now(),
+        gemId: this._pendingGemId || null,
+        mode: this.activeToolMode || null,
+        messages: []
+      };
+      if (Store.state.settings.autoSaveChats) {
+        Store.state.chats.unshift(chat);
+      }
+      Store.state.activeChatId = chat.id;
+    }
+
+    chat.messages.push({
+      id: Store.uid('m'),
+      role: 'user',
+      text: voiceLabel,
+      attachments: [],
+      ts: Date.now()
+    });
+    chat.updatedAt = Date.now();
+    this.isGenerating = true;
+    Store.save();
+    this.renderSidebarChats();
+    this.render();
+
+    const preset = GeminiAPI.resolvePreset();
+    const aiMsg = {
+      id: Store.uid('m'),
+      role: 'model',
+      text: '',
+      modelLabel: `${preset.shortLabel} 🎙`,
+      ts: Date.now()
+    };
+    chat.messages.push(aiMsg);
+    this.streamingMsgId = aiMsg.id;
+    this.abortController = new AbortController();
+    this.render();
+
+    let finalReply = '';
+    try {
+      const history = chat.messages.slice(-14, -2).map((m) => ({
+        role: m.role === 'user' ? 'user' : 'model',
+        parts: [{ text: m.text || '(voice)' }]
+      }));
+
+      const audioPrompt = opts.isLiveVoice
+        ? 'Listen carefully to the user audio (which may be in Marathi, Hindi, English, or mixed). Reply naturally, clearly, and concisely in the exact language the user spoke, suitable for speaking aloud.'
+        : 'Listen carefully to the user audio (which may be in Marathi, Hindi, English, or mixed) and answer directly and helpfully in the same language.';
+
+      const gemAudioFiles = chat.gemId ? await this._collectGemFileParts(chat.gemId) : [];
+      const camParts = opts.cameraBase64
+        ? [{ inlineData: { mimeType: 'image/jpeg', data: opts.cameraBase64 } }]
+        : [];
+      history.push({
+        role: 'user',
+        parts: [
+          ...gemAudioFiles,
+          ...camParts,
+          { inlineData: { mimeType: cleanMime, data: base64 } },
+          { text: audioPrompt }
+        ]
+      });
+
+      let extraSystem = '';
+      if (chat.gemId) {
+        const gem = Store.state.gems.find((g) => g.id === chat.gemId);
+        if (gem) extraSystem += `ACTIVE GEM (${gem.name}):\n${gem.instructions}\n\n`;
+      }
+      if (opts.isLiveVoice) {
+        extraSystem += 'VOICE CONVERSATION MODE: Keep answers natural, warm, and conversational (2-5 crisp sentences unless user asks for full detail). Avoid tables or raw markdown symbols.\n\n';
+      }
+
+      let lastPaint = 0;
+      let pendingTimer = null;
+      const paintStream = () => {
+        pendingTimer = null;
+        lastPaint = Date.now();
+        const bodyEl = document.getElementById(`stream-body-${aiMsg.id}`);
+        if (bodyEl) {
+          const feed = document.getElementById('chat-feed');
+          const nearBottom = !feed || (feed.scrollHeight - feed.scrollTop - feed.clientHeight < 140);
+          bodyEl.innerHTML = `${MD.render(aiMsg.text)}<span class="stream-cursor"></span>`;
+          if (feed && nearBottom) feed.scrollTop = feed.scrollHeight;
+        }
+        if (typeof opts.onStream === 'function') opts.onStream(aiMsg.text);
+      };
+
+      const onChunk = (partialText) => {
+        aiMsg.text = partialText;
+        const now = Date.now();
+        if (now - lastPaint >= 45) {
+          if (pendingTimer) { clearTimeout(pendingTimer); pendingTimer = null; }
+          paintStream();
+        } else if (!pendingTimer) {
+          pendingTimer = setTimeout(paintStream, 45 - (now - lastPaint));
+        }
+      };
+
+      const reply = typeof GeminiAPI.streamGenerateContent === 'function'
+        ? await GeminiAPI.streamGenerateContent({
+            contents: history,
+            systemInstruction: extraSystem,
+            onChunk,
+            signal: this.abortController.signal
+          })
+        : await GeminiAPI.generateContent({
+            contents: history,
+            systemInstruction: extraSystem
+          });
+
+      if (pendingTimer) { clearTimeout(pendingTimer); pendingTimer = null; }
+      aiMsg.text = reply;
+      finalReply = reply;
+      if (typeof opts.onStream === 'function') opts.onStream(reply);
+    } catch (err) {
+      if (err?.name === 'AbortError') {
+        if (!aiMsg.text.trim()) aiMsg.text = '*(थांबवले / Stopped)*';
+        finalReply = aiMsg.text;
+      } else {
+        const msg = err.message === 'NO_API_KEY'
+          ? 'API Key not configured yet. Tap **Settings → Manage account** to add your Gemini API key.'
+          : `**API Error:** ${err.message}`;
+        aiMsg.text = msg;
+        aiMsg.modelLabel = 'System';
+        finalReply = '';
+        if (typeof opts.onError === 'function') opts.onError(err.message);
+      }
+    } finally {
+      this.isGenerating = false;
+      this.streamingMsgId = null;
+      this.abortController = null;
+      chat.updatedAt = Date.now();
+      Store.save();
+      this.renderSidebarChats();
+      this.render();
+    }
+    return finalReply;
+  },
+
+  /* ---------- Gem Reference Files Loader & Auto Long-Term Memory ---------- */
+  async _collectGemFileParts(gemId) {
+    if (!gemId) return [];
+    const gem = (Store.state.gems || []).find((g) => g.id === gemId);
+    if (!gem || !Array.isArray(gem.files) || gem.files.length === 0) return [];
+    const parts = [];
+    for (const f of gem.files) {
+      if (!f?.blobId) continue;
+      try {
+        const blob = await MediaDB.get('blobs', f.blobId);
+        if (!blob) continue;
+        if (f.type === 'pdf' && blob.base64) {
+          parts.push({ text: `[GEM REFERENCE PDF: ${f.name}]` });
+          parts.push({ inlineData: { mimeType: 'application/pdf', data: blob.base64 } });
+        } else if (blob.text) {
+          parts.push({ text: `[GEM REFERENCE FILE: ${f.name}]\n${blob.text}` });
+        }
+      } catch (_) {}
+    }
+    return parts;
+  },
+
+  _shouldAutoExtractMemory(text) {
+    if (!Store.state.settings.memoryEnabled || Store.state.settings.autoExtractMemory === false) return false;
+    const t = String(text || '').trim();
+    if (t.length < 8 || t.length > 800) return false;
+    if (t.startsWith('🎤')) return false;
+    return /(माझं\s*नाव|माझे\s*नाव|माझा\s*व्यवसाय|माझं\s*काम|मी\s+.{2,30}\s+(आहे|करतो|करते|राहतो|राहते)|मला\s+.{2,35}\s+(आवडत|आवडते|आवडतो|हवं|पाहिजे)|लक्षात\s*ठेव|नेहमी\s+.{2,30}\s+(उत्तर|बोल|लिही)|माझी\s*भाषा|\bmy\s+name\s+is\b|\bi\s+am\s+a\b|\bi\s+work\s+(?:as|in|at)\b|\bi\s+live\s+in\b|\bremember\s+(?:that|this|my)\b|\balways\s+(?:reply|respond|answer)\s+in\b|\bmy\s+(?:profession|business|job|goal|hobby)\b)/i.test(t);
+  },
+
+  async _maybeAutoExtractMemory(userText) {
+    if (!this._shouldAutoExtractMemory(userText)) return;
+    if (Store.state.api.provider === 'openrouter') return;
+    const keys = typeof GeminiAPI !== 'undefined' ? GeminiAPI.getOrderedKeys() : [];
+    if (!keys.length) return;
+
+    try {
+      const existing = (Store.state.settings.memoryItems || []).map((m) => m.text).slice(-25).join(' | ');
+      const prompt = `Extract ONLY explicit, durable personal facts the user stated about themselves (name, profession/business, location, language preference, ongoing goal, or explicit "remember that..." rule) from the message below.
+Skip temporary questions, guesses, or facts already present in EXISTING.
+Return ONLY a JSON array (empty [] if nothing new/durable):
+[{"category":"The Essentials|Interests & Projects|Preferences|Learning & Goals","text":"concise 1-line fact"}]
+
+EXISTING: ${existing || 'none'}
+USER MESSAGE: ${userText}`;
+
+      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen:generateContent?key=${encodeURIComponent(keys[0].key)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: prompt }] }],
+          generationConfig: { thinkingConfig: { thinkingLevel: 'LOW' } }
+        })
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      const raw = (data?.candidates?.[0]?.content?.parts || [])
+        .filter((p) => typeof p.text === 'string' && !p.thought)
+        .map((p) => p.text)
+        .join('\n')
+        .trim();
+      const m = raw.match(/\[[\s\S]*\]/);
+      if (!m) return;
+      const arr = JSON.parse(m[0]);
+      if (!Array.isArray(arr) || arr.length === 0) return;
+
+      const curItems = Store.state.settings.memoryItems || [];
+      let addedCount = 0;
+      let firstAdded = '';
+      for (const item of arr.slice(0, 3)) {
+        const txt = String(item?.text || '').trim();
+        const cat = String(item?.category || 'The Essentials').trim();
+        if (txt.length < 4) continue;
+        const dup = curItems.some((ex) => ex.text.toLowerCase() === txt.toLowerCase());
+        if (dup) continue;
+        curItems.push({
+          id: Store.uid('mem'),
+          category: cat,
+          text: txt,
+          auto: true,
+          createdAt: Date.now()
+        });
+        if (!firstAdded) firstAdded = txt;
+        addedCount += 1;
+      }
+      if (addedCount > 0) {
+        Store.state.settings.memoryItems = curItems;
+        Store.save();
+        App.toast(`🧠 Saved Info: ${firstAdded.slice(0, 48)}${firstAdded.length > 48 ? '…' : ''}`, 3200);
+      }
+    } catch (_) {}
+  },
+
+  /* ---------- Send Message ---------- */
+  async sendMessage(forcedPrompt = null, opts = {}) {
+    if (this.isGenerating) return '';
+    this.editingMsgIdx = null;
+    const inp = document.getElementById('chat-input');
+    const text = (forcedPrompt !== null ? forcedPrompt : (inp?.value || '')).trim();
+    if (!text && this.pendingAttachments.length === 0) return;
+
+    let chat = this.getActiveChat();
+    if (!chat) {
+      chat = {
+        id: Store.uid(this.isTempChat ? 'temp' : 'chat'),
+        title: this.isTempChat ? 'Temporary Chat' : (text || this.pendingAttachments[0]?.name || 'New chat').slice(0, 42),
+        pinned: false,
+        unread: false,
+        temporary: Boolean(this.isTempChat),
+        updatedAt: Date.now(),
+        gemId: this._pendingGemId || null,
+        mode: this.activeToolMode || null,
+        messages: []
+      };
+      if (this.isTempChat) {
+        this.tempChat = chat;
+      } else {
+        if (Store.state.settings.autoSaveChats) {
+          Store.state.chats.unshift(chat);
+        }
+        Store.state.activeChatId = chat.id;
+      }
+    }
+
+    // Store thumbnails/images safely in IndexedDB if attached
+    const attCopies = [...this.pendingAttachments];
+    const msgAttMeta = [];
+    for (const a of attCopies) {
+      if (a.kind === 'image') {
+        const mediaId = Store.uid('img');
+        await MediaDB.put('media', { id: mediaId, name: a.name, dataUrl: a.dataUrl, createdAt: Date.now(), source: 'upload' });
+        msgAttMeta.push({ name: a.name, kind: 'image', mediaId, previewUrl: a.dataUrl });
+      } else {
+        msgAttMeta.push({ name: a.name, kind: a.kind });
+      }
+    }
+
+    chat.messages.push({
+      id: Store.uid('m'),
+      role: 'user',
+      text,
+      attachments: msgAttMeta,
+      ts: Date.now()
+    });
+    chat.updatedAt = Date.now();
+    this.pendingAttachments = [];
+    this.isGenerating = true;
+    if (!this.isTempChat) Store.save();
+    this.renderSidebarChats();
+    this.render();
+
+    try {
+      const isOREarly = Store.state.api.provider === 'openrouter';
+      const preToolPlan = (!isOREarly && typeof ConnectorsEngine !== 'undefined')
+        ? ConnectorsEngine.resolveToolPlan(text)
+        : { mode: 'search', declarations: [] };
+
+      // Branch 1: Direct Image Generation Mode OR @ImageGen Connector
+      if (this.activeToolMode === 'images' || preToolPlan.mode === 'image_gen') {
+        const cleanImgPrompt = String(text || '').replace(/(^|\s)@(?:ImageGen|Image|Img)\b/gi, '').trim();
+        if (!cleanImgPrompt) {
+          throw new Error('इमेज कशी हवी आहे त्याचं वर्णन लिहा — उदा. `@ImageGen सह्याद्रीच्या डोंगरात सूर्योदय, cinematic`');
+        }
+        const refPhoto = attCopies.find((a) => a.kind === 'image' && a.base64) || null;
+        App.toast('🎨 इमेज तयार करत आहे...');
+        const imgRes = await GeminiAPI.generateImage(cleanImgPrompt, refPhoto);
+        const mediaId = Store.uid('img');
+        await MediaDB.put('media', {
+          id: mediaId,
+          name: cleanImgPrompt.slice(0, 44),
+          dataUrl: imgRes.dataUrl,
+          createdAt: Date.now(),
+          source: 'generated'
+        });
+        chat.messages.push({
+          id: Store.uid('m'),
+          role: 'model',
+          text: imgRes.caption || `Generated image for: **${cleanImgPrompt}**`,
+          imageDataUrl: imgRes.dataUrl,
+          mediaId,
+          toolsUsed: ['@ImageGen'],
+          modelLabel: 'Gemini Image',
+          ts: Date.now()
+        });
+      } else {
+        // Branch 2: Standard / Gem / Guided Learning Multimodal Chat
+        const history = chat.messages.slice(-14, -1).map((m) => ({
+          role: m.role === 'user' ? 'user' : 'model',
+          parts: [{ text: m.text || '(attachment)' }]
+        }));
+
+        const userParts = [];
+        for (const a of attCopies) {
+          if (a.kind === 'large' && a.fileObj) {
+            App.toast(`अपलोड सुरू: ${a.name} (${a.sizeLabel || ''})...`);
+            let lastToastPct = -25;
+            const uploaded = await GeminiAPI.uploadFile(a.fileObj, (pct, phase) => {
+              if (phase === 'processing') {
+                App.toast(`गुगल सर्व्हरवर प्रोसेसिंग सुरू: ${a.name}...`);
+              } else if (pct - lastToastPct >= 25) {
+                lastToastPct = pct;
+                App.toast(`अपलोडिंग ${a.name}: ${pct}%`);
+              }
+            });
+            userParts.push({
+              fileData: {
+                mimeType: uploaded.mimeType,
+                fileUri: uploaded.uri
+              }
+            });
+          } else if (a.kind === 'image' || a.kind === 'pdf') {
+            userParts.push({ inlineData: { mimeType: a.mimeType, data: a.base64 } });
+          } else if (a.kind === 'text' || a.kind === 'table') {
+            const label = a.kind === 'table' ? 'Attached Spreadsheet / CSV Data' : 'Attached Document';
+            userParts.push({ text: `[${label}: ${a.name}]\n${a.textContent}` });
+          }
+        }
+        if (chat.gemId) {
+          const gemFileParts = await this._collectGemFileParts(chat.gemId);
+          if (gemFileParts.length > 0) userParts.unshift(...gemFileParts);
+        }
+        if (text) userParts.push({ text });
+        history.push({ role: 'user', parts: userParts });
+
+        let extraSystem = '';
+        if (chat.gemId) {
+          const gem = Store.state.gems.find((g) => g.id === chat.gemId);
+          if (gem) extraSystem += `ACTIVE GEM (${gem.name}):\n${gem.instructions}\n\n`;
+        }
+        if (this.activeToolMode === 'guided') {
+          extraSystem += `GUIDED LEARNING MODE: Teach step-by-step. Explain one clear idea at a time with simple everyday examples, avoid dumping long walls of text, and end with one short check-in question.\n\n`;
+        }
+        if (this._pendingStylePrompt) {
+          extraSystem += `RESPONSE STYLE:\n${this._pendingStylePrompt}\n\n`;
+        }
+        const hasTableData = attCopies.some((a) => a.kind === 'table');
+        const wantsChart = /\b(chart|graph|plot|visuali[sz]e|bar\s*chart|line\s*chart|pie\s*chart)\b|(चार्ट|ग्राफ|आलेख)/i.test(text || '');
+        if (hasTableData || wantsChart) {
+          extraSystem += `DATA VISUALIZATION CAPABILITY: Whenever numeric comparison, trends, or spreadsheet data analysis benefits from a visual chart, include a fenced \`\`\`chart code block containing ONLY valid JSON in this exact schema:
+{"type":"bar","title":"Chart Title","labels":["A","B","C"],"datasets":[{"label":"Metric","data":[10,25,18]}]}
+Supported types: "bar", "line", "pie", "doughnut". Keep labels concise and numbers numeric.\n\n`;
+        }
+        if (opts.isLiveVoice) {
+          extraSystem += 'VOICE CONVERSATION MODE: Reply naturally and concisely (2-5 crisp sentences unless user asks for full detail), matching the user language.\n\n';
+        }
+
+        const preset = GeminiAPI.resolvePreset();
+        const isOR = Store.state.api.provider === 'openrouter';
+        const activeLabel = isOR
+          ? `OR: ${(Store.state.api.openRouterModel || 'openrouter/free').split('/').pop().replace(':free', '')}`
+          : preset.shortLabel;
+
+        const aiMsg = {
+          id: Store.uid('m'),
+          role: 'model',
+          text: '',
+          modelLabel: activeLabel,
+          ts: Date.now()
+        };
+        chat.messages.push(aiMsg);
+        this.streamingMsgId = aiMsg.id;
+        this.abortController = new AbortController();
+        this.render();
+
+        let lastPaint = 0;
+        let pendingTimer = null;
+        const paintStream = () => {
+          pendingTimer = null;
+          lastPaint = Date.now();
+          const bodyEl = document.getElementById(`stream-body-${aiMsg.id}`);
+          if (!bodyEl) return;
+          const feed = document.getElementById('chat-feed');
+          const nearBottom = !feed || (feed.scrollHeight - feed.scrollTop - feed.clientHeight < 140);
+          bodyEl.innerHTML = `${this._renderStreamingHtml(aiMsg.text)}<span class="stream-cursor"></span>`;
+          if (feed && nearBottom) feed.scrollTop = feed.scrollHeight;
+          if (typeof opts.onStream === 'function') opts.onStream(aiMsg.text);
+        };
+        const onThought = (partialThought) => {
+          aiMsg.thoughtText = partialThought;
+          this._paintLiveThought(aiMsg.id, partialThought);
+        };
+
+        const onChunk = (partialText) => {
+          aiMsg.text = partialText;
+          const now = Date.now();
+          if (now - lastPaint >= 45) {
+            if (pendingTimer) { clearTimeout(pendingTimer); pendingTimer = null; }
+            paintStream();
+          } else if (!pendingTimer) {
+            pendingTimer = setTimeout(paintStream, 45 - (now - lastPaint));
+          }
+        };
+
+        const toolPlan = preToolPlan;
+        const setRunningPill = (statusTxt) => {
+          const bodyEl = document.getElementById(`stream-body-${aiMsg.id}`);
+          if (bodyEl) {
+            bodyEl.innerHTML = `<div class="tool-running-pill"><span class="voice-rec-dot" style="background:var(--accent)"></span><span>${MD.escapeHtml(statusTxt)}</span></div>`;
+          }
+        };
+
+        let reply = '';
+        if (toolPlan.mode === 'code_execution') {
+          setRunningPill('🐍 Python Code Execution चालवत आहे...');
+          const codeSys = extraSystem + 'CODE EXECUTION MODE: Write and execute Python code using the built-in code_execution tool to compute exact math, statistics, and CSV/table analysis. Verify every number via Python output instead of estimating in your head.\n\n';
+          let plotImg = null;
+          reply = await GeminiAPI.streamGenerateContent({
+            contents: history,
+            systemInstruction: codeSys,
+            builtInTools: [{ code_execution: {} }],
+            onChunk,
+            onThought,
+            onInlineImage: (imgObj) => { plotImg = imgObj; },
+            signal: this.abortController.signal
+          });
+          aiMsg.toolsUsed = ['@CodeRun (Python)'];
+          if (plotImg && plotImg.dataUrl) {
+            const mediaId = Store.uid('img');
+            await MediaDB.put('media', { id: mediaId, name: 'Python Plot', dataUrl: plotImg.dataUrl, createdAt: Date.now(), source: 'generated' });
+            aiMsg.imageDataUrl = plotImg.dataUrl;
+            aiMsg.mediaId = mediaId;
+          }
+        } else if (toolPlan.mode === 'web_reader') {
+          const wrRes = await ConnectorsEngine.runWebReader({
+            urls: toolPlan.urls || [],
+            userText: text,
+            history,
+            systemInstruction: extraSystem,
+            onChunk,
+            onStatus: setRunningPill,
+            signal: this.abortController.signal
+          });
+          reply = wrRes.text;
+          if (wrRes.toolCards?.length) aiMsg.toolCards = wrRes.toolCards;
+          if (wrRes.toolsUsed?.length) aiMsg.toolsUsed = wrRes.toolsUsed;
+        } else if (toolPlan.mode === 'functions' && toolPlan.declarations.length > 0) {
+          const toolRes = await ConnectorsEngine.runGeminiWithTools({
+            contents: history,
+            systemInstruction: extraSystem,
+            declarations: toolPlan.declarations,
+            signal: this.abortController.signal,
+            onStatus: setRunningPill
+          });
+          reply = toolRes.text;
+          if (toolRes.toolCards?.length) aiMsg.toolCards = toolRes.toolCards;
+          if (toolRes.toolsUsed?.length) aiMsg.toolsUsed = toolRes.toolsUsed;
+        } else {
+          const useStream = typeof GeminiAPI.streamGenerateContent === 'function';
+          const forcedSearch = toolPlan.forced?.includes('search');
+          if (forcedSearch) aiMsg.toolsUsed = ['@Search'];
+          reply = useStream
+            ? await GeminiAPI.streamGenerateContent({
+                contents: history,
+                systemInstruction: extraSystem,
+                useSearch: forcedSearch ? true : null,
+                onChunk,
+                onThought,
+                signal: this.abortController.signal
+              })
+            : await GeminiAPI.generateContent({
+                contents: history,
+                systemInstruction: extraSystem,
+                useSearch: forcedSearch ? true : null
+              });
+        }
+
+        if (pendingTimer) { clearTimeout(pendingTimer); pendingTimer = null; }
+        aiMsg.text = reply;
+        if (typeof opts.onStream === 'function') opts.onStream(reply);
+        App.notify('Gemini Response Ready', reply.slice(0, 90), 'responses');
+        this._lastReplyText = reply;
+
+        App.haptic([12, 30, 12]);
+
+        // Background Auto Long-Term Memory extraction (skip during Temporary Chat!)
+        if (text && !this.isTempChat) {
+          this._maybeAutoExtractMemory(text);
+        }
+
+        // Auto-open Split-Screen Canvas if user explicitly requested Canvas or code/article in Canvas
+        const wantsCanvas = this.activeToolMode === 'canvas' || /\b(?:open|in|on|use)\s+canvas\b|(कॅनव्हासमध्ये|कॅनव्हास\s*उघड)/i.test(text || '');
+        if (wantsCanvas && typeof StudioUI !== 'undefined' && StudioUI.openTextInCanvas) {
+          setTimeout(() => StudioUI.openTextInCanvas(reply, (chat.title || 'Canvas').slice(0, 36)), 140);
+        }
+      }
+    } catch (err) {
+      const activeStreamMsg = this.streamingMsgId
+        ? chat.messages.find((m) => m.id === this.streamingMsgId)
+        : null;
+
+      if (err?.name === 'AbortError') {
+        if (activeStreamMsg && !activeStreamMsg.text.trim()) {
+          activeStreamMsg.text = '*(थांबवले / Stopped)*';
+        }
+      } else {
+        const msg = err.message === 'NO_API_KEY'
+          ? 'API Key not configured yet. Tap **Settings → Manage account** to add your Gemini API key.'
+          : `**API Error:** ${err.message}`;
+        if (activeStreamMsg && !activeStreamMsg.text.trim()) {
+          activeStreamMsg.text = msg;
+          activeStreamMsg.modelLabel = 'System';
+        } else {
+          chat.messages.push({
+            id: Store.uid('m'),
+            role: 'model',
+            text: msg,
+            modelLabel: 'System',
+            ts: Date.now()
+          });
+        }
+      }
+    } finally {
+      this.isGenerating = false;
+      this.streamingMsgId = null;
+      this.abortController = null;
+      chat.updatedAt = Date.now();
+      if (!this.isTempChat) Store.save();
+      this.renderSidebarChats();
+      this.render();
+    }
+    const out = this._lastReplyText || '';
+    this._lastReplyText = '';
+    return out;
+  },
+
+  stopGeneration() {
+    if (this.abortController) {
+      try { this.abortController.abort(); } catch (_) {}
+      App.toast('उत्तर थांबवले (Stopped)');
+    }
+  }
+};
+
+
+/* ============================================================================
+   LIVE VOICE ENGINE (STAGE 2): Real-Time Gemini Multimodal Live WebSockets
+   (16kHz PCM Mic Stream + 24kHz Audio Output + Barge-In Interrupt + Live Camera)
+   ============================================================================ */
+const LiveVoice = {
+  isOpen: false,
+  state: 'idle', // idle | connecting | live | listening | thinking | speaking
+  engine: 'ws', // 'ws' (Real-Time Gemini Live WebSocket) | 'direct' (VAD Audio) | 'stt' (Browser Speech)
+  autoLoop: true,
+
+  // Real-Time WebSocket State
+  ws: null,
+  wsReady: false,
+  wsModelIdx: 0,
+  wsModels: [
+    'models/gemini-3.8-live',
+    'models/gemini-2.5-flash-native-audio-preview-09-2025',
+    'models/gemini-2.0-flash-exp'
+  ],
+  micStream: null,
+  inAudioCtx: null,
+  scriptNode: null,
+  playbackCtx: null,
+  nextPlayTime: 0,
+  activeSources: [],
+  isAiSpeaking: false,
+  _bargeFrames: 0,
+  userTranscript: '',
+  aiTranscript: '',
+
+  // Live Camera Vision Feed State
+  camActive: false,
+  camStream: null,
+  camFacing: 'environment',
+  camTimer: null,
+
+  // Fallback VAD / STT State
+  stream: null,
+  audioCtx: null,
+  analyser: null,
+  vadRaf: null,
+  recorder: null,
+  chunks: [],
+  recStartAt: 0,
+  sttRec: null,
+  captionText: '',
+  loopTimer: null,
+  _cancelled: false,
+
+  open() {
+    if (this.isOpen) return;
+    Voice.stop();
+    Voice.unlock();
+
+    if (typeof App !== 'undefined' && App._pushHistory) App._pushHistory('livevoice');
+    this.isOpen = true;
+    this.state = 'idle';
+    this._cancelled = false;
+    this.autoLoop = Store.state.settings.voice.liveAutoLoop !== false;
+
+    const isOR = Store.state.api.provider === 'openrouter';
+    const hasKeys = typeof GeminiAPI !== 'undefined' && GeminiAPI.getOrderedKeys().length > 0;
+    const hasMR = typeof MediaRecorder !== 'undefined' && navigator.mediaDevices && navigator.mediaDevices.getUserMedia;
+    const wsEnabled = Store.state.settings.voice.liveWebSocket !== false;
+
+    if (!isOR && hasKeys && wsEnabled && typeof WebSocket !== 'undefined' && navigator.mediaDevices?.getUserMedia) {
+      this.engine = 'ws';
+    } else if (!isOR && hasKeys && hasMR) {
+      this.engine = 'direct';
+    } else {
+      this.engine = 'stt';
+    }
+
+    this.captionText = '';
+    this.userTranscript = '';
+    this.aiTranscript = '';
+    this._mountOverlay();
+
+    if (this.engine === 'ws') {
+      this._updateUI('गोल बटणावर टॅप कर — Live सुरू होईल', 'Real-Time WebSocket • मध्येच बोलून थांबवता येईल + कॅमेरा');
+    } else {
+      this._updateUI('बोलण्यासाठी गोल बटणावर टॅप कर', isOR ? 'OpenRouter चालू आहे — Browser Speech मोड वापरत आहे' : 'मराठी, हिंदी किंवा इंग्रजीमध्ये थेट बोल');
+    }
+  },
+
+  close() {
+    this.isOpen = false;
+    this._cancelled = true;
+    if (this.loopTimer) { clearTimeout(this.loopTimer); this.loopTimer = null; }
+    this._stopCamera();
+    this._closeLiveWS();
+    this._stopListening(true);
+    Voice.stop();
+    if (ChatUI.abortController) {
+      try { ChatUI.abortController.abort(); } catch (_) {}
+    }
+    const el = document.getElementById('live-voice-overlay');
+    if (el) el.remove();
+  },
+
+  _mountOverlay() {
+    const old = document.getElementById('live-voice-overlay');
+    if (old) old.remove();
+
+    const wrap = document.createElement('div');
+    wrap.id = 'live-voice-overlay';
+    wrap.className = 'lv-overlay';
+    wrap.innerHTML = `
+      <div class="lv-header">
+        <button type="button" id="lv-engine-btn" class="lv-pill" onclick="LiveVoice.toggleEngine()"></button>
+        <button type="button" id="lv-voice-btn" class="lv-pill" onclick="LiveVoice.cycleLiveVoice()"></button>
+        <button type="button" id="lv-loop-btn" class="lv-pill" onclick="LiveVoice.toggleAutoLoop()"></button>
+      </div>
+
+      <div class="lv-center">
+        <div id="lv-cam-slot"></div>
+
+        <div class="lv-orb-wrap">
+          <div id="lv-orb-ring" class="lv-orb-ring"></div>
+          <button type="button" id="lv-orb" class="lv-orb" onclick="LiveVoice.onOrbTap()">
+            <i id="lv-orb-icon" data-lucide="mic" style="width:36px;height:36px"></i>
+            <span id="lv-orb-label">Tap to Talk</span>
+          </button>
+        </div>
+
+        <div id="lv-status" class="lv-status">Live Voice</div>
+        <div id="lv-sub" class="lv-sub"></div>
+        <div id="lv-caption" class="lv-caption-box" style="display:none"></div>
+      </div>
+
+      <div class="lv-footer">
+        <button type="button" id="lv-cam-btn" class="lv-pill" onclick="LiveVoice.toggleCamera()">
+          <i data-lucide="camera" style="width:15px;height:15px"></i><span>Camera</span>
+        </button>
+        <button type="button" id="lv-barge-btn" class="lv-barge-btn hidden" onclick="LiveVoice.interruptPlayback()">
+          <i data-lucide="hand" style="width:15px;height:15px"></i><span>थांबव (Interrupt)</span>
+        </button>
+        <button type="button" id="lv-lang-btn" class="lv-pill" onclick="LiveVoice.cycleLang()"></button>
+        <button type="button" class="lv-end-btn" onclick="LiveVoice.close()">
+          <i data-lucide="phone-off" style="width:16px;height:16px"></i><span>End</span>
+        </button>
+      </div>
+    `;
+    document.body.appendChild(wrap);
+    this._syncHeaderPills();
+    App.refreshIcons();
+  },
+
+  _syncHeaderPills() {
+    const engBtn = document.getElementById('lv-engine-btn');
+    const voiceBtn = document.getElementById('lv-voice-btn');
+    const loopBtn = document.getElementById('lv-loop-btn');
+    const langBtn = document.getElementById('lv-lang-btn');
+    const camBtn = document.getElementById('lv-cam-btn');
+
+    if (engBtn) {
+      if (this.engine === 'ws') {
+        engBtn.className = 'lv-pill on';
+        engBtn.textContent = '⚡ Live WS (Real-Time)';
+      } else if (this.engine === 'direct') {
+        engBtn.className = 'lv-pill';
+        engBtn.textContent = '✦ Direct Audio (VAD)';
+      } else {
+        engBtn.className = 'lv-pill';
+        engBtn.textContent = '🎙 Browser Speech';
+      }
+    }
+    if (voiceBtn) {
+      if (this.engine === 'ws') {
+        voiceBtn.style.display = 'inline-flex';
+        voiceBtn.textContent = `🗣 ${Store.state.settings.voice.liveVoiceName || 'Aoede'}`;
+      } else {
+        voiceBtn.style.display = 'none';
+      }
+    }
+    if (loopBtn) {
+      loopBtn.style.display = this.engine === 'ws' ? 'none' : 'inline-flex';
+      loopBtn.className = 'lv-pill' + (this.autoLoop ? ' on' : '');
+      loopBtn.textContent = this.autoLoop ? '🔁 Auto-Loop: ON' : '🔁 Auto-Loop: OFF';
+    }
+    if (langBtn) {
+      const l = Store.state.settings.voice.sttLang || 'mr-IN';
+      const map = { 'mr-IN': 'मराठी', 'hi-IN': 'हिंदी', 'en-IN': 'English (IN)', 'en-US': 'English (US)' };
+      langBtn.textContent = map[l] || l;
+    }
+    if (camBtn) {
+      camBtn.className = 'lv-pill' + (this.camActive ? ' on' : '');
+    }
+  },
+
+  toggleEngine() {
+    this._closeLiveWS();
+    if (this.state !== 'idle') this._stopListening(true);
+    Voice.stop();
+    this.state = 'idle';
+
+    const isOR = Store.state.api.provider === 'openrouter';
+    const order = isOR ? ['stt'] : ['ws', 'direct', 'stt'];
+    const next = order[(order.indexOf(this.engine) + 1) % order.length];
+    this.engine = next;
+    this._syncHeaderPills();
+    const names = {
+      ws: 'Real-Time Gemini Live WebSocket सुरू',
+      direct: 'Direct Audio (VAD) मोड सुरू',
+      stt: 'Browser Speech (STT) मोड सुरू'
+    };
+    App.toast(names[next] || next);
+    this._updateUI('बोलण्यासाठी गोल बटणावर टॅप कर', names[next] || '');
+  },
+
+  cycleLiveVoice() {
+    const voices = ['Aoede', 'Puck', 'Kore', 'Charon', 'Fenrir', 'Zephyr'];
+    const cur = Store.state.settings.voice.liveVoiceName || 'Aoede';
+    const next = voices[(voices.indexOf(cur) + 1) % voices.length];
+    Store.state.settings.voice.liveVoiceName = next;
+    Store.save();
+    this._syncHeaderPills();
+    App.toast(`Live Voice: ${next}`);
+    if (this.ws && this.wsReady) {
+      this._closeLiveWS();
+      this.startLiveWS();
+    }
+  },
+
+  toggleAutoLoop() {
+    this.autoLoop = !this.autoLoop;
+    Store.state.settings.voice.liveAutoLoop = this.autoLoop;
+    Store.save();
+    this._syncHeaderPills();
+  },
+
+  cycleLang() {
+    const order = ['mr-IN', 'hi-IN', 'en-IN', 'en-US'];
+    const cur = Store.state.settings.voice.sttLang || 'mr-IN';
+    const next = order[(order.indexOf(cur) + 1) % order.length];
+    Store.state.settings.voice.sttLang = next;
+    Store.save();
+    this._syncHeaderPills();
+  },
+
+  _updateUI(statusText, subText = '') {
+    const orb = document.getElementById('lv-orb');
+    const lbl = document.getElementById('lv-orb-label');
+    const st = document.getElementById('lv-status');
+    const sub = document.getElementById('lv-sub');
+    const ring = document.getElementById('lv-orb-ring');
+    const bargeBtn = document.getElementById('lv-barge-btn');
+
+    if (orb) {
+      const visualClass = (this.state === 'live' || this.state === 'listening')
+        ? 'listening'
+        : (this.state === 'connecting' ? 'thinking' : this.state);
+      orb.className = 'lv-orb' + (visualClass !== 'idle' ? ` ${visualClass}` : '');
+    }
+    if (ring && this.state !== 'listening' && this.state !== 'live') {
+      ring.style.setProperty('--lv-scale', '1');
+    }
+    if (lbl) {
+      const labels = {
+        idle: 'बोल (Tap)',
+        connecting: 'जोडत आहे...',
+        live: 'LIVE ऐकत आहे',
+        listening: 'ऐकत आहे...',
+        thinking: 'विचार सुरू...',
+        speaking: 'बोलत आहे...'
+      };
+      lbl.textContent = labels[this.state] || 'Tap';
+    }
+    if (bargeBtn) {
+      if (this.isAiSpeaking || this.state === 'speaking') {
+        bargeBtn.classList.remove('hidden');
+      } else {
+        bargeBtn.classList.add('hidden');
+      }
+    }
+    if (st && statusText) st.textContent = statusText;
+    if (sub && subText !== null) sub.textContent = subText;
+  },
+
+  _setCaption(text) {
+    const box = document.getElementById('lv-caption');
+    if (!box) return;
+    const clean = Voice.cleanText(text || '');
+    if (!clean) {
+      box.style.display = 'none';
+      return;
+    }
+    box.style.display = 'block';
+    box.textContent = clean;
+    box.scrollTop = box.scrollHeight;
+  },
+
+  onOrbTap() {
+    Voice.unlock();
+    if (this.loopTimer) { clearTimeout(this.loopTimer); this.loopTimer = null; }
+
+    if (this.engine === 'ws') {
+      if (this.state === 'idle') {
+        this.wsModelIdx = 0;
+        this.startLiveWS();
+      } else if (this.isAiSpeaking || this.state === 'speaking') {
+        // Instant Barge-In!
+        this.interruptPlayback();
+      } else {
+        // Pause Live WS session
+        this._closeLiveWS();
+        this.state = 'idle';
+        this._updateUI('Live थांबवले', 'पुन्हा सुरू करण्यासाठी गोल बटण दाब');
+      }
+      return;
+    }
+
+    if (this.state === 'idle') {
+      this.startListening();
+    } else if (this.state === 'listening') {
+      this._stopListening(false);
+    } else if (this.state === 'speaking') {
+      Voice.stop();
+      this.state = 'idle';
+      this.startListening();
+    } else if (this.state === 'thinking') {
+      if (ChatUI.abortController) {
+        try { ChatUI.abortController.abort(); } catch (_) {}
+      }
+      this.state = 'idle';
+      this._updateUI('थांबवले', 'पुन्हा बोलण्यासाठी टॅप कर');
+    }
+  },
+
+  /* =========================================================================
+     A. REAL-TIME GEMINI MULTIMODAL LIVE WEBSOCKET (BidiGenerateContent)
+     ========================================================================= */
+  async startLiveWS() {
+    if (!this.isOpen) return;
+    const keys = typeof GeminiAPI !== 'undefined' ? GeminiAPI.getOrderedKeys() : [];
+    if (!keys.length) {
+      this._updateUI('API Key नाही', 'Settings -> Manage account मधून Gemini API Key जोडा.');
+      return;
+    }
+
+    this._closeLiveWS();
+    this._cancelled = false;
+    this.state = 'connecting';
+    this.wsReady = false;
+    this._updateUI('Gemini Live शी जोडत आहे...', 'कृपया १-२ सेकंद थांबा');
+
+    // Prepare Playback AudioContext (24kHz) on user gesture
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      this.playbackCtx = new AudioCtx({ sampleRate: 24000 });
+      if (this.playbackCtx.state === 'suspended') await this.playbackCtx.resume();
+      this.nextPlayTime = this.playbackCtx.currentTime;
+    } catch (_) {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      this.playbackCtx = new AudioCtx();
+      this.nextPlayTime = this.playbackCtx.currentTime;
+    }
+
+    // Request Mic permission before opening WebSocket
+    try {
+      this.micStream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          channelCount: 1,
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true
+        }
+      });
+    } catch (err) {
+      this.state = 'idle';
+      this._updateUI('माईक परवानगी नाही', 'Chrome च्या Site Settings मध्ये Microphone Allow कर.');
+      return;
+    }
+
+    const apiKey = keys[0].key;
+    const cfgLive = typeof GeminiAPI !== 'undefined' ? GeminiAPI.resolveLiveModel() : 'gemini-3.8-live';
+    const primaryLiveId = cfgLive.startsWith('models/') ? cfgLive : `models/${cfgLive}`;
+    const orderedLive = [primaryLiveId, ...this.wsModels.filter((m) => m !== primaryLiveId)];
+    const modelId = orderedLive[this.wsModelIdx] || orderedLive[0];
+    const wsUrl = `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${encodeURIComponent(apiKey)}`;
+
+    try {
+      const ws = new WebSocket(wsUrl);
+      this.ws = ws;
+
+      ws.onopen = () => {
+        if (!this.isOpen || this.ws !== ws) return;
+        const activeChat = ChatUI.getActiveChat();
+        let extraSys = 'You are Cherry AI in a real-time hands-free voice conversation. Listen to the user (Marathi, Hindi, English, or mixed) and reply naturally, warmly, and concisely in the exact same language. Do not output raw markdown symbols or tables.';
+        const gemId = activeChat?.gemId || ChatUI._pendingGemId;
+        if (gemId) {
+          const gem = (Store.state.gems || []).find((g) => g.id === gemId);
+          if (gem) extraSys += `\n\nACTIVE GEM (${gem.name}):\n${gem.instructions}`;
+        }
+        const sysPrompt = typeof GeminiAPI !== 'undefined' ? GeminiAPI.buildSystemPrompt(extraSys) : extraSys;
+        const voiceName = Store.state.settings.voice.liveVoiceName || 'Aoede';
+
+        const setupMsg = {
+          setup: {
+            model: modelId,
+            generationConfig: {
+              responseModalities: ['AUDIO'],
+              speechConfig: {
+                voiceConfig: {
+                  prebuiltVoiceConfig: { voiceName }
+                }
+              }
+            },
+            systemInstruction: {
+              parts: [{ text: sysPrompt }]
+            },
+            inputAudioTranscription: {},
+            outputAudioTranscription: {}
+          }
+        };
+        ws.send(JSON.stringify(setupMsg));
+      };
+
+      ws.onmessage = async (ev) => {
+        if (!this.isOpen || this.ws !== ws) return;
+        try {
+          const rawStr = typeof ev.data === 'string'
+            ? ev.data
+            : (ev.data instanceof Blob ? await ev.data.text() : '');
+          if (!rawStr) return;
+          const msg = JSON.parse(rawStr);
+          this._handleLiveWSMessage(msg);
+        } catch (_) {}
+      };
+
+      ws.onerror = () => {
+        // Handled cleanly in onclose
+      };
+
+      ws.onclose = (ev) => {
+        if (!this.isOpen || this.ws !== ws) return;
+        const wasReady = this.wsReady;
+        this._cleanupLiveWSAudioOnly();
+        this.ws = null;
+        this.wsReady = false;
+
+        if (this._cancelled) return;
+
+        // If setup failed on preview model, automatically try next model candidate once
+        if (!wasReady && this.wsModelIdx + 1 < this.wsModels.length) {
+          this.wsModelIdx += 1;
+          this.startLiveWS();
+          return;
+        }
+
+        // If WebSocket failed completely, fall back seamlessly to Direct Audio (VAD)
+        if (!wasReady) {
+          App.toast('WebSocket उपलब्ध नाही — Direct Audio (VAD) मोड सुरू केला आहे.');
+          this.engine = 'direct';
+          this._syncHeaderPills();
+          this.state = 'idle';
+          this.startListening();
+          return;
+        }
+
+        this.state = 'idle';
+        this._updateUI('Live कनेक्शन बंद झाले', `Code ${ev.code || ''} • पुन्हा सुरू करण्यासाठी गोल बटण दाब`);
+      };
+    } catch (err) {
+      this._closeLiveWS();
+      this.engine = 'direct';
+      this._syncHeaderPills();
+      this.state = 'idle';
+      this.startListening();
+    }
+  },
+
+  _handleLiveWSMessage(msg) {
+    if (msg.setupComplete) {
+      this.wsReady = true;
+      this.state = 'live';
+      this._updateUI('● LIVE — थेट बोला (मराठी / हिंदी / English)', 'AI बोलत असतानाही तू मध्येच बोलून थांबवू शकतोस');
+      this._startLiveMicStreaming();
+      if (this.camActive) this._startCameraFrameLoop();
+      return;
+    }
+
+    const sc = msg.serverContent;
+    if (!sc) return;
+
+    // Server confirmed user interrupted Gemini!
+    if (sc.interrupted) {
+      this.interruptPlayback(true);
+      return;
+    }
+
+    // Live transcription of user speech
+    if (sc.inputTranscription && sc.inputTranscription.text) {
+      this.userTranscript += sc.inputTranscription.text;
+      this._renderLiveTranscript();
+    }
+
+    // Live transcription of AI speech
+    if (sc.outputTranscription && sc.outputTranscription.text) {
+      this.aiTranscript += sc.outputTranscription.text;
+      this._renderLiveTranscript();
+    }
+
+    // Model audio & text parts
+    const parts = sc.modelTurn?.parts || [];
+    for (const part of parts) {
+      if (part.text && !sc.outputTranscription) {
+        this.aiTranscript += part.text;
+        this._renderLiveTranscript();
+      }
+      if (part.inlineData && part.inlineData.data && String(part.inlineData.mimeType || '').startsWith('audio/pcm')) {
+        const rateMatch = String(part.inlineData.mimeType).match(/rate=(\d+)/);
+        const sampleRate = rateMatch ? Number(rateMatch[1]) : 24000;
+        this._enqueuePcm24kAudio(part.inlineData.data, sampleRate);
+      }
+    }
+
+    // Turn finished -> save conversation turn to active chat
+    if (sc.turnComplete) {
+      this._commitLiveTurnToChat();
+    }
+  },
+
+  _renderLiveTranscript() {
+    const lines = [];
+    if (this.userTranscript.trim()) lines.push(`तुम्ही: ${this.userTranscript.trim()}`);
+    if (this.aiTranscript.trim()) lines.push(`Cherry: ${this.aiTranscript.trim()}`);
+    this._setCaption(lines.join('\n\n'));
+  },
+
+  _startLiveMicStreaming() {
+    if (!this.micStream || !this.ws || !this.wsReady) return;
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      const ctx = new AudioCtx({ sampleRate: 16000 });
+      if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+      this.inAudioCtx = ctx;
+
+      const source = ctx.createMediaStreamSource(this.micStream);
+      const processor = ctx.createScriptProcessor(2048, 1, 1);
+      const muteGain = ctx.createGain();
+      muteGain.gain.value = 0;
+
+      const inRate = ctx.sampleRate || 16000;
+      const targetRate = 16000;
+
+      processor.onaudioprocess = (ev) => {
+        if (!this.isOpen || !this.ws || this.ws.readyState !== WebSocket.OPEN || !this.wsReady) return;
+        const input = ev.inputBuffer.getChannelData(0);
+
+        // Compute RMS for live ring animation + local barge-in detection
+        let sumSq = 0;
+        for (let i = 0; i < input.length; i++) sumSq += input[i] * input[i];
+        const rms = Math.sqrt(sumSq / input.length);
+
+        const ring = document.getElementById('lv-orb-ring');
+        if (ring) {
+          const sc = Math.min(1.42, 1 + rms * 2.8);
+          ring.style.setProperty('--lv-scale', sc.toFixed(3));
+        }
+
+        // Instant local barge-in if user speaks clearly while AI audio is playing
+        if (this.isAiSpeaking && rms > 0.05) {
+          this._bargeFrames += 1;
+          if (this._bargeFrames >= 2) {
+            this._bargeFrames = 0;
+            this.interruptPlayback();
+          }
+        } else {
+          this._bargeFrames = 0;
+        }
+
+        // Resample if hardware sampleRate != 16000
+        let samples = input;
+        if (inRate !== targetRate) {
+          const ratio = inRate / targetRate;
+          const outLen = Math.floor(input.length / ratio);
+          samples = new Float32Array(outLen);
+          for (let i = 0; i < outLen; i++) {
+            const pos = i * ratio;
+            const idx = Math.floor(pos);
+            const frac = pos - idx;
+            const s0 = input[idx] || 0;
+            const s1 = input[idx + 1] !== undefined ? input[idx + 1] : s0;
+            samples[i] = s0 + (s1 - s0) * frac;
+          }
+        }
+
+        // Convert Float32 [-1, 1] -> Int16 PCM -> Base64
+        const pcm16 = new Int16Array(samples.length);
+        for (let i = 0; i < samples.length; i++) {
+          const s = Math.max(-1, Math.min(1, samples[i]));
+          pcm16[i] = s < 0 ? s * 0x8000 : s * 0x7FFF;
+        }
+        const bytes = new Uint8Array(pcm16.buffer);
+        let bin = '';
+        for (let i = 0; i < bytes.length; i += 0x8000) {
+          bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+        }
+        const b64 = btoa(bin);
+
+        try {
+          this.ws.send(JSON.stringify({
+            realtimeInput: {
+              mediaChunks: [{
+                mimeType: 'audio/pcm;rate=16000',
+                data: b64
+              }]
+            }
+          }));
+        } catch (_) {}
+      };
+
+      source.connect(processor);
+      processor.connect(muteGain);
+      muteGain.connect(ctx.destination);
+      this.scriptNode = processor;
+    } catch (err) {
+      App.toast('Audio stream setup error: ' + err.message);
+    }
+  },
+
+  _enqueuePcm24kAudio(base64Pcm, sampleRate = 24000) {
+    if (!this.playbackCtx) return;
+    if (this.playbackCtx.state === 'suspended') {
+      this.playbackCtx.resume().catch(() => {});
+    }
+
+    const binStr = atob(base64Pcm);
+    const len = binStr.length;
+    const bytes = new Uint8Array(len);
+    for (let i = 0; i < len; i++) bytes[i] = binStr.charCodeAt(i);
+
+    const sampleCount = Math.floor(bytes.byteLength / 2);
+    if (sampleCount === 0) return;
+
+    const pcm16 = new Int16Array(bytes.buffer, 0, sampleCount);
+    const float32 = new Float32Array(sampleCount);
+    for (let i = 0; i < sampleCount; i++) {
+      float32[i] = pcm16[i] / 32768.0;
+    }
+
+    const audioBuf = this.playbackCtx.createBuffer(1, sampleCount, sampleRate);
+    audioBuf.getChannelData(0).set(float32);
+
+    const src = this.playbackCtx.createBufferSource();
+    src.buffer = audioBuf;
+    src.connect(this.playbackCtx.destination);
+
+    const now = this.playbackCtx.currentTime;
+    if (this.nextPlayTime < now) this.nextPlayTime = now;
+    src.start(this.nextPlayTime);
+    this.nextPlayTime += audioBuf.duration;
+
+    this.activeSources.push(src);
+    if (!this.isAiSpeaking) {
+      this.isAiSpeaking = true;
+      this.state = 'speaking';
+      this._updateUI('Cherry बोलत आहे...', 'मध्येच बोलायचे असल्यास सरळ बोल किंवा Interrupt दाब');
+    }
+
+    src.onended = () => {
+      this.activeSources = this.activeSources.filter((s) => s !== src);
+      if (this.activeSources.length === 0 && this.isOpen) {
+        this.isAiSpeaking = false;
+        if (this.wsReady) {
+          this.state = 'live';
+          this._updateUI('● LIVE — ऐकत आहे...', 'पुढचा प्रश्न विचार...');
+        }
+      }
+    };
+  },
+
+  interruptPlayback(fromServer = false) {
+    for (const src of this.activeSources) {
+      try { src.stop(); } catch (_) {}
+    }
+    this.activeSources = [];
+    if (this.playbackCtx) {
+      this.nextPlayTime = this.playbackCtx.currentTime;
+    }
+    this.isAiSpeaking = false;
+    if (this.engine === 'ws' && this.wsReady) {
+      this.state = 'live';
+      this._updateUI('● LIVE — ऐकत आहे (थांबवले)', 'बोल, मी ऐकतोय...');
+    } else {
+      Voice.stop();
+      this.state = 'idle';
+      this.startListening();
+    }
+    if (!fromServer) {
+      this._commitLiveTurnToChat();
+    }
+  },
+
+  _commitLiveTurnToChat() {
+    const uTxt = this.userTranscript.trim();
+    const aTxt = this.aiTranscript.trim();
+    this.userTranscript = '';
+    this.aiTranscript = '';
+    if (!uTxt && !aTxt) return;
+
+    let chat = ChatUI.getActiveChat();
+    if (!chat) {
+      chat = {
+        id: Store.uid('chat'),
+        title: (uTxt || aTxt || 'Gemini Live').slice(0, 42),
+        pinned: false,
+        unread: false,
+        updatedAt: Date.now(),
+        gemId: ChatUI._pendingGemId || null,
+        mode: null,
+        messages: []
+      };
+      if (Store.state.settings.autoSaveChats) {
+        Store.state.chats.unshift(chat);
+      }
+      Store.state.activeChatId = chat.id;
+    }
+    if (uTxt) {
+      chat.messages.push({ id: Store.uid('m'), role: 'user', text: `🎙 ${uTxt}`, attachments: [], ts: Date.now() });
+    }
+    if (aTxt) {
+      chat.messages.push({ id: Store.uid('m'), role: 'model', text: aTxt, modelLabel: 'Gemini Live ⚡', ts: Date.now() });
+    }
+    chat.updatedAt = Date.now();
+    Store.save();
+    ChatUI.renderSidebarChats();
+    if (App.currentView === 'chat') ChatUI.render();
+  },
+
+  _cleanupLiveWSAudioOnly() {
+    this.interruptPlayback(true);
+    if (this.scriptNode) {
+      try { this.scriptNode.disconnect(); } catch (_) {}
+      this.scriptNode = null;
+    }
+    if (this.inAudioCtx) {
+      try { this.inAudioCtx.close(); } catch (_) {}
+      this.inAudioCtx = null;
+    }
+    if (this.playbackCtx) {
+      try { this.playbackCtx.close(); } catch (_) {}
+      this.playbackCtx = null;
+    }
+    if (this.micStream) {
+      this.micStream.getTracks().forEach((t) => t.stop());
+      this.micStream = null;
+    }
+  },
+
+  _closeLiveWS() {
+    this._commitLiveTurnToChat();
+    if (this.camTimer) { clearInterval(this.camTimer); this.camTimer = null; }
+    this._cleanupLiveWSAudioOnly();
+    if (this.ws) {
+      const oldWs = this.ws;
+      this.ws = null;
+      this.wsReady = false;
+      try { oldWs.close(); } catch (_) {}
+    }
+  },
+
+  /* =========================================================================
+     B. LIVE CAMERA VISION FEED (Works with Real-Time WS & Direct Audio)
+     ========================================================================= */
+  async toggleCamera() {
+    if (this.camActive) {
+      this._stopCamera();
+    } else {
+      await this._startCamera();
+    }
+    this._syncHeaderPills();
+  },
+
+  async _startCamera() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      App.toast('या डिव्हाइसवर Live Camera उपलब्ध नाही.');
+      return;
+    }
+    try {
+      this._stopCamera();
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: this.camFacing, width: { ideal: 640 }, height: { ideal: 480 } },
+        audio: false
+      });
+      if (!this.isOpen) { stream.getTracks().forEach((t) => t.stop()); return; }
+
+      this.camStream = stream;
+      this.camActive = true;
+
+      const slot = document.getElementById('lv-cam-slot');
+      if (slot) {
+        slot.innerHTML = `
+          <div class="lv-cam-box">
+            <video id="lv-cam-video" autoplay playsinline muted></video>
+            <div class="lv-cam-controls">
+              <button type="button" class="lv-cam-mini-btn" onclick="LiveVoice.flipCamera()">Flip</button>
+              <button type="button" class="lv-cam-mini-btn" onclick="LiveVoice.toggleCamera()">Hide</button>
+            </div>
+          </div>
+        `;
+        const vid = document.getElementById('lv-cam-video');
+        if (vid) vid.srcObject = stream;
+      }
+
+      if (this.engine === 'ws' && this.wsReady) {
+        this._startCameraFrameLoop();
+      }
+      App.toast('📷 Live Camera सुरू — जेमिनी समोरचं दृश्य पाहू शकतो!');
+    } catch (err) {
+      this.camActive = false;
+      App.toast('कॅमेरा परवानगी नाही — Chrome Settings मध्ये Camera Allow कर.');
+    }
+  },
+
+  async flipCamera() {
+    this.camFacing = this.camFacing === 'environment' ? 'user' : 'environment';
+    if (this.camActive) {
+      await this._startCamera();
+    }
+  },
+
+  _captureCameraJpegBase64() {
+    const vid = document.getElementById('lv-cam-video');
+    if (!vid || !vid.videoWidth || !vid.videoHeight) return null;
+    const maxW = 512;
+    const scale = Math.min(1, maxW / vid.videoWidth);
+    const w = Math.round(vid.videoWidth * scale);
+    const h = Math.round(vid.videoHeight * scale);
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    canvas.getContext('2d').drawImage(vid, 0, 0, w, h);
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.65);
+    return dataUrl.split(',')[1] || null;
+  },
+
+  _startCameraFrameLoop() {
+    if (this.camTimer) clearInterval(this.camTimer);
+    this.camTimer = setInterval(() => {
+      if (!this.isOpen || !this.camActive || !this.ws || this.ws.readyState !== WebSocket.OPEN || !this.wsReady) return;
+      const b64 = this._captureCameraJpegBase64();
+      if (!b64) return;
+      try {
+        this.ws.send(JSON.stringify({
+          realtimeInput: {
+            mediaChunks: [{
+              mimeType: 'image/jpeg',
+              data: b64
+            }]
+          }
+        }));
+      } catch (_) {}
+    }, 1200);
+  },
+
+  _stopCamera() {
+    if (this.camTimer) { clearInterval(this.camTimer); this.camTimer = null; }
+    if (this.camStream) {
+      this.camStream.getTracks().forEach((t) => t.stop());
+      this.camStream = null;
+    }
+    this.camActive = false;
+    const slot = document.getElementById('lv-cam-slot');
+    if (slot) slot.innerHTML = '';
+  },
+
+  /* =========================================================================
+     C. FALLBACK MODES: DIRECT AUDIO (VAD) & BROWSER SPEECH (STT)
+     ========================================================================= */
+  async startListening() {
+    if (!this.isOpen) return;
+    Voice.stop();
+    this._cancelled = false;
+    this.state = 'listening';
+
+    if (this.engine === 'direct') {
+      await this._startDirectAudioWithVAD();
+    } else {
+      await this._startSTTLive();
+    }
+  },
+
+  async _startDirectAudioWithVAD() {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+      });
+      if (!this.isOpen) { stream.getTracks().forEach((t) => t.stop()); return; }
+
+      this.stream = stream;
+      this.chunks = [];
+      this.recStartAt = Date.now();
+      const mimeType = ChatUI._pickAudioMime();
+      const rec = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+
+      rec.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) this.chunks.push(ev.data);
+      };
+
+      rec.onstop = async () => {
+        const durSec = Math.max(1, Math.round((Date.now() - this.recStartAt) / 1000));
+        const blobType = rec.mimeType || mimeType || 'audio/webm';
+        const blob = new Blob(this.chunks, { type: blobType });
+        this._releaseAudioHardware();
+
+        if (!this.isOpen || this._cancelled) return;
+        if (blob.size < 700) {
+          this.state = 'idle';
+          this._updateUI('आवाज ऐकू आला नाही', 'बोलण्यासाठी पुन्हा टॅप कर');
+          return;
+        }
+        await this._handleDirectAudioReply(blob, durSec);
+      };
+
+      this.recorder = rec;
+      rec.start();
+      this._updateUI('ऐकत आहे... बोलून झाल्यावर थांब', 'शांत राहिल्यावर आपोआप जाईल (किंवा गोल बटण दाब)');
+
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (AudioCtx) {
+        const ctx = new AudioCtx();
+        if (ctx.state === 'suspended') await ctx.resume().catch(() => {});
+        const src = ctx.createMediaStreamSource(stream);
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = 512;
+        src.connect(analyser);
+        this.audioCtx = ctx;
+        this.analyser = analyser;
+
+        const data = new Uint8Array(analyser.fftSize);
+        let speechDetected = false;
+        let lastSoundAt = Date.now();
+        const startedAt = Date.now();
+
+        const monitor = () => {
+          if (!this.isOpen || this.state !== 'listening' || !this.analyser) return;
+          analyser.getByteTimeDomainData(data);
+          let sumSq = 0;
+          for (let i = 0; i < data.length; i++) {
+            const v = (data[i] - 128) / 128;
+            sumSq += v * v;
+          }
+          const rms = Math.sqrt(sumSq / data.length);
+          const ring = document.getElementById('lv-orb-ring');
+          if (ring) {
+            const sc = Math.min(1.38, 1 + rms * 2.6);
+            ring.style.setProperty('--lv-scale', sc.toFixed(3));
+          }
+
+          const now = Date.now();
+          if (rms > 0.028) {
+            speechDetected = true;
+            lastSoundAt = now;
+          }
+
+          if (speechDetected && (now - lastSoundAt > 1800) && (now - startedAt > 1200)) {
+            this._stopListening(false);
+            return;
+          }
+          if (!speechDetected && (now - startedAt > 9000)) {
+            this._stopListening(true);
+            this.state = 'idle';
+            this._updateUI('कोणताही आवाज आला नाही', 'पुन्हा बोलण्यासाठी टॅप कर');
+            return;
+          }
+          if (now - startedAt > 45000) {
+            this._stopListening(false);
+            return;
+          }
+          this.vadRaf = requestAnimationFrame(monitor);
+        };
+        this.vadRaf = requestAnimationFrame(monitor);
+      }
+    } catch (err) {
+      this._releaseAudioHardware();
+      this.state = 'idle';
+      this._updateUI('माईक परवानगी नाही', 'Chrome च्या Site Settings मध्ये Microphone Allow कर');
+    }
+  },
+
+  async _startSTTLive() {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) {
+      this.state = 'idle';
+      this._updateUI('Speech Recognition उपलब्ध नाही', 'Chrome ब्राउझरमध्ये उघडा');
+      return;
+    }
+    const ok = await ChatUI.ensureMicPermission();
+    if (!ok || !this.isOpen) { this.state = 'idle'; return; }
+
+    const rec = new SR();
+    rec.lang = Store.state.settings.voice.sttLang || 'mr-IN';
+    rec.interimResults = true;
+    let finalTranscript = '';
+
+    rec.onstart = () => {
+      this._updateUI('ऐकत आहे... (Speech Mode)', 'बोलून थांबा, उत्तर लगेच येईल');
+    };
+    rec.onresult = (ev) => {
+      let interim = '';
+      for (let i = ev.resultIndex; i < ev.results.length; i++) {
+        const t = ev.results[i][0].transcript;
+        if (ev.results[i].isFinal) finalTranscript += t + ' ';
+        else interim += t;
+      }
+      this._setCaption((finalTranscript + interim).trim());
+    };
+    rec.onerror = (ev) => {
+      if (this._cancelled || !this.isOpen) return;
+      this.state = 'idle';
+      this._updateUI('ऐकताना अडचण आली', `Error: ${ev.error || 'mic'} — पुन्हा टॅप कर`);
+    };
+    rec.onend = async () => {
+      this.sttRec = null;
+      if (!this.isOpen || this._cancelled) return;
+      const said = finalTranscript.trim();
+      if (!said) {
+        this.state = 'idle';
+        this._updateUI('काही ऐकू आलं नाही', 'पुन्हा बोलण्यासाठी टॅप कर');
+        return;
+      }
+      await this._handleSTTReply(said);
+    };
+    this.sttRec = rec;
+    try { rec.start(); } catch (_) {
+      this.state = 'idle';
+      this._updateUI('माईक सुरू झाला नाही', 'पुन्हा टॅप कर');
+    }
+  },
+
+  _stopListening(cancel = false) {
+    this._cancelled = cancel;
+    if (this.vadRaf) { cancelAnimationFrame(this.vadRaf); this.vadRaf = null; }
+    if (this.recorder && this.recorder.state === 'recording') {
+      try { this.recorder.stop(); } catch (_) { this._releaseAudioHardware(); }
+    } else {
+      this._releaseAudioHardware();
+    }
+    if (this.sttRec) {
+      try { cancel ? this.sttRec.abort() : this.sttRec.stop(); } catch (_) {}
+      this.sttRec = null;
+    }
+  },
+
+  _releaseAudioHardware() {
+    if (this.vadRaf) { cancelAnimationFrame(this.vadRaf); this.vadRaf = null; }
+    if (this.stream) {
+      this.stream.getTracks().forEach((t) => t.stop());
+      this.stream = null;
+    }
+    if (this.audioCtx) {
+      try { this.audioCtx.close(); } catch (_) {}
+      this.audioCtx = null;
+    }
+    this.analyser = null;
+    this.recorder = null;
+    this.chunks = [];
+  },
+
+  async _handleDirectAudioReply(blob, durSec) {
+    this.state = 'thinking';
+    this._updateUI('जेमिनी विचार करतोय...', 'तुझा आवाज ऐकून उत्तर तयार होत आहे');
+    this._setCaption('');
+
+    const camSnap = this.camActive ? this._captureCameraJpegBase64() : null;
+    const reply = await ChatUI.sendAudioMessage(blob, durSec, {
+      isLiveVoice: true,
+      cameraBase64: camSnap,
+      onStream: (txt) => {
+        if (this.isOpen) this._setCaption(txt);
+      },
+      onError: (msg) => {
+        if (this.isOpen) {
+          this.state = 'idle';
+          this._updateUI('API एरर आला', msg);
+        }
+      }
+    });
+
+    if (!this.isOpen) return;
+    if (!reply) {
+      this.state = 'idle';
+      this._updateUI('उत्तर मिळाले नाही', 'API Key तपासा आणि पुन्हा टॅप कर');
+      return;
+    }
+    this._speakAndMaybeLoop(reply);
+  },
+
+  async _handleSTTReply(text) {
+    this.state = 'thinking';
+    this._updateUI('उत्तर तयार होत आहे...', text.slice(0, 80));
+
+    const reply = await ChatUI.sendMessage(text, {
+      isLiveVoice: true,
+      onStream: (txt) => {
+        if (this.isOpen) this._setCaption(txt);
+      }
+    });
+
+    if (!this.isOpen) return;
+    if (!reply) {
+      this.state = 'idle';
+      this._updateUI('उत्तर मिळाले नाही', 'API Key तपासा आणि पुन्हा टॅप कर');
+      return;
+    }
+    this._speakAndMaybeLoop(reply);
+  },
+
+  _speakAndMaybeLoop(reply) {
+    this.state = 'speaking';
+    const lang = Voice.detectLang(reply);
+    this._updateUI('उत्तर वाचत आहे...', `भाषा: ${lang} • मध्येच बोलायचे असल्यास टॅप कर`);
+    this._setCaption(reply);
+
+    Voice.speak(reply, 'live_voice_session', null, () => {
+      if (!this.isOpen) return;
+      if (this.autoLoop) {
+        this.state = 'idle';
+        this._updateUI('पुढच्या प्रश्नासाठी तयार...', 'माईक सुरू होत आहे');
+        this.loopTimer = setTimeout(() => {
+          if (this.isOpen && this.autoLoop) this.startListening();
+        }, 550);
+      } else {
+        this.state = 'idle';
+        this._updateUI('बोलण्यासाठी टॅप कर', 'Auto-Loop बंद आहे');
+      }
+    });
+  }
+};
