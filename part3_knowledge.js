@@ -1182,7 +1182,7 @@ Return ONLY a valid JSON array of objects with exact keys "speaker" ("Host 1" or
     const payload = {
       contents: [{ role: 'user', parts: [{ text: promptText }] }],
       tools: [{ google_search: {} }],
-      generationConfig: { temperature: 0.2 }
+      generationConfig: GeminiAPI.buildGenConfig(model, 0.2)
     };
     for (let i = 0; i < keys.length; i++) {
       try {

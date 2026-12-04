@@ -102,8 +102,9 @@ function createDefaultState() {
       secondaryKey: '',
       activeSlot: 'primary',
       autoFallback: true,
-      modelPreset: 'auto', // auto | everyday | deeper | code
-      thinkingLevel: 'medium', // low | medium | high
+      modelPreset: 'neon', // neon | carbon | argon | hydrogen
+      liveModel: 'gemini-3.8-live', // Real-time Voice & Camera Live API model
+      thinkingLevel: 'high', // low | medium | high | xhigh
       openRouterKey: '',
       openRouterModel: 'openrouter/free',
       openRouterModelName: 'Auto Free Router'
@@ -122,7 +123,7 @@ function createDefaultState() {
       },
       tasks: {
         autoRun: true,
-        defaultModel: 'everyday'
+        defaultModel: 'hydrogen'
       },
       voice: {
         voiceName: '',
@@ -292,6 +293,17 @@ const Store = {
         if (!Array.isArray(g.files)) g.files = [];
       });
     }
+    // Migrate legacy Gemini 2.5 presets cleanly to Gemini 4 series
+    const legacyPresetMap = { auto: 'neon', code: 'neon', everyday: 'hydrogen', deeper: 'carbon' };
+    if (legacyPresetMap[this.state.api.modelPreset]) {
+      this.state.api.modelPreset = legacyPresetMap[this.state.api.modelPreset];
+    }
+    if (!this.state.api.liveModel) {
+      this.state.api.liveModel = 'gemini-3.8-live';
+    }
+    if (legacyPresetMap[this.state.settings.tasks.defaultModel]) {
+      this.state.settings.tasks.defaultModel = legacyPresetMap[this.state.settings.tasks.defaultModel];
+    }
     this.rolloverUsageDates();
   },
   save() {
@@ -362,8 +374,9 @@ const CloudSync = {
       provider: s.api?.provider || 'gemini',
       activeSlot: s.api?.activeSlot || 'primary',
       autoFallback: s.api?.autoFallback !== false,
-      modelPreset: s.api?.modelPreset || 'auto',
-      thinkingLevel: s.api?.thinkingLevel || 'medium',
+      modelPreset: s.api?.modelPreset || 'neon',
+      liveModel: s.api?.liveModel || 'gemini-3.8-live',
+      thinkingLevel: s.api?.thinkingLevel || 'high',
       openRouterModel: s.api?.openRouterModel || 'openrouter/free',
       openRouterModelName: s.api?.openRouterModelName || 'Auto Free Router',
       primaryKey: cfg.includeKeys ? (s.api?.primaryKey || '') : '',
@@ -577,34 +590,63 @@ const CloudSync = {
 
 /* ---------- Model Routing & System Prompt Builder ---------- */
 const MODEL_PRESETS = {
-  auto: {
-    id: 'auto',
-    label: 'Auto',
-    shortLabel: 'Cherry',
-    desc: 'Smartly balances speed and depth',
-    model: 'gemini-2.5-flash'
+  neon: {
+    id: 'neon',
+    label: 'Gemini 4 Neon',
+    shortLabel: '4 Neon',
+    desc: 'कोडिंग आणि वेगवान विश्लेषणासाठी (Default • gemini-4-neon)',
+    model: 'gemini-4-neon',
+    supportsXhigh: true,
+    tier: 'Paid',
+    badge: 'Default'
   },
-  everyday: {
-    id: 'everyday',
-    label: 'Everyday help',
-    shortLabel: 'Flash',
-    desc: 'Fast answers for daily tasks (gemini-2.5-flash)',
-    model: 'gemini-2.5-flash'
+  carbon: {
+    id: 'carbon',
+    label: 'Gemini 4 Carbon',
+    shortLabel: '4 Carbon',
+    desc: 'सर्वात सखोल विचार आणि कठीण कामांसाठी (gemini-4-carbon)',
+    model: 'gemini-4-carbon',
+    supportsXhigh: false,
+    tier: 'Paid',
+    badge: 'Deepest'
   },
-  deeper: {
-    id: 'deeper',
-    label: 'Deeper analysis',
-    shortLabel: 'Pro',
-    desc: 'Deep reasoning & research (gemini-2.5-pro)',
-    model: 'gemini-2.5-pro'
+  argon: {
+    id: 'argon',
+    label: 'Gemini 4 Argon',
+    shortLabel: '4 Argon',
+    desc: 'संतुलित कामासाठी (gemini-4-argon)',
+    model: 'gemini-4-argon',
+    supportsXhigh: false,
+    tier: 'Paid',
+    badge: 'Balanced'
   },
-  code: {
-    id: 'code',
-    label: 'Code & complex work',
-    shortLabel: 'Pro Code',
-    desc: 'High-precision coding & math (gemini-2.5-pro)',
-    model: 'gemini-2.5-pro'
+  hydrogen: {
+    id: 'hydrogen',
+    label: 'Gemini 4 Hydrogen',
+    shortLabel: '4 Hydrogen',
+    desc: 'दैनंदिन वेगवान चॅटसाठी (Free / Low Cost • gemini-4-hydrogen)',
+    model: 'gemini-4-hydrogen',
+    supportsXhigh: true,
+    tier: 'Free',
+    badge: 'Free'
+  },
+  live38: {
+    id: 'live38',
+    label: 'Gemini 3.8 Live',
+    shortLabel: '3.8 Live',
+    desc: 'रिअल-टाइम व्हॉईस आणि कॅमेरा मोडसाठी (gemini-3.8-live)',
+    model: 'gemini-3.8-live',
+    isLiveOnly: true,
+    tier: 'Free',
+    badge: 'Live'
   }
+};
+
+const LEGACY_PRESET_MAP = {
+  auto: 'neon',
+  code: 'neon',
+  everyday: 'hydrogen',
+  deeper: 'carbon'
 };
 
 const GeminiAPI = {
@@ -646,16 +688,60 @@ const GeminiAPI = {
     return parts.join('\n\n---\n\n');
   },
 
-  resolveModel(presetOverride) {
-    const preset = MODEL_PRESETS[presetOverride || Store.state.api.modelPreset] || MODEL_PRESETS.auto;
-    return preset.model;
+  resolvePreset(presetOverride = null) {
+    let key = presetOverride || Store.state.api.modelPreset || 'neon';
+    if (LEGACY_PRESET_MAP[key]) key = LEGACY_PRESET_MAP[key];
+    const p = MODEL_PRESETS[key];
+    if (!p || p.isLiveOnly) return MODEL_PRESETS.neon;
+    return p;
+  },
+
+  resolveModel(presetOverride = null) {
+    return this.resolvePreset(presetOverride).model;
+  },
+
+  resolveLiveModel() {
+    return (Store.state.api.liveModel || 'gemini-3.8-live').trim();
+  },
+
+  getThinkingLevelForModel(model) {
+    const raw = String(Store.state.api.thinkingLevel || 'high').toUpperCase();
+    const valid = ['LOW', 'MEDIUM', 'HIGH', 'XHIGH'];
+    let lvl = valid.includes(raw) ? raw : 'HIGH';
+    // Carbon & Argon cap at HIGH (only Neon & Hydrogen support XHIGH)
+    if (lvl === 'XHIGH' && (model === 'gemini-4-carbon' || model === 'gemini-4-argon')) {
+      lvl = 'HIGH';
+    }
+    return lvl;
   },
 
   getThinkingBudget() {
     const lvl = Store.state.api.thinkingLevel || 'medium';
     if (lvl === 'low') return 1024;
-    if (lvl === 'high') return 8192;
+    if (lvl === 'high' || lvl === 'xhigh') return 8192;
     return 4096;
+  },
+
+  buildGenConfig(model, temperature = 0.7, opts = {}) {
+    const isG4 = /^gemini-4/i.test(model);
+    const isG3 = /^gemini-3/i.test(model);
+    const cfg = {};
+    // Gemini 4 docs: remove temperature/top_p/top_k; use thinkingLevel (thinkingBudget throws 400)
+    if (!isG4) {
+      cfg.temperature = temperature;
+    }
+    if (!opts.noThinking) {
+      if (isG4 || isG3) {
+        cfg.thinkingConfig = {
+          thinkingLevel: this.getThinkingLevelForModel(model)
+        };
+      } else if (model.includes('2.5')) {
+        cfg.thinkingConfig = {
+          thinkingBudget: this.getThinkingBudget()
+        };
+      }
+    }
+    return cfg;
   },
 
   _orModelsCache: null,
@@ -811,21 +897,13 @@ const GeminiAPI = {
 
     const payload = {
       contents,
-      generationConfig: {
-        temperature
-      }
+      generationConfig: this.buildGenConfig(model, temperature)
     };
     if (fullSystem) {
       payload.systemInstruction = { parts: [{ text: fullSystem }] };
     }
     if (searchActive) {
       payload.tools = [{ google_search: {} }];
-    }
-    // Attach thinkingBudget for 2.5 models when supported
-    if (model.includes('2.5')) {
-      payload.generationConfig.thinkingConfig = {
-        thinkingBudget: this.getThinkingBudget()
-      };
     }
 
     let lastErr = null;
@@ -1009,13 +1087,10 @@ const GeminiAPI = {
     const buildPayload = (opts = {}) => {
       const p = {
         contents,
-        generationConfig: { temperature }
+        generationConfig: this.buildGenConfig(model, temperature, opts)
       };
       if (fullSystem) p.systemInstruction = { parts: [{ text: fullSystem }] };
       if (searchActive && !opts.noTools) p.tools = [{ google_search: {} }];
-      if (model.includes('2.5') && !opts.noThinking) {
-        p.generationConfig.thinkingConfig = { thinkingBudget: this.getThinkingBudget() };
-      }
       return p;
     };
 
@@ -1430,7 +1505,7 @@ const GeminiAPI = {
 
   async testKey(key) {
     if (!key || !key.trim()) throw new Error('Key is empty');
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(key.trim())}`;
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen:generateContent?key=${encodeURIComponent(key.trim())}`;
     const res = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

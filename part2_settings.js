@@ -227,7 +227,10 @@ const SettingsUI = {
   /* ---------- 1. MANAGE ACCOUNT & DUAL API KEYS ---------- */
   _renderAccount() {
     const { name, initial, avatarColor } = Store.state.profile;
-    const { primaryKey, secondaryKey, activeSlot, autoFallback } = Store.state.api;
+    const { primaryKey, secondaryKey, activeSlot, autoFallback, modelPreset, liveModel, thinkingLevel } = Store.state.api;
+    const activeChatPreset = GeminiAPI.resolvePreset(modelPreset).id;
+    const activeLiveId = liveModel || 'gemini-3.8-live';
+    const activeThink = thinkingLevel || 'high';
     const colors = ['#1a73e8', '#0f9d58', '#9334e6', '#d93025', '#e37400', '#00897b'];
 
     return `
@@ -289,7 +292,42 @@ const SettingsUI = {
             <button id="acc-fallback" class="switch ${autoFallback ? 'on' : ''}" onclick="this.classList.toggle('on')"></button>
           </div>
 
-          <button class="btn btn-primary btn-block" onclick="SettingsUI.saveAccount()">Save Account &amp; Keys</button>
+          <div style="border-top:1px solid var(--border-subtle);margin:16px 0 12px;padding-top:14px">
+            <div style="font-size:15px;font-weight:600;margin-bottom:4px">Gemini 4 Official API Models</div>
+            <div style="font-size:12px;color:var(--text-secondary);margin-bottom:12px">
+              Neon / Carbon / Argon साठी Paid API Billing लागते; Free Key साठी Hydrogen व 3.8 Live निवडा.
+            </div>
+
+            <div class="field">
+              <label>Default Chat Model ID</label>
+              <select id="acc-model-preset" class="select">
+                <option value="neon" ${activeChatPreset === 'neon' ? 'selected' : ''}>Gemini 4 Neon (gemini-4-neon) — Coding &amp; Fast Analysis [Default]</option>
+                <option value="carbon" ${activeChatPreset === 'carbon' ? 'selected' : ''}>Gemini 4 Carbon (gemini-4-carbon) — Deepest Reasoning</option>
+                <option value="argon" ${activeChatPreset === 'argon' ? 'selected' : ''}>Gemini 4 Argon (gemini-4-argon) — Balanced</option>
+                <option value="hydrogen" ${activeChatPreset === 'hydrogen' ? 'selected' : ''}>Gemini 4 Hydrogen (gemini-4-hydrogen) — Everyday Fast (Free/Low Cost)</option>
+              </select>
+            </div>
+
+            <div class="field">
+              <label>Live Voice &amp; Camera Model ID</label>
+              <select id="acc-live-model" class="select">
+                <option value="gemini-3.8-live" ${activeLiveId === 'gemini-3.8-live' ? 'selected' : ''}>Gemini 3.8 Live (gemini-3.8-live) — Real-Time Voice &amp; Camera [Default]</option>
+                <option value="gemini-2.5-flash-native-audio-preview-09-2025" ${activeLiveId === 'gemini-2.5-flash-native-audio-preview-09-2025' ? 'selected' : ''}>Gemini 2.5 Flash Native Audio (Legacy Fallback)</option>
+              </select>
+            </div>
+
+            <div class="field">
+              <label>Thinking Level (Gemini 4)</label>
+              <select id="acc-thinking-level" class="select">
+                <option value="low" ${activeThink === 'low' ? 'selected' : ''}>Low — सर्वात वेगवान</option>
+                <option value="medium" ${activeThink === 'medium' ? 'selected' : ''}>Medium — संतुलित</option>
+                <option value="high" ${activeThink === 'high' ? 'selected' : ''}>High — सखोल (Default)</option>
+                <option value="xhigh" ${activeThink === 'xhigh' ? 'selected' : ''}>XHigh — कमाल खोली (Neon &amp; Hydrogen)</option>
+              </select>
+            </div>
+          </div>
+
+          <button class="btn btn-primary btn-block" onclick="SettingsUI.saveAccount()">Save Account, Keys &amp; Models</button>
         </div>
       </div>
     `;
@@ -309,9 +347,15 @@ const SettingsUI = {
     Store.state.api.secondaryKey = document.getElementById('acc-key2')?.value.trim() || '';
     Store.state.api.activeSlot = document.getElementById('acc-slot')?.value || 'primary';
     Store.state.api.autoFallback = document.getElementById('acc-fallback')?.classList.contains('on') || false;
+    const modSel = document.getElementById('acc-model-preset')?.value;
+    if (modSel && MODEL_PRESETS[modSel]) Store.state.api.modelPreset = modSel;
+    const liveSel = document.getElementById('acc-live-model')?.value;
+    if (liveSel) Store.state.api.liveModel = liveSel;
+    const thinkSel = document.getElementById('acc-thinking-level')?.value;
+    if (thinkSel) Store.state.api.thinkingLevel = thinkSel;
     Store.save();
     App.renderProfileBadge();
-    App.toast('Account & API keys saved locally');
+    App.toast('Account, API keys & Gemini 4 models saved!');
   },
 
   async testApiKey(inputId) {
@@ -706,8 +750,10 @@ const SettingsUI = {
               </div>
             </div>
             <select class="select" style="width:auto" onchange="SettingsUI.setTaskModel(this.value)">
-              <option value="everyday" ${t.defaultModel === 'everyday' ? 'selected' : ''}>Everyday (Flash)</option>
-              <option value="deeper" ${t.defaultModel === 'deeper' ? 'selected' : ''}>Deeper (Pro)</option>
+              <option value="hydrogen" ${(t.defaultModel === 'hydrogen' || t.defaultModel === 'everyday') ? 'selected' : ''}>4 Hydrogen (Free/Fast)</option>
+              <option value="neon" ${t.defaultModel === 'neon' ? 'selected' : ''}>4 Neon (Coding/Fast)</option>
+              <option value="argon" ${t.defaultModel === 'argon' ? 'selected' : ''}>4 Argon (Balanced)</option>
+              <option value="carbon" ${(t.defaultModel === 'carbon' || t.defaultModel === 'deeper') ? 'selected' : ''}>4 Carbon (Deepest)</option>
             </select>
           </div>
         </div>

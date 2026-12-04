@@ -1390,7 +1390,7 @@ const ConnectorsEngine = {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               contents: [{ role: 'user', parts: pdfParts }],
-              generationConfig: { temperature: 0.2 }
+              generationConfig: GeminiAPI.buildGenConfig(model, 0.2)
             })
           });
           const j = await res.json();
@@ -1693,7 +1693,7 @@ Return the latest available dates, APMC market names, variety (if available), Mi
     const payload = {
       contents: [{ role: 'user', parts: [{ text: prompt }] }],
       tools: [{ google_search: {} }],
-      generationConfig: { temperature: 0.2 }
+      generationConfig: GeminiAPI.buildGenConfig(model, 0.2)
     };
 
     let lastErr = null;
@@ -2193,7 +2193,7 @@ Return the latest available dates, APMC market names, variety (if available), Mi
       const payload = {
         contents: workingContents,
         tools: [{ functionDeclarations: declarations }],
-        generationConfig: { temperature: 0.45 }
+        generationConfig: GeminiAPI.buildGenConfig(model, 0.45)
       };
       if (fullSystem) payload.systemInstruction = { parts: [{ text: fullSystem }] };
 

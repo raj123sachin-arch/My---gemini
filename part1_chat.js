@@ -293,7 +293,7 @@ const ChatUI = {
     const isHome = !chat || !chat.messages || chat.messages.length === 0;
     pane.classList.toggle('is-home', isHome);
 
-    const preset = MODEL_PRESETS[Store.state.api.modelPreset] || MODEL_PRESETS.auto;
+    const preset = GeminiAPI.resolvePreset();
     const thinkLvl = (Store.state.api.thinkingLevel || 'medium');
     const thinkCap = thinkLvl.charAt(0).toUpperCase() + thinkLvl.slice(1);
     const isOR = Store.state.api.provider === 'openrouter';
@@ -865,44 +865,76 @@ const ChatUI = {
     }
   },
 
-  /* ---------- Model Selector Sheet ---------- */
+  /* ---------- Model Selector Sheet (Gemini 4 Series + Gemini 3.8 Live) ---------- */
   openModelSelector() {
-    const curPreset = Store.state.api.modelPreset || 'auto';
-    const curThink = Store.state.api.thinkingLevel || 'medium';
+    const activePreset = GeminiAPI.resolvePreset();
+    const curPreset = activePreset.id;
+    const curThink = Store.state.api.thinkingLevel || 'high';
+    const curLive = GeminiAPI.resolveLiveModel();
 
-    const presetRows = Object.values(MODEL_PRESETS).map((p) => `
-      <button class="sheet-row" onclick="ChatUI.selectModelPreset('${p.id}')">
-        <div class="sheet-row-left">
-          <i data-lucide="${p.id === curPreset ? 'check-circle-2' : 'circle'}" style="color:${p.id === curPreset ? 'var(--accent)' : 'var(--text-muted)'}"></i>
-          <div>
-            <div class="sheet-row-title">${p.label}</div>
-            <div class="sheet-row-sub">${p.desc}</div>
+    const presetRows = Object.values(MODEL_PRESETS).map((p) => {
+      const isSelected = p.isLiveOnly ? false : (p.id === curPreset);
+      const badgeColor = p.badge === 'Free' ? '#81c995' : (p.badge === 'Live' ? '#c58af9' : 'var(--accent)');
+      const iconName = p.isLiveOnly ? 'audio-lines' : (isSelected ? 'check-circle-2' : 'circle');
+      const iconColor = p.isLiveOnly ? '#c58af9' : (isSelected ? 'var(--accent)' : 'var(--text-muted)');
+      return `
+        <button class="sheet-row" onclick="ChatUI.selectModelPreset('${p.id}')">
+          <div class="sheet-row-left">
+            <i data-lucide="${iconName}" style="color:${iconColor}"></i>
+            <div style="min-width:0">
+              <div class="sheet-row-title" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                <span>${MD.escapeHtml(p.label)}</span>
+                <span style="font-size:10.5px;padding:1px 7px;border-radius:999px;background:var(--bg-card);border:1px solid var(--border-subtle);color:${badgeColor};font-weight:600">${MD.escapeHtml(p.badge || p.model)}</span>
+              </div>
+              <div class="sheet-row-sub">${MD.escapeHtml(p.desc)}</div>
+            </div>
           </div>
-        </div>
-      </button>
-    `).join('');
+          ${p.isLiveOnly ? `<span style="font-size:11.5px;color:#c58af9;font-weight:600;flex-shrink:0">${curLive === p.model ? 'Start ↗' : 'Use ↗'}</span>` : ''}
+        </button>
+      `;
+    }).join('');
 
-    const levels = ['low', 'medium', 'high'].map((lvl) => `
-      <button class="btn ${curThink === lvl ? 'btn-primary' : 'btn-secondary'} btn-sm" style="flex:1" onclick="ChatUI.selectThinkingLevel('${lvl}')">
-        ${lvl.charAt(0).toUpperCase() + lvl.slice(1)}
+    const levels = [
+      { id: 'low', lbl: 'Low' },
+      { id: 'medium', lbl: 'Medium' },
+      { id: 'high', lbl: 'High' },
+      { id: 'xhigh', lbl: 'XHigh' }
+    ].map((lv) => `
+      <button class="btn ${curThink === lv.id ? 'btn-primary' : 'btn-secondary'} btn-sm" style="flex:1;padding:7px 4px" onclick="ChatUI.selectThinkingLevel('${lv.id}')">
+        ${lv.lbl}
       </button>
     `).join('');
 
     App.openSheet(`
-      <div style="font-size:16px;font-weight:600;margin-bottom:8px">Choose model</div>
+      <div style="font-size:16px;font-weight:600;margin-bottom:4px">Gemini 4 मॉडेल निवडा</div>
+      <div style="font-size:12px;color:var(--text-secondary);margin-bottom:8px">Free API Key साठी <strong>Gemini 4 Hydrogen</strong> व <strong>3.8 Live</strong> वापरा; Neon/Carbon/Argon साठी Paid Billing आवश्यक.</div>
       <div class="sheet-list">${presetRows}</div>
       <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border-subtle)">
-        <div style="font-size:13px;color:var(--text-secondary);margin-bottom:8px">Thinking level</div>
-        <div style="display:flex;gap:8px">${levels}</div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+          <span style="font-size:13px;color:var(--text-secondary)">Thinking level</span>
+          <span style="font-size:11px;color:var(--text-muted)">XHigh: Neon &amp; Hydrogen</span>
+        </div>
+        <div style="display:flex;gap:6px">${levels}</div>
       </div>
     `);
   },
 
   selectModelPreset(id) {
-    Store.state.api.modelPreset = id;
+    const p = MODEL_PRESETS[id];
+    if (!p) return;
+    if (p.isLiveOnly) {
+      Store.state.api.liveModel = p.model;
+      Store.save();
+      App.closeAllSheets();
+      App.toast(`Live Model: ${p.label} (${p.model})`);
+      this.openLiveVoice();
+      return;
+    }
+    Store.state.api.modelPreset = p.id;
     Store.save();
     App.closeAllSheets();
     this.render();
+    App.toast(`Model: ${p.label} (${p.model})`);
   },
 
   selectThinkingLevel(lvl) {
@@ -1658,7 +1690,7 @@ const ChatUI = {
     this.renderSidebarChats();
     this.render();
 
-    const preset = MODEL_PRESETS[Store.state.api.modelPreset] || MODEL_PRESETS.auto;
+    const preset = GeminiAPI.resolvePreset();
     const aiMsg = {
       id: Store.uid('m'),
       role: 'model',
@@ -1818,12 +1850,12 @@ Return ONLY a JSON array (empty [] if nothing new/durable):
 EXISTING: ${existing || 'none'}
 USER MESSAGE: ${userText}`;
 
-      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(keys[0].key)}`, {
+      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen:generateContent?key=${encodeURIComponent(keys[0].key)}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           contents: [{ role: 'user', parts: [{ text: prompt }] }],
-          generationConfig: { temperature: 0.1 }
+          generationConfig: { thinkingConfig: { thinkingLevel: 'LOW' } }
         })
       });
       if (!res.ok) return;
@@ -2001,7 +2033,7 @@ Supported types: "bar", "line", "pie", "doughnut". Keep labels concise and numbe
           extraSystem += 'VOICE CONVERSATION MODE: Reply naturally and concisely (2-5 crisp sentences unless user asks for full detail), matching the user language.\n\n';
         }
 
-        const preset = MODEL_PRESETS[Store.state.api.modelPreset] || MODEL_PRESETS.auto;
+        const preset = GeminiAPI.resolvePreset();
         const isOR = Store.state.api.provider === 'openrouter';
         const activeLabel = isOR
           ? `OR: ${(Store.state.api.openRouterModel || 'openrouter/free').split('/').pop().replace(':free', '')}`
@@ -2163,6 +2195,7 @@ const LiveVoice = {
   wsReady: false,
   wsModelIdx: 0,
   wsModels: [
+    'models/gemini-3.8-live',
     'models/gemini-2.5-flash-native-audio-preview-09-2025',
     'models/gemini-2.0-flash-exp'
   ],
@@ -2522,7 +2555,10 @@ const LiveVoice = {
     }
 
     const apiKey = keys[0].key;
-    const modelId = this.wsModels[this.wsModelIdx] || this.wsModels[0];
+    const cfgLive = typeof GeminiAPI !== 'undefined' ? GeminiAPI.resolveLiveModel() : 'gemini-3.8-live';
+    const primaryLiveId = cfgLive.startsWith('models/') ? cfgLive : `models/${cfgLive}`;
+    const orderedLive = [primaryLiveId, ...this.wsModels.filter((m) => m !== primaryLiveId)];
+    const modelId = orderedLive[this.wsModelIdx] || orderedLive[0];
     const wsUrl = `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${encodeURIComponent(apiKey)}`;
 
     try {
