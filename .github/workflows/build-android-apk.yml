@@ -286,7 +286,64 @@ jobs:
           console.log('AndroidManifest.xml patched with TTS_SERVICE query!');
           EOF
 
-      - name: Patch MainActivity for Native Android TTS, External Intents & 3-Layer Back Button
+      - name: Configure Native Splash Screen & Image Share Intent
+        run: |
+          node << 'EOF'
+          const fs = require('fs');
+          const path = require('path');
+
+          const mp = 'android/app/src/main/AndroidManifest.xml';
+          if (fs.existsSync(mp)) {
+            let xml = fs.readFileSync(mp, 'utf8');
+            if (!xml.includes('android.intent.action.SEND')) {
+              const shareBlock = [
+                '            <intent-filter>',
+                '                <action android:name="android.intent.action.SEND" />',
+                '                <category android:name="android.intent.category.DEFAULT" />',
+                '                <data android:mimeType="text/plain" />',
+                '            </intent-filter>',
+                '            <intent-filter>',
+                '                <action android:name="android.intent.action.SEND" />',
+                '                <category android:name="android.intent.category.DEFAULT" />',
+                '                <data android:mimeType="image/*" />',
+                '            </intent-filter>',
+                ''
+              ].join('\n');
+              xml = xml.replace('</activity>', shareBlock + '        </activity>');
+            }
+            fs.writeFileSync(mp, xml, 'utf8');
+          }
+
+          const resBase = 'android/app/src/main/res';
+          const drwDir = path.join(resBase, 'drawable');
+          fs.mkdirSync(drwDir, { recursive: true });
+          const splashXml = [
+            '<?xml version="1.0" encoding="utf-8"?>',
+            '<layer-list xmlns:android="http://schemas.android.com/apk/res/android">',
+            '    <item android:drawable="@android:color/black" />',
+            '    <item android:gravity="center" android:width="112dp" android:height="112dp">',
+            '        <bitmap android:src="@mipmap/ic_launcher_round" android:gravity="center" />',
+            '    </item>',
+            '</layer-list>'
+          ].join('\n');
+          fs.writeFileSync(path.join(drwDir, 'lavanya_splash_screen.xml'), splashXml, 'utf8');
+
+          const stylesPath = path.join(resBase, 'values/styles.xml');
+          if (fs.existsSync(stylesPath)) {
+            let stXml = fs.readFileSync(stylesPath, 'utf8');
+            const splashItem = '        <item name="android:windowBackground">@drawable/lavanya_splash_screen</item>';
+            if (!stXml.includes('lavanya_splash_screen')) {
+              stXml = stXml.replace(
+                /<style\s+name="AppTheme\.NoActionBarLaunch"[^>]*>/,
+                (m) => m + '\n' + splashItem
+              );
+            }
+            fs.writeFileSync(stylesPath, stXml, 'utf8');
+          }
+          console.log('Branded Splash Screen & Image Share intent configured!');
+          EOF
+
+      - name: Patch MainActivity with Native TTS, STT Bridge, Image Share, Dynamic Bars & 3-Layer Back
         run: |
           node << 'EOF'
           const fs = require('fs');
@@ -296,19 +353,35 @@ jobs:
             const javaCode = [
               'package com.sachin.cherryai;',
               '',
+              'import android.app.Activity;',
               'import android.content.Intent;',
+              'import android.graphics.Bitmap;',
+              'import android.graphics.Color;',
+              'import android.graphics.ImageDecoder;',
               'import android.net.Uri;',
+              'import android.os.Build;',
               'import android.os.Bundle;',
+              'import android.provider.MediaStore;',
+              'import android.speech.RecognizerIntent;',
               'import android.speech.tts.TextToSpeech;',
               'import android.speech.tts.UtteranceProgressListener;',
               'import android.speech.tts.Voice;',
+              'import android.util.Base64;',
+              'import android.view.View;',
+              'import android.view.Window;',
+              'import android.view.WindowInsetsController;',
               'import android.webkit.JavascriptInterface;',
               'import android.webkit.WebResourceRequest;',
               'import android.webkit.WebView;',
               'import android.widget.Toast;',
               'import androidx.activity.OnBackPressedCallback;',
+              'import androidx.activity.result.ActivityResultLauncher;',
+              'import androidx.activity.result.contract.ActivityResultContracts;',
               'import com.getcapacitor.BridgeActivity;',
               'import com.getcapacitor.BridgeWebViewClient;',
+              'import java.io.ByteArrayOutputStream;',
+              'import java.io.InputStream;',
+              'import java.util.ArrayList;',
               'import java.util.Locale;',
               'import java.util.Set;',
               'import org.json.JSONArray;',
@@ -318,13 +391,18 @@ jobs:
               '    private long lastBackPressTime = 0;',
               '    private TextToSpeech nativeTts = null;',
               '    private volatile boolean ttsReady = false;',
+              '    private ActivityResultLauncher<Intent> sttLauncher = null;',
               '',
               '    @Override',
               '    public void onCreate(Bundle savedInstanceState) {',
               '        super.onCreate(savedInstanceState);',
+              '        applyThemeBars(Color.BLACK, true);',
               '        initNativeTts();',
+              '        initSpeechLauncher();',
               '        if (this.bridge != null && this.bridge.getWebView() != null) {',
               '            this.bridge.getWebView().addJavascriptInterface(new AndroidTTSBridge(), "AndroidTTS");',
+              '            this.bridge.getWebView().addJavascriptInterface(new AndroidSTTBridge(), "AndroidSTT");',
+              '            this.bridge.getWebView().addJavascriptInterface(new AndroidChromeBridge(), "AndroidChrome");',
               '        }',
               '        handleShareIntent(getIntent());',
               '',
@@ -388,6 +466,94 @@ jobs:
               '                }',
               '            }',
               '        });',
+              '    }',
+              '',
+              '    private void applyThemeBars(final int colorInt, final boolean isDark) {',
+              '        runOnUiThread(() -> {',
+              '            try {',
+              '                Window w = getWindow();',
+              '                if (w == null) return;',
+              '                w.setStatusBarColor(colorInt);',
+              '                w.setNavigationBarColor(colorInt);',
+              '                if (Build.VERSION.SDK_INT >= 30) {',
+              '                    WindowInsetsController ctrl = w.getInsetsController();',
+              '                    if (ctrl != null) {',
+              '                        int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;',
+              '                        ctrl.setSystemBarsAppearance(isDark ? 0 : mask, mask);',
+              '                    }',
+              '                } else if (Build.VERSION.SDK_INT >= 26) {',
+              '                    View decor = w.getDecorView();',
+              '                    int vis = decor.getSystemUiVisibility();',
+              '                    int lightFlags = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;',
+              '                    decor.setSystemUiVisibility(isDark ? (vis & ~lightFlags) : (vis | lightFlags));',
+              '                }',
+              '            } catch (Exception ignored) {}',
+              '        });',
+              '    }',
+              '',
+              '    private void initSpeechLauncher() {',
+              '        try {',
+              '            sttLauncher = registerForActivityResult(',
+              '                new ActivityResultContracts.StartActivityForResult(),',
+              '                result -> {',
+              '                    String spoken = "";',
+              '                    if (result.getResultCode() == Activity.RESULT_OK && result.getData() != null) {',
+              '                        ArrayList<String> matches = result.getData().getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);',
+              '                        if (matches != null && !matches.isEmpty()) spoken = matches.get(0);',
+              '                    }',
+              '                    final String safeSpoken = spoken != null ? spoken.replace("\\\\", "\\\\\\\\").replace("\x27", "\\\\x27").replace("\n", " ") : "";',
+              '                    final boolean cancelled = (result.getResultCode() != Activity.RESULT_OK);',
+              '                    runOnUiThread(() -> {',
+              '                        if (MainActivity.this.bridge != null && MainActivity.this.bridge.getWebView() != null) {',
+              '                            if (!cancelled && !safeSpoken.isEmpty()) {',
+              '                                MainActivity.this.bridge.getWebView().evaluateJavascript("window.__onNativeSttResult && window.__onNativeSttResult(\x27" + safeSpoken + "\x27);", null);',
+              '                            } else {',
+              '                                MainActivity.this.bridge.getWebView().evaluateJavascript("window.__onNativeSttError && window.__onNativeSttError(\x27" + (cancelled ? "cancelled" : "empty") + "\x27);", null);',
+              '                            }',
+              '                        }',
+              '                    });',
+              '                }',
+              '            );',
+              '        } catch (Exception ignored) {}',
+              '    }',
+              '',
+              '    private class AndroidSTTBridge {',
+              '        @JavascriptInterface',
+              '        public void startListening(final String langTag) {',
+              '            runOnUiThread(() -> {',
+              '                try {',
+              '                    if (sttLauncher == null) {',
+              '                        if (MainActivity.this.bridge != null && MainActivity.this.bridge.getWebView() != null) {',
+              '                            MainActivity.this.bridge.getWebView().evaluateJavascript("window.__onNativeSttError && window.__onNativeSttError(\x27unavailable\x27);", null);',
+              '                        }',
+              '                        return;',
+              '                    }',
+              '                    Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);',
+              '                    intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);',
+              '                    String tag = (langTag != null && !langTag.trim().isEmpty()) ? langTag.replace(\x27_\x27, \x27-\x27) : "mr-IN";',
+              '                    intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, tag);',
+              '                    intent.putExtra(RecognizerIntent.EXTRA_PROMPT, "बोलून सांगा (Speak now)...");',
+              '                    sttLauncher.launch(intent);',
+              '                } catch (Exception e) {',
+              '                    if (MainActivity.this.bridge != null && MainActivity.this.bridge.getWebView() != null) {',
+              '                        MainActivity.this.bridge.getWebView().evaluateJavascript("window.__onNativeSttError && window.__onNativeSttError(\x27error\x27);", null);',
+              '                    }',
+              '                }',
+              '            });',
+              '        }',
+              '',
+              '        @JavascriptInterface',
+              '        public void stopListening() {}',
+              '    }',
+              '',
+              '    private class AndroidChromeBridge {',
+              '        @JavascriptInterface',
+              '        public void setSystemBars(String hexColor, boolean isDark) {',
+              '            try {',
+              '                int c = Color.parseColor(hexColor != null && !hexColor.trim().isEmpty() ? hexColor.trim() : (isDark ? "#000000" : "#ffffff"));',
+              '                applyThemeBars(c, isDark);',
+              '            } catch (Exception ignored) {}',
+              '        }',
               '    }',
               '',
               '    private void initNativeTts() {',
@@ -567,7 +733,8 @@ jobs:
               '        if (intent == null) return;',
               '        String action = intent.getAction();',
               '        String type = intent.getType();',
-              '        if (Intent.ACTION_SEND.equals(action) && "text/plain".equals(type)) {',
+              '        if (!Intent.ACTION_SEND.equals(action)) return;',
+              '        if ("text/plain".equals(type)) {',
               '            String sharedText = intent.getStringExtra(Intent.EXTRA_TEXT);',
               '            if (sharedText != null && this.bridge != null && this.bridge.getWebView() != null) {',
               '                final String encoded = Uri.encode(sharedText);',
@@ -577,12 +744,111 @@ jobs:
               '                    }',
               '                }, 900);',
               '            }',
+              '        } else if (type != null && type.startsWith("image/")) {',
+              '            Uri imgUri = intent.getParcelableExtra(Intent.EXTRA_STREAM);',
+              '            if (imgUri != null && this.bridge != null && this.bridge.getWebView() != null) {',
+              '                final String b64DataUrl = encodeImageUriToDataUrl(imgUri, type);',
+              '                if (b64DataUrl != null) {',
+              '                    this.bridge.getWebView().postDelayed(() -> {',
+              '                        if (this.bridge != null && this.bridge.getWebView() != null) {',
+              '                            String escaped = b64DataUrl.replace("\\\\", "\\\\\\\\").replace("\x27", "\\\\x27");',
+              '                            this.bridge.getWebView().evaluateJavascript("typeof ShareInbox !== \x27undefined\x27 && ShareInbox.receiveNativeImage(\x27" + escaped + "\x27, \x27" + type + "\x27, \x27shared-photo.jpg\x27);", null);',
+              '                        }',
+              '                    }, 1000);',
+              '                }',
+              '            }',
+              '        }',
+              '    }',
+              '',
+              '    private String encodeImageUriToDataUrl(Uri uri, String mimeType) {',
+              '        try {',
+              '            InputStream is = getContentResolver().openInputStream(uri);',
+              '            if (is == null) return null;',
+              '            ByteArrayOutputStream rawOut = new ByteArrayOutputStream();',
+              '            byte[] buf = new byte[8192];',
+              '            int len;',
+              '            while ((len = is.read(buf)) != -1) rawOut.write(buf, 0, len);',
+              '            is.close();',
+              '            byte[] bytes = rawOut.toByteArray();',
+              '            if (bytes.length == 0) return null;',
+              '            if (bytes.length > 2500000) {',
+              '                Bitmap bmp = null;',
+              '                if (Build.VERSION.SDK_INT >= 28) {',
+              '                    ImageDecoder.Source src = ImageDecoder.createSource(getContentResolver(), uri);',
+              '                    bmp = ImageDecoder.decodeBitmap(src);',
+              '                } else {',
+              '                    bmp = MediaStore.Images.Media.getBitmap(getContentResolver(), uri);',
+              '                }',
+              '                if (bmp != null) {',
+              '                    int maxDim = 1280;',
+              '                    int w = bmp.getWidth(), h = bmp.getHeight();',
+              '                    if (w > maxDim || h > maxDim) {',
+              '                        float sc = Math.min((float) maxDim / w, (float) maxDim / h);',
+              '                        bmp = Bitmap.createScaledBitmap(bmp, Math.max(1, Math.round(w * sc)), Math.max(1, Math.round(h * sc)), true);',
+              '                    }',
+              '                    ByteArrayOutputStream jpgOut = new ByteArrayOutputStream();',
+              '                    bmp.compress(Bitmap.CompressFormat.JPEG, 82, jpgOut);',
+              '                    return "data:image/jpeg;base64," + Base64.encodeToString(jpgOut.toByteArray(), Base64.NO_WRAP);',
+              '                }',
+              '            }',
+              '            String safeMime = (mimeType != null && mimeType.startsWith("image/")) ? mimeType : "image/jpeg";',
+              '            return "data:" + safeMime + ";base64," + Base64.encodeToString(bytes, Base64.NO_WRAP);',
+              '        } catch (Exception ignored) {',
+              '            return null;',
               '        }',
               '    }',
               '}'
             ].join('\n');
             fs.writeFileSync(actFile, javaCode, 'utf8');
-            console.log('MainActivity.java updated with Native Android TTS + 3-layer Back support!');
+            console.log('MainActivity.java updated!');
+          }
+          EOF
+
+      - name: Configure Optional Permanent Release Keystore (GitHub Secrets)
+        env:
+          LAVANYA_KEYSTORE_B64: ${{ secrets.LAVANYA_KEYSTORE_B64 }}
+          LAVANYA_KEYSTORE_PASSWORD: ${{ secrets.LAVANYA_KEYSTORE_PASSWORD }}
+          LAVANYA_KEY_ALIAS: ${{ secrets.LAVANYA_KEY_ALIAS }}
+          LAVANYA_KEY_PASSWORD: ${{ secrets.LAVANYA_KEY_PASSWORD }}
+        run: |
+          node << 'EOF'
+          const fs = require('fs');
+          const path = require('path');
+          const b64 = (process.env.LAVANYA_KEYSTORE_B64 || '').trim();
+          const storePass = (process.env.LAVANYA_KEYSTORE_PASSWORD || '').trim();
+          const alias = (process.env.LAVANYA_KEY_ALIAS || '').trim();
+          const keyPass = (process.env.LAVANYA_KEY_PASSWORD || storePass).trim();
+
+          if (!b64 || !storePass || !alias) {
+            console.log('Optional release keystore secrets not set yet -> using standard debug signing.');
+            process.exit(0);
+          }
+
+          const ksPath = path.resolve('android/app/lavanya-release.jks');
+          fs.writeFileSync(ksPath, Buffer.from(b64, 'base64'));
+
+          const gradlePath = 'android/app/build.gradle';
+          if (fs.existsSync(gradlePath)) {
+            let g = fs.readFileSync(gradlePath, 'utf8');
+            const esc = (s) => s.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+            const signingCfg = [
+              '    signingConfigs {',
+              '        release {',
+              `            storeFile file("${esc(ksPath)}")`,
+              `            storePassword "${esc(storePass)}"`,
+              `            keyAlias "${esc(alias)}"`,
+              `            keyPassword "${esc(keyPass)}"`,
+              '        }',
+              '    }'
+            ].join('\n');
+            if (g.includes('buildTypes {')) {
+              g = g.replace('buildTypes {', signingCfg + '\n    buildTypes {');
+            }
+            if (g.includes('debug {')) {
+              g = g.replace(/debug\s*\{/, 'debug {\n            signingConfig signingConfigs.release');
+            }
+            fs.writeFileSync(gradlePath, g, 'utf8');
+            console.log('Applied permanent release keystore to Android build!');
           }
           EOF
 
