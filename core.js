@@ -3264,14 +3264,65 @@ const App = {
 
         /* Hands-Free Live Voice Full-Screen Overlay */
         .lv-overlay {
-          position: fixed; inset: 0; z-index: 220;
-          background: radial-gradient(circle at 50% 38%, rgba(26,115,232,0.16), #000000 72%);
+          position: fixed; inset: 0; z-index: 300;
+          background-color: #000000;
+          background-image: radial-gradient(circle at 50% 36%, rgba(26,115,232,0.22), #000000 72%);
           color: #e8eaed; display: flex; flex-direction: column; justify-content: space-between;
-          padding: 16px 16px 24px; box-sizing: border-box;
+          padding: calc(16px + env(safe-area-inset-top, 0px)) 16px calc(24px + env(safe-area-inset-bottom, 0px));
+          box-sizing: border-box; overflow: hidden;
         }
         [data-theme="light"] .lv-overlay {
-          background: radial-gradient(circle at 50% 38%, rgba(26,115,232,0.12), #ffffff 72%);
+          background-color: #ffffff;
+          background-image: radial-gradient(circle at 50% 36%, rgba(26,115,232,0.14), #ffffff 72%);
           color: #202124;
+        }
+        .lv-overlay.cam-on {
+          background-color: #000000 !important;
+          background-image: none !important;
+          color: #ffffff !important;
+        }
+        .lv-header, .lv-center, .lv-footer { position: relative; z-index: 2; }
+        .lv-cam-bg-wrap {
+          position: absolute; inset: 0; z-index: 0; overflow: hidden; background: #000;
+        }
+        .lv-cam-bg-video {
+          width: 100%; height: 100%; object-fit: cover; display: block;
+        }
+        .lv-cam-scrim {
+          position: absolute; inset: 0; pointer-events: none;
+          background: linear-gradient(180deg, rgba(0,0,0,0.62) 0%, rgba(0,0,0,0.12) 28%, rgba(0,0,0,0.18) 62%, rgba(0,0,0,0.82) 100%);
+        }
+        .lv-overlay.cam-on .lv-center {
+          justify-content: flex-end; padding-bottom: 10px; gap: 10px;
+        }
+        .lv-overlay.cam-on .lv-orb-wrap {
+          width: 96px; height: 96px;
+        }
+        .lv-overlay.cam-on .lv-orb {
+          width: 76px; height: 76px; font-size: 10.5px; gap: 2px;
+        }
+        .lv-overlay.cam-on .lv-orb i, .lv-overlay.cam-on .lv-orb svg {
+          width: 24px !important; height: 24px !important;
+        }
+        .lv-overlay.cam-on .lv-pill {
+          background: rgba(0,0,0,0.55); border-color: rgba(255,255,255,0.28);
+          color: #ffffff; backdrop-filter: blur(8px);
+        }
+        .lv-overlay.cam-on .lv-pill.on {
+          background: rgba(52,168,83,0.34); border-color: rgba(129,201,149,0.7); color: #b7f5c5;
+        }
+        .lv-overlay.cam-on .lv-status, .lv-overlay.cam-on .lv-sub {
+          text-shadow: 0 1px 6px rgba(0,0,0,0.85); color: #ffffff;
+        }
+        .lv-overlay.cam-on .lv-caption-box {
+          background: rgba(0,0,0,0.62); border-color: rgba(255,255,255,0.22);
+          color: #ffffff; backdrop-filter: blur(8px); max-height: 18vh;
+        }
+        .lv-key-warn {
+          display: inline-flex; align-items: center; gap: 6px;
+          padding: 7px 14px; border-radius: 999px; font-size: 12px; font-weight: 600;
+          background: rgba(251,188,4,0.18); border: 1px solid rgba(251,188,4,0.5);
+          color: #fdd663; cursor: pointer; max-width: 92%; text-align: center;
         }
         .lv-header {
           display: flex; align-items: center; justify-content: space-between; gap: 8px;
@@ -3481,7 +3532,20 @@ const App = {
           line-height: 1.3; color: #e8eaed; margin: 0; max-width: 340px;
         }
         /* Stage 1 Polish (v43): KaTeX Math, Highlight.js Code Colors, Drafts Switcher & Scroll Containment */
-        .msg-row-ai, .msg-row-user { contain: layout style; }
+        .msg-row-ai, .msg-row-user {
+          contain: layout style;
+          content-visibility: auto;
+          contain-intrinsic-size: 0 120px;
+        }
+        .chat-load-older-wrap {
+          display: flex; justify-content: center; padding: 6px 0 14px;
+        }
+        .chat-load-older-btn {
+          display: inline-flex; align-items: center; gap: 6px;
+          padding: 7px 15px; border-radius: 999px; font-size: 12.5px; font-weight: 500;
+          background: rgba(138,180,248,0.12); border: 1px solid rgba(138,180,248,0.3);
+          color: var(--accent); cursor: pointer;
+        }
         .katex-display {
           margin: 12px 0 !important; padding: 10px 12px;
           overflow-x: auto; overflow-y: hidden; border-radius: 12px;

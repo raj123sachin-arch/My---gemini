@@ -104,6 +104,7 @@ const ChatUI = {
     this._pendingGemId = opts.gemId || null;
     this._pendingStylePrompt = opts.stylePrompt || null;
     this._homeGreeting = null;
+    this._visibleMsgLimit = 30;
     this.render();
     this.renderSidebarChats();
   },
@@ -117,12 +118,24 @@ const ChatUI = {
     Store.state.activeChatId = chatId;
     this.pendingAttachments = [];
     this.editingMsgIdx = null;
+    this._visibleMsgLimit = 30;
     this.activeToolMode = chat.mode || null;
     this._pendingGemId = chat.gemId || null;
     Store.save();
     this.renderSidebarChats();
     if (typeof App !== 'undefined' && App._pushHistory) App._pushHistory(`chat:${chatId}`);
     App.navigate('chat', null, { fromBack: true });
+  },
+
+  showMoreMessages() {
+    const feed = document.getElementById('chat-feed');
+    const prevHeight = feed ? feed.scrollHeight : 0;
+    this._visibleMsgLimit = (this._visibleMsgLimit || 30) + 30;
+    this.render();
+    const feedAfter = document.getElementById('chat-feed');
+    if (feedAfter && prevHeight > 0) {
+      feedAfter.scrollTop = Math.max(0, feedAfter.scrollHeight - prevHeight);
+    }
   },
 
   toggleSidebarSearch() {
@@ -465,7 +478,13 @@ const ChatUI = {
         </div>
       `;
     } else {
-      feedHtml = chat.messages.map((m, idx) => this._renderMessage(m, idx)).join('');
+      const totalMsgs = chat.messages.length;
+      const limit = this._visibleMsgLimit || 30;
+      const startIdx = totalMsgs > limit ? totalMsgs - limit : 0;
+      const loadOlderHtml = startIdx > 0
+        ? `<div class="chat-load-older-wrap"><button type="button" class="chat-load-older-btn" onclick="ChatUI.showMoreMessages()">⬆️ आधीचे ${startIdx} मेसेजेस पहा (Show earlier)</button></div>`
+        : '';
+      feedHtml = loadOlderHtml + chat.messages.slice(startIdx).map((m, i) => this._renderMessage(m, startIdx + i)).join('');
       if (this.isGenerating && !this.streamingMsgId) {
         feedHtml += `
           <div class="msg-row-ai">
@@ -578,7 +597,7 @@ const ChatUI = {
       const atts = (m.attachments || []).length > 0
         ? `<div class="msg-attachments">
             ${m.attachments.map((a) => a.kind === 'image' && a.previewUrl
-              ? `<img class="att-thumb" src="${a.previewUrl}" alt="${MD.escapeHtml(a.name)}">`
+              ? `<img class="att-thumb" loading="lazy" decoding="async" src="${a.previewUrl}" alt="${MD.escapeHtml(a.name)}">`
               : `<span class="att-file-badge"><i data-lucide="file-text" style="width:14px;height:14px"></i>${MD.escapeHtml(a.name)}</span>`
             ).join('')}
           </div>`
@@ -614,7 +633,7 @@ const ChatUI = {
     const isStreamingThis = this.isGenerating && this.streamingMsgId === msgId;
     const imgHtml = m.imageDataUrl
       ? `<div class="ai-img-wrap" style="margin-top:8px">
-           <img class="ai-generated-img" src="${m.imageDataUrl}" alt="Generated image" onclick="StudioUI.openLightbox('${m.mediaId || ''}', this.src)">
+           <img class="ai-generated-img" loading="lazy" decoding="async" src="${m.imageDataUrl}" alt="Generated image" onclick="StudioUI.openLightbox('${m.mediaId || ''}', this.src)">
            <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">
              <a class="btn btn-primary btn-sm" style="text-decoration:none" href="${m.imageDataUrl}" download="lavanya-ai-image-${msgId}.png">
                <i data-lucide="download" style="width:14px;height:14px"></i> Download Image
@@ -2880,7 +2899,13 @@ const LiveVoice = {
     const wrap = document.createElement('div');
     wrap.id = 'live-voice-overlay';
     wrap.className = 'lv-overlay';
+    const hasKeysNow = typeof GeminiAPI !== 'undefined' && GeminiAPI.getOrderedKeys().length > 0;
+    const keyWarnHtml = !hasKeysNow
+      ? `<button type="button" class="lv-key-warn" onclick="LiveVoice.close();App.navigate('settings','account');">⚠️ Live Camera व Real-Time साठी Gemini API Key टाक →</button>`
+      : '';
     wrap.innerHTML = `
+      <div id="lv-cam-slot"></div>
+
       <div class="lv-header">
         <button type="button" id="lv-engine-btn" class="lv-pill" onclick="LiveVoice.toggleEngine()"></button>
         <button type="button" id="lv-voice-btn" class="lv-pill" onclick="LiveVoice.cycleLiveVoice()"></button>
@@ -2888,7 +2913,7 @@ const LiveVoice = {
       </div>
 
       <div class="lv-center">
-        <div id="lv-cam-slot"></div>
+        ${keyWarnHtml}
 
         <div class="lv-orb-wrap">
           <div id="lv-orb-ring" class="lv-orb-ring"></div>
@@ -2906,6 +2931,9 @@ const LiveVoice = {
       <div class="lv-footer">
         <button type="button" id="lv-cam-btn" class="lv-pill" onclick="LiveVoice.toggleCamera()">
           <i data-lucide="camera" style="width:15px;height:15px"></i><span>Camera</span>
+        </button>
+        <button type="button" id="lv-flip-btn" class="lv-pill hidden" onclick="LiveVoice.flipCamera()">
+          <i data-lucide="switch-camera" style="width:15px;height:15px"></i><span>Flip</span>
         </button>
         <button type="button" id="lv-barge-btn" class="lv-barge-btn hidden" onclick="LiveVoice.interruptPlayback()">
           <i data-lucide="hand" style="width:15px;height:15px"></i><span>थांबव (Interrupt)</span>
@@ -2960,6 +2988,10 @@ const LiveVoice = {
     }
     if (camBtn) {
       camBtn.className = 'lv-pill' + (this.camActive ? ' on' : '');
+    }
+    const flipBtn = document.getElementById('lv-flip-btn');
+    if (flipBtn) {
+      flipBtn.classList.toggle('hidden', !this.camActive);
     }
   },
 
@@ -3564,15 +3596,14 @@ const LiveVoice = {
       this.camStream = stream;
       this.camActive = true;
 
+      const overlayEl = document.getElementById('live-voice-overlay');
+      if (overlayEl) overlayEl.classList.add('cam-on');
       const slot = document.getElementById('lv-cam-slot');
       if (slot) {
         slot.innerHTML = `
-          <div class="lv-cam-box">
-            <video id="lv-cam-video" autoplay playsinline muted></video>
-            <div class="lv-cam-controls">
-              <button type="button" class="lv-cam-mini-btn" onclick="LiveVoice.flipCamera()">Flip</button>
-              <button type="button" class="lv-cam-mini-btn" onclick="LiveVoice.toggleCamera()">Hide</button>
-            </div>
+          <div class="lv-cam-bg-wrap">
+            <video id="lv-cam-video" class="lv-cam-bg-video" autoplay playsinline muted></video>
+            <div class="lv-cam-scrim"></div>
           </div>
         `;
         const vid = document.getElementById('lv-cam-video');
@@ -3637,6 +3668,8 @@ const LiveVoice = {
       this.camStream = null;
     }
     this.camActive = false;
+    const overlayEl = document.getElementById('live-voice-overlay');
+    if (overlayEl) overlayEl.classList.remove('cam-on');
     const slot = document.getElementById('lv-cam-slot');
     if (slot) slot.innerHTML = '';
   },
