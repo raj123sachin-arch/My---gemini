@@ -2044,8 +2044,7 @@ const ChartEngine = {
       const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
       const header = ['Label', ...datasets.map((d, i) => d.label || `Series ${i + 1}`)].map(esc).join(',');
       const rows = labels.map((lbl, r) => [lbl, ...datasets.map((d) => d.data?.[r] ?? '')].map(esc).join(','));
-      const csv = '﻿' + [header, ...rows].join('
-');
+      const csv = '\uFEFF' + [header, ...rows].join('\r\n');
       const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
