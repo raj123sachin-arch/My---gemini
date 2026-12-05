@@ -286,61 +286,80 @@ jobs:
           console.log('AndroidManifest.xml patched with TTS_SERVICE query!');
           EOF
 
-      - name: Configure Native Splash Screen & Image Share Intent
+      - name: Configure Crash-Proof Branded Splash Screen (Real PNG Bitmap)
         run: |
           node << 'EOF'
           const fs = require('fs');
           const path = require('path');
-
-          const mp = 'android/app/src/main/AndroidManifest.xml';
-          if (fs.existsSync(mp)) {
-            let xml = fs.readFileSync(mp, 'utf8');
-            if (!xml.includes('android.intent.action.SEND')) {
-              const shareBlock = [
-                '            <intent-filter>',
-                '                <action android:name="android.intent.action.SEND" />',
-                '                <category android:name="android.intent.category.DEFAULT" />',
-                '                <data android:mimeType="text/plain" />',
-                '            </intent-filter>',
-                '            <intent-filter>',
-                '                <action android:name="android.intent.action.SEND" />',
-                '                <category android:name="android.intent.category.DEFAULT" />',
-                '                <data android:mimeType="image/*" />',
-                '            </intent-filter>',
-                ''
-              ].join('\n');
-              xml = xml.replace('</activity>', shareBlock + '        </activity>');
-            }
-            fs.writeFileSync(mp, xml, 'utf8');
-          }
+          const { execSync } = require('child_process');
 
           const resBase = 'android/app/src/main/res';
+          const xhdpiDir = path.join(resBase, 'drawable-xhdpi');
           const drwDir = path.join(resBase, 'drawable');
+          fs.mkdirSync(xhdpiDir, { recursive: true });
           fs.mkdirSync(drwDir, { recursive: true });
-          const splashXml = [
-            '<?xml version="1.0" encoding="utf-8"?>',
-            '<layer-list xmlns:android="http://schemas.android.com/apk/res/android">',
-            '    <item android:drawable="@android:color/black" />',
-            '    <item android:gravity="center" android:width="112dp" android:height="112dp">',
-            '        <bitmap android:src="@mipmap/ic_launcher_round" android:gravity="center" />',
-            '    </item>',
-            '</layer-list>'
-          ].join('\n');
-          fs.writeFileSync(path.join(drwDir, 'lavanya_splash_screen.xml'), splashXml, 'utf8');
 
-          const stylesPath = path.join(resBase, 'values/styles.xml');
-          if (fs.existsSync(stylesPath)) {
-            let stXml = fs.readFileSync(stylesPath, 'utf8');
-            const splashItem = '        <item name="android:windowBackground">@drawable/lavanya_splash_screen</item>';
-            if (!stXml.includes('lavanya_splash_screen')) {
-              stXml = stXml.replace(
-                /<style\s+name="AppTheme\.NoActionBarLaunch"[^>]*>/,
-                (m) => m + '\n' + splashItem
-              );
+          // Always use a REAL PNG file in drawable-xhdpi (never an adaptive-icon XML inside <bitmap>!)
+          const srcIcon = fs.existsSync('icon-512.png') ? 'icon-512.png' : (fs.existsSync('icon-192.png') ? 'icon-192.png' : null);
+          const splashPng = path.join(xhdpiDir, 'lavanya_splash_logo.png');
+
+          let hasSplashPng = false;
+          if (srcIcon) {
+            let hasConvert = false;
+            try {
+              execSync('command -v convert', { stdio: 'ignore' });
+              hasConvert = true;
+            } catch (e) {}
+
+            if (hasConvert) {
+              try {
+                // 224x224 at xhdpi = 112dp x 112dp with clean rounded corners on transparent background
+                execSync(
+                  `convert "${srcIcon}" -filter Lanczos -resize 224x224! ` +
+                  `\\( +clone -alpha extract -draw "fill black polygon 0,0 0,48 48,0 fill white circle 48,48 48,0" ` +
+                  `\\( +clone -flip \\) -compose Multiply -composite \\( +clone -flop \\) -compose Multiply -composite \\) ` +
+                  `-alpha off -compose CopyOpacity -composite "${splashPng}"`
+                );
+                hasSplashPng = fs.existsSync(splashPng) && fs.statSync(splashPng).size > 500;
+              } catch (err) {
+                fs.copyFileSync(srcIcon, splashPng);
+                hasSplashPng = true;
+              }
+            } else {
+              fs.copyFileSync(srcIcon, splashPng);
+              hasSplashPng = true;
             }
-            fs.writeFileSync(stylesPath, stXml, 'utf8');
           }
-          console.log('Branded Splash Screen & Image Share intent configured!');
+
+          if (hasSplashPng) {
+            const splashXml = [
+              '<?xml version="1.0" encoding="utf-8"?>',
+              '<layer-list xmlns:android="http://schemas.android.com/apk/res/android">',
+              '    <item android:drawable="@android:color/black" />',
+              '    <item>',
+              '        <bitmap android:src="@drawable/lavanya_splash_logo" android:gravity="center" />',
+              '    </item>',
+              '</layer-list>'
+            ].join('\n');
+            fs.writeFileSync(path.join(drwDir, 'lavanya_splash_screen.xml'), splashXml, 'utf8');
+
+            const stylesPath = path.join(resBase, 'values/styles.xml');
+            if (fs.existsSync(stylesPath)) {
+              let stXml = fs.readFileSync(stylesPath, 'utf8');
+              if (stXml.includes('@drawable/splash')) {
+                stXml = stXml.replace(/@drawable\/splash/g, '@drawable/lavanya_splash_screen');
+              } else if (!stXml.includes('lavanya_splash_screen')) {
+                stXml = stXml.replace(
+                  /<style\s+name="AppTheme\.NoActionBarLaunch"[^>]*>/,
+                  (m) => m + '\n        <item name="android:windowBackground">@drawable/lavanya_splash_screen</item>'
+                );
+              }
+              fs.writeFileSync(stylesPath, stXml, 'utf8');
+            }
+            console.log('Crash-proof PNG splash screen applied (drawable-xhdpi/lavanya_splash_logo.png)!');
+          } else {
+            console.log('No icon PNG found for splash screen, keeping default.');
+          }
           EOF
 
       - name: Patch MainActivity with Native TTS, STT Bridge, Image Share, Dynamic Bars & 3-Layer Back
@@ -394,14 +413,16 @@ jobs:
               '    @Override',
               '    public void onCreate(Bundle savedInstanceState) {',
               '        super.onCreate(savedInstanceState);',
-              '        applyThemeBars(Color.BLACK, true);',
-              '        initNativeTts();',
-              '        if (this.bridge != null && this.bridge.getWebView() != null) {',
-              '            this.bridge.getWebView().addJavascriptInterface(new AndroidTTSBridge(), "AndroidTTS");',
-              '            this.bridge.getWebView().addJavascriptInterface(new AndroidSTTBridge(), "AndroidSTT");',
-              '            this.bridge.getWebView().addJavascriptInterface(new AndroidChromeBridge(), "AndroidChrome");',
-              '        }',
-              '        handleShareIntent(getIntent());',
+              '        try { applyThemeBars(Color.BLACK, true); } catch (Throwable ignored) {}',
+              '        try { initNativeTts(); } catch (Throwable ignored) {}',
+              '        try {',
+              '            if (this.bridge != null && this.bridge.getWebView() != null) {',
+              '                this.bridge.getWebView().addJavascriptInterface(new AndroidTTSBridge(), "AndroidTTS");',
+              '                this.bridge.getWebView().addJavascriptInterface(new AndroidSTTBridge(), "AndroidSTT");',
+              '                this.bridge.getWebView().addJavascriptInterface(new AndroidChromeBridge(), "AndroidChrome");',
+              '            }',
+              '        } catch (Throwable ignored) {}',
+              '        try { handleShareIntent(getIntent()); } catch (Throwable ignored) {}',
               '',
               '        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {',
               '            @Override',
@@ -484,7 +505,7 @@ jobs:
               '                    int lightFlags = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;',
               '                    decor.setSystemUiVisibility(isDark ? (vis & ~lightFlags) : (vis | lightFlags));',
               '                }',
-              '            } catch (Exception ignored) {}',
+              '            } catch (Throwable ignored) {}',
               '        });',
               '    }',
               '',
