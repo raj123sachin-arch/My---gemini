@@ -371,6 +371,13 @@ const ChatUI = {
           <span>Gem active: ${MD.escapeHtml(activeGem.name)}</span>
           <button onclick="ChatUI.clearMode()" style="font-weight:700">&times;</button>
         </div>`;
+    } else if (chat?.mode === 'council' || this.activeToolMode === 'council') {
+      const rosterNames = (typeof ProTools !== 'undefined' && ProTools.getCouncilRosterLabel) ? ProTools.getCouncilRosterLabel() : 'Gemini • Claude/Neon • ChatGPT/Hydrogen';
+      bannerHtml = `
+        <div class="active-mode-banner" style="background:rgba(197,138,249,0.14);border-color:rgba(197,138,249,0.35)">
+          <span>👥 AI Council Group (${MD.escapeHtml(rosterNames)})</span>
+          <button onclick="ChatUI.clearMode()" title="Exit Council Group Mode" style="font-weight:700">&times;</button>
+        </div>`;
     } else if (this.activeToolMode === 'guided') {
       bannerHtml = `
         <div class="active-mode-banner">
@@ -638,9 +645,12 @@ const ChatUI = {
          </details>`
       : `<div id="stream-thought-slot-${msgId}"></div>`;
 
-    const bodyContent = isStreamingThis
-      ? (m.text ? `${this._renderStreamingHtml(m.text)}<span class="stream-cursor"></span>` : `<div class="typing-dots"><span></span><span></span><span></span></div>`)
-      : `${toolBadgesHtml}${toolCardsHtml}${MD.render(m.text || '')}${imgHtml}`;
+    const hasCouncilGroup = Boolean(m.councilGroup && typeof ProTools !== 'undefined' && ProTools.renderCouncilGroupHtml);
+    const bodyContent = hasCouncilGroup
+      ? ProTools.renderCouncilGroupHtml(m.councilGroup, idx, isStreamingThis)
+      : (isStreamingThis
+          ? (m.text ? `${this._renderStreamingHtml(m.text)}<span class="stream-cursor"></span>` : `<div class="typing-dots"><span></span><span></span><span></span></div>`)
+          : `${toolBadgesHtml}${toolCardsHtml}${MD.render(m.text || '')}${imgHtml}`);
 
     const hasRichCanvas = /```(?:html|jsx|tsx|react|css|js|javascript)/i.test(m.text || '') || (m.text || '').length > 420;
     const fb = m.feedback || null;
@@ -2273,9 +2283,12 @@ USER MESSAGE: ${userText}`;
 
     try {
       const isOREarly = Store.state.api.provider === 'openrouter';
-      const preToolPlan = (!isOREarly && typeof ConnectorsEngine !== 'undefined')
-        ? ConnectorsEngine.resolveToolPlan(text)
-        : { mode: 'search', declarations: [] };
+      const explicitCouncil = /(?:^|\s)@(?:Council|Debate|Panel)\b/i.test(text || '') || chat?.mode === 'council' || this.activeToolMode === 'council';
+      const preToolPlan = explicitCouncil
+        ? { mode: 'council', declarations: [], forced: ['council'] }
+        : ((!isOREarly && typeof ConnectorsEngine !== 'undefined')
+            ? ConnectorsEngine.resolveToolPlan(text)
+            : { mode: 'search', declarations: [] });
 
       // Branch 1: Direct Image Generation Mode OR @ImageGen Connector
       if (this.activeToolMode === 'images' || preToolPlan.mode === 'image_gen') {
@@ -2432,21 +2445,38 @@ Supported types: "bar", "line", "pie", "doughnut". Keep labels concise and numbe
         let reply = '';
         let councilUsage = null;
         GeminiAPI.lastUsage = null;
-        if (toolPlan.mode === 'council' && typeof ProTools !== 'undefined' && ProTools.runCouncilDebate) {
+        const isCouncilTurn = (
+          toolPlan.mode === 'council' ||
+          ((chat.mode === 'council' || this.activeToolMode === 'council') && (!toolPlan.forced || toolPlan.forced.length === 0))
+        );
+        if (isCouncilTurn && typeof ProTools !== 'undefined' && ProTools.runCouncilDebate) {
+          chat.mode = 'council';
+          this.activeToolMode = 'council';
           const cleanQuestion = String(text || '').replace(/(^|\s)@(?:Council|Debate|Panel)\b/gi, '').trim();
+          aiMsg.councilGroup = { roster: [], bubbles: [], typing: null, verdict: null };
+          aiMsg.modelLabel = 'AI Council Group';
+          const paintCouncilLive = (groupState) => {
+            aiMsg.councilGroup = groupState;
+            const bodyEl = document.getElementById(`stream-body-${aiMsg.id}`);
+            if (bodyEl) {
+              bodyEl.innerHTML = ProTools.renderCouncilGroupHtml(groupState, chat.messages.length - 1, true);
+              const feed = document.getElementById('chat-feed');
+              if (feed) feed.scrollTop = feed.scrollHeight;
+            }
+          };
           const cRes = await ProTools.runCouncilDebate({
             question: cleanQuestion || text,
             history,
             userParts,
             extraSystem,
-            onStatus: setRunningPill,
-            onChunk,
+            onGroupUpdate: paintCouncilLive,
             signal: this.abortController.signal
           });
           reply = cRes.text;
+          aiMsg.councilGroup = cRes.groupState;
           councilUsage = cRes.usage || null;
-          aiMsg.toolsUsed = ['@Council (3-Expert Debate)'];
-          aiMsg.modelLabel = `${activeLabel} • Council`;
+          aiMsg.toolsUsed = ['@Council Group'];
+          aiMsg.modelLabel = `AI Council • ${cRes.rosterSummary || '3 Agents'}`;
         } else if (toolPlan.mode === 'code_execution') {
           setRunningPill('🐍 Python Code Execution चालवत आहे...');
           const codeSys = extraSystem + 'CODE EXECUTION MODE: Write and execute Python code using the built-in code_execution tool to compute exact math, statistics, and CSV/table analysis. Verify every number via Python output instead of estimating in your head.\n\n';

@@ -112,7 +112,11 @@ function createDefaultState() {
       thinkingLevel: 'high', // low | medium | high | xhigh
       openRouterKey: '',
       openRouterModel: 'openrouter/free',
-      openRouterModelName: 'Auto Free Router'
+      openRouterModelName: 'Auto Free Router',
+      openaiKey: '',
+      openaiModel: 'gpt-4o-mini',
+      anthropicKey: '',
+      anthropicModel: 'claude-3-5-sonnet-latest'
     },
     settings: {
       theme: 'dark', // dark | light | system
@@ -346,12 +350,19 @@ const Store = {
     }
     if (!this.state.settings.notebook) this.state.settings.notebook = { defaultLang: 'Marathi', costSaverModel: 'hydrogen' };
     if (!this.state.settings.notebook.costSaverModel) this.state.settings.notebook.costSaverModel = 'hydrogen';
+    if (typeof this.state.api.openaiKey !== 'string') this.state.api.openaiKey = '';
+    if (!this.state.api.openaiModel) this.state.api.openaiModel = 'gpt-4o-mini';
+    if (typeof this.state.api.anthropicKey !== 'string') this.state.api.anthropicKey = '';
+    if (!this.state.api.anthropicModel) this.state.api.anthropicModel = 'claude-3-5-sonnet-latest';
     if (!this.state.usage.ratesInr) {
       this.state.usage.ratesInr = {
         carbon: { in: 215, out: 1280 },
         argon: { in: 110, out: 680 },
         neon: { in: 45, out: 215 },
-        hydrogen: { in: 0, out: 0 }
+        hydrogen: { in: 0, out: 0 },
+        openai: { in: 13, out: 52 },
+        anthropic: { in: 255, out: 1275 },
+        openrouter: { in: 0, out: 0 }
       };
     }
     if (!this.state.usage.byModel) this.state.usage.byModel = {};
@@ -386,6 +397,9 @@ const Store = {
   },
   getModelPresetKey(modelName = '') {
     const low = String(modelName || '').toLowerCase();
+    if (low.includes('claude')) return 'anthropic';
+    if (low.includes('gpt') || low.startsWith('o1') || low.startsWith('o3') || low.startsWith('o4')) return 'openai';
+    if (low.includes('openrouter') || low.includes(':free')) return 'openrouter';
     if (low.includes('carbon') || low.includes('pro') || low.includes('ultra')) return 'carbon';
     if (low.includes('argon')) return 'argon';
     if (low.includes('hydrogen') || low.includes('lite') || low.includes('free')) return 'hydrogen';
@@ -398,7 +412,10 @@ const Store = {
       carbon: { in: 215, out: 1280 },
       argon: { in: 110, out: 680 },
       neon: { in: 45, out: 215 },
-      hydrogen: { in: 0, out: 0 }
+      hydrogen: { in: 0, out: 0 },
+      openai: { in: 13, out: 52 },
+      anthropic: { in: 255, out: 1275 },
+      openrouter: { in: 0, out: 0 }
     };
     const r = this.state.usage?.ratesInr?.[key] || defaults[key] || defaults.neon;
     return { key, in: Number(r.in) || 0, out: Number(r.out) || 0 };
@@ -1754,6 +1771,204 @@ const GeminiAPI = {
       }
     }
     throw lastErr || new Error('Image generation failed. Check if your API key has image generation enabled.');
+  },
+
+  _contentsToOpenAIMessages(contents, systemInstruction = '') {
+    const messages = [];
+    if (systemInstruction && systemInstruction.trim()) {
+      messages.push({ role: 'system', content: systemInstruction.trim() });
+    }
+    for (const c of (contents || [])) {
+      const role = c.role === 'model' ? 'assistant' : 'user';
+      const parts = c.parts || [];
+      const hasImg = parts.some((p) => p.inlineData && String(p.inlineData.mimeType || '').startsWith('image/'));
+      if (hasImg) {
+        const arr = [];
+        for (const p of parts) {
+          if (typeof p.text === 'string' && p.text.trim()) {
+            arr.push({ type: 'text', text: p.text });
+          } else if (p.inlineData && String(p.inlineData.mimeType || '').startsWith('image/')) {
+            arr.push({ type: 'image_url', image_url: { url: `data:${p.inlineData.mimeType};base64,${p.inlineData.data}` } });
+          }
+        }
+        if (arr.length > 0) messages.push({ role, content: arr });
+      } else {
+        const txt = parts.filter((p) => typeof p.text === 'string').map((p) => p.text).join('\n').trim();
+        if (txt) messages.push({ role, content: txt });
+      }
+    }
+    return messages;
+  },
+
+  async callOpenAI({ contents, systemInstruction = '', model = null, temperature = 0.7, signal = null }) {
+    const key = (Store.state.api.openaiKey || '').trim();
+    if (!key) throw new Error('OpenAI API Key सेट केलेली नाही.');
+    const targetModel = (model || Store.state.api.openaiModel || 'gpt-4o-mini').trim();
+    const fullSystem = this.buildSystemPrompt(systemInstruction);
+    const messages = this._contentsToOpenAIMessages(contents, fullSystem);
+
+    const res = await fetch('https://api.openai.com/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${key}`
+      },
+      body: JSON.stringify({
+        model: targetModel,
+        messages,
+        temperature
+      }),
+      signal
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data?.error?.message || `OpenAI HTTP ${res.status}`);
+    }
+    const text = (data?.choices?.[0]?.message?.content || '').trim();
+    const u = data?.usage || {};
+    this._recordUsageFromApi(
+      targetModel,
+      { promptTokenCount: u.prompt_tokens || 0, candidatesTokenCount: u.completion_tokens || 0 },
+      contents,
+      fullSystem,
+      text
+    );
+    return text || 'OpenAI कडून रिकामा प्रतिसाद आला.';
+  },
+
+  async callAnthropic({ contents, systemInstruction = '', model = null, temperature = 0.7, signal = null }) {
+    const key = (Store.state.api.anthropicKey || '').trim();
+    if (!key) throw new Error('Anthropic (Claude) API Key सेट केलेली नाही.');
+    const targetModel = (model || Store.state.api.anthropicModel || 'claude-3-5-sonnet-latest').trim();
+    const fullSystem = this.buildSystemPrompt(systemInstruction);
+
+    const messages = [];
+    for (const c of (contents || [])) {
+      const role = c.role === 'model' ? 'assistant' : 'user';
+      const blocks = [];
+      for (const p of (c.parts || [])) {
+        if (typeof p.text === 'string' && p.text.trim()) {
+          blocks.push({ type: 'text', text: p.text });
+        } else if (p.inlineData && String(p.inlineData.mimeType || '').startsWith('image/')) {
+          blocks.push({
+            type: 'image',
+            source: {
+              type: 'base64',
+              media_type: p.inlineData.mimeType,
+              data: p.inlineData.data
+            }
+          });
+        }
+      }
+      if (blocks.length > 0) messages.push({ role, content: blocks });
+    }
+    if (messages.length === 0) {
+      messages.push({ role: 'user', content: [{ type: 'text', text: 'Hello' }] });
+    }
+
+    const res = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-api-key': key,
+        'anthropic-version': '2023-06-01',
+        'anthropic-dangerous-direct-browser-access': 'true'
+      },
+      body: JSON.stringify({
+        model: targetModel,
+        max_tokens: 1800,
+        temperature,
+        ...(fullSystem ? { system: fullSystem } : {}),
+        messages
+      }),
+      signal
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data?.error?.message || `Claude HTTP ${res.status}`);
+    }
+    const text = (data?.content || [])
+      .filter((b) => b && b.type === 'text' && typeof b.text === 'string')
+      .map((b) => b.text)
+      .join('\n')
+      .trim();
+    const u = data?.usage || {};
+    this._recordUsageFromApi(
+      targetModel,
+      { promptTokenCount: u.input_tokens || 0, candidatesTokenCount: u.output_tokens || 0 },
+      contents,
+      fullSystem,
+      text
+    );
+    return text || 'Claude कडून रिकामा प्रतिसाद आला.';
+  },
+
+  async callOpenRouterDirect({ contents, systemInstruction = '', model = null, temperature = 0.7, signal = null }) {
+    const key = (Store.state.api.openRouterKey || '').trim();
+    if (!key) throw new Error('OpenRouter API Key सेट केलेली नाही.');
+    const targetModel = (model || Store.state.api.openRouterModel || 'openrouter/free').trim();
+    const fullSystem = this.buildSystemPrompt(systemInstruction);
+    const messages = this._contentsToOpenAIMessages(contents, fullSystem);
+
+    const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${key}`,
+        'HTTP-Referer': window.location.origin || 'https://cherry-ai.local',
+        'X-Title': 'Cherry AI'
+      },
+      body: JSON.stringify({
+        model: targetModel,
+        messages,
+        temperature
+      }),
+      signal
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data?.error?.message || `OpenRouter HTTP ${res.status}`);
+    }
+    const text = (data?.choices?.[0]?.message?.content || '').trim();
+    const u = data?.usage || {};
+    this._recordUsageFromApi(
+      targetModel,
+      { promptTokenCount: u.prompt_tokens || 0, candidatesTokenCount: u.completion_tokens || 0 },
+      contents,
+      fullSystem,
+      text
+    );
+    return text || 'OpenRouter कडून रिकामा प्रतिसाद आला.';
+  },
+
+  async testOpenAIKey(key) {
+    const k = (key || '').trim();
+    if (!k) throw new Error('OpenAI Key रिकामी आहे.');
+    const res = await fetch('https://api.openai.com/v1/models', {
+      headers: { 'Authorization': `Bearer ${k}` }
+    });
+    if (!res.ok) {
+      const d = await res.json().catch(() => ({}));
+      throw new Error(d?.error?.message || `OpenAI HTTP ${res.status}`);
+    }
+    return true;
+  },
+
+  async testAnthropicKey(key) {
+    const k = (key || '').trim();
+    if (!k) throw new Error('Anthropic (Claude) Key रिकामी आहे.');
+    const res = await fetch('https://api.anthropic.com/v1/models', {
+      headers: {
+        'x-api-key': k,
+        'anthropic-version': '2023-06-01',
+        'anthropic-dangerous-direct-browser-access': 'true'
+      }
+    });
+    if (!res.ok) {
+      const d = await res.json().catch(() => ({}));
+      throw new Error(d?.error?.message || `Claude HTTP ${res.status}`);
+    }
+    return true;
   },
 
   async testKey(key) {

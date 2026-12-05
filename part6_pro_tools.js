@@ -299,6 +299,100 @@ const ProTools = {
       .cherry-inline-tbl-chart-head {
         display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; margin-bottom: 8px;
       }
+      /* v37: WhatsApp Group Chat Bubble UI for @Council Multi-Agent Mode */
+      .wa-council-wrap {
+        display: flex; flex-direction: column; gap: 10px; margin-top: 4px;
+      }
+      .wa-council-header {
+        display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+        padding: 7px 11px; border-radius: 12px;
+        background: rgba(197, 138, 249, 0.11); border: 1px solid rgba(197, 138, 249, 0.28);
+        font-size: 11.5px; color: var(--text-secondary);
+      }
+      .wa-council-header strong { color: var(--text-primary); font-size: 12.5px; }
+      .wa-bubble {
+        position: relative; padding: 11px 13px; border-radius: 4px 16px 16px 16px;
+        background: rgba(255, 255, 255, 0.045);
+        border: 1px solid rgba(255, 255, 255, 0.09);
+        border-left: 4px solid var(--agent-color, #4c8df6);
+        box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18);
+        animation: waPopIn 0.22s ease-out;
+      }
+      [data-theme="light"] .wa-bubble {
+        background: #f4f6f9; border-color: rgba(0, 0, 0, 0.08);
+        box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
+      }
+      @keyframes waPopIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+      .wa-bubble-head {
+        display: flex; align-items: center; justify-content: space-between; gap: 6px;
+        margin-bottom: 6px; flex-wrap: wrap;
+      }
+      .wa-agent-id { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+      .wa-agent-name { font-size: 13.5px; font-weight: 700; color: var(--agent-color, #8ab4f8); }
+      .wa-agent-role {
+        font-size: 10.5px; font-weight: 600; padding: 2px 7px; border-radius: 999px;
+        background: rgba(255, 255, 255, 0.07); color: var(--text-secondary);
+      }
+      [data-theme="light"] .wa-agent-role { background: rgba(0, 0, 0, 0.06); }
+      .wa-agent-model { font-size: 10.5px; color: var(--text-muted); font-family: monospace; }
+      .wa-bubble-body { font-size: 14px; line-height: 1.55; }
+      .wa-bubble-body p:first-child { margin-top: 0; }
+      .wa-bubble-body p:last-child { margin-bottom: 0; }
+      .wa-bubble-foot {
+        display: flex; align-items: center; justify-content: space-between; gap: 8px;
+        margin-top: 8px; padding-top: 6px; border-top: 1px dashed rgba(255, 255, 255, 0.08);
+        font-size: 10.5px; color: var(--text-muted);
+      }
+      [data-theme="light"] .wa-bubble-foot { border-top-color: rgba(0, 0, 0, 0.08); }
+      .wa-bubble-mini-btns { display: flex; gap: 6px; }
+      .wa-bubble-mini-btns button {
+        background: none; border: none; color: var(--text-secondary); font-size: 11px;
+        cursor: pointer; padding: 2px 6px; border-radius: 6px;
+      }
+      .wa-bubble-mini-btns button:hover { background: rgba(255,255,255,0.08); color: var(--text-primary); }
+      .wa-fallback-note {
+        margin-top: 6px; font-size: 11px; color: #fbbc04; opacity: 0.9;
+      }
+      .wa-typing-bubble {
+        display: inline-flex; align-items: center; gap: 9px; align-self: flex-start;
+        padding: 9px 14px; border-radius: 4px 16px 16px 16px;
+        background: rgba(255, 255, 255, 0.05);
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        border-left: 4px solid var(--agent-color, #8ab4f8);
+        font-size: 12.5px; font-weight: 600; color: var(--text-primary);
+      }
+      [data-theme="light"] .wa-typing-bubble { background: #eef2f7; border-color: rgba(0,0,0,0.08); }
+      .wa-typing-dots { display: inline-flex; gap: 3px; align-items: center; }
+      .wa-typing-dots span {
+        width: 6px; height: 6px; border-radius: 50%; background: var(--agent-color, #8ab4f8);
+        animation: waBounce 1.1s infinite ease-in-out both;
+      }
+      .wa-typing-dots span:nth-child(2) { animation-delay: 0.16s; }
+      .wa-typing-dots span:nth-child(3) { animation-delay: 0.32s; }
+      @keyframes waBounce { 0%, 80%, 100% { transform: scale(0.55); opacity: 0.4; } 40% { transform: scale(1); opacity: 1; } }
+
+      .wa-verdict-card {
+        margin-top: 4px; padding: 14px 15px; border-radius: 16px;
+        background: linear-gradient(145deg, rgba(253, 214, 99, 0.13), rgba(138, 180, 248, 0.09));
+        border: 1.5px solid rgba(253, 214, 99, 0.45);
+        box-shadow: 0 4px 18px rgba(0, 0, 0, 0.22);
+        animation: waPopIn 0.25s ease-out;
+      }
+      [data-theme="light"] .wa-verdict-card {
+        background: linear-gradient(145deg, rgba(253, 214, 99, 0.18), rgba(26, 115, 232, 0.06));
+        border-color: rgba(217, 154, 0, 0.55);
+      }
+      .wa-verdict-head {
+        display: flex; align-items: center; justify-content: space-between; gap: 8px;
+        margin-bottom: 8px; padding-bottom: 7px; border-bottom: 1px solid rgba(253, 214, 99, 0.28);
+        flex-wrap: wrap;
+      }
+      .wa-verdict-title { font-size: 14.5px; font-weight: 700; color: #fdd663; display: flex; align-items: center; gap: 6px; }
+      [data-theme="light"] .wa-verdict-title { color: #9a6700; }
+      .wa-verdict-foot {
+        margin-top: 10px; padding-top: 7px; border-top: 1px dashed rgba(253, 214, 99, 0.25);
+        font-size: 11.5px; color: var(--text-secondary);
+      }
     `;
     document.head.appendChild(style);
   },
@@ -1326,17 +1420,208 @@ RULES:
   },
 
   /* ==========================================================================
-     7. AI COUNCIL MODE (@Council — 3-Expert Debate: Optimist, Critic, Judge)
+     7. AI COUNCIL MODE (@Council — Multi-Provider WhatsApp Group Chat Debate)
      ========================================================================== */
-  async runCouncilDebate({ question, history = [], userParts = [], extraSystem = '', onStatus = null, onChunk = null, signal = null }) {
+  _buildCouncilRoster() {
+    const api = Store.state.api || {};
+    const hasGemini = GeminiAPI.getOrderedKeys().length > 0;
+    const hasClaude = Boolean((api.anthropicKey || '').trim());
+    const hasOpenAI = Boolean((api.openaiKey || '').trim());
+    const hasOpenRouter = Boolean((api.openRouterKey || '').trim());
+    const claudeModel = (api.anthropicModel || 'claude-3-5-sonnet-latest').trim();
+    const openaiModel = (api.openaiModel || 'gpt-4o-mini').trim();
+    const orModel = (api.openRouterModel || 'openrouter/free').trim();
+    const orShort = orModel.split('/').pop().replace(':free', '');
+
+    let usedOR = false;
+
+    // Agent 1 (Blue): Lead Analyst (मुख्य विश्लेषक)
+    let a1;
+    if (hasGemini) {
+      a1 = { id: 'a1', provider: 'gemini', preset: 'carbon', name: 'Gemini Carbon', role: 'मुख्य विश्लेषक', icon: '🔵', color: '#4c8df6', modelLabel: 'gemini-4-carbon' };
+    } else if (hasClaude) {
+      a1 = { id: 'a1', provider: 'anthropic', model: claudeModel, name: 'Claude', role: 'मुख्य विश्लेषक', icon: '🔵', color: '#4c8df6', modelLabel: claudeModel };
+    } else if (hasOpenAI) {
+      a1 = { id: 'a1', provider: 'openai', model: openaiModel, name: 'ChatGPT', role: 'मुख्य विश्लेषक', icon: '🔵', color: '#4c8df6', modelLabel: openaiModel };
+    } else if (hasOpenRouter) {
+      usedOR = true;
+      a1 = { id: 'a1', provider: 'openrouter', model: orModel, name: `OpenRouter (${orShort})`, role: 'मुख्य विश्लेषक', icon: '🔵', color: '#4c8df6', modelLabel: orModel };
+    } else {
+      a1 = { id: 'a1', provider: 'gemini', preset: 'carbon', name: 'Gemini Carbon', role: 'मुख्य विश्लेषक', icon: '🔵', color: '#4c8df6', modelLabel: 'gemini-4-carbon' };
+    }
+
+    // Agent 2 (Orange): Critic & Risk Analyst (टीकाकार व धोके तपासणारा)
+    let a2;
+    if (hasClaude && a1.provider !== 'anthropic') {
+      a2 = { id: 'a2', provider: 'anthropic', model: claudeModel, name: 'Claude', role: 'टीकाकार व धोके तपासणारा', icon: '🟠', color: '#ff9f43', modelLabel: claudeModel };
+    } else if (hasOpenRouter && !usedOR && hasGemini) {
+      usedOR = true;
+      a2 = { id: 'a2', provider: 'openrouter', model: orModel, name: `OpenRouter (${orShort})`, role: 'टीकाकार व धोके तपासणारा', icon: '🟠', color: '#ff9f43', modelLabel: orModel };
+    } else if (hasGemini) {
+      a2 = { id: 'a2', provider: 'gemini', preset: 'neon', name: 'Gemini Neon', role: 'टीकाकार व धोके तपासणारा', icon: '🟠', color: '#ff9f43', modelLabel: 'gemini-4-neon' };
+    } else if (hasOpenAI && a1.provider !== 'openai') {
+      a2 = { id: 'a2', provider: 'openai', model: openaiModel, name: 'ChatGPT', role: 'टीकाकार व धोके तपासणारा', icon: '🟠', color: '#ff9f43', modelLabel: openaiModel };
+    } else {
+      a2 = { ...a1, id: 'a2', role: 'टीकाकार व धोके तपासणारा', icon: '🟠', color: '#ff9f43' };
+    }
+
+    // Agent 3 (Green): Practical Advisor (व्यावहारिक सल्लागार)
+    let a3;
+    if (hasOpenAI && a1.provider !== 'openai' && a2.provider !== 'openai') {
+      a3 = { id: 'a3', provider: 'openai', model: openaiModel, name: 'ChatGPT', role: 'व्यावहारिक सल्लागार', icon: '🟢', color: '#34c759', modelLabel: openaiModel };
+    } else if (hasOpenRouter && !usedOR) {
+      usedOR = true;
+      a3 = { id: 'a3', provider: 'openrouter', model: orModel, name: `OpenRouter (${orShort})`, role: 'व्यावहारिक सल्लागार', icon: '🟢', color: '#34c759', modelLabel: orModel };
+    } else if (hasGemini) {
+      a3 = { id: 'a3', provider: 'gemini', preset: 'hydrogen', name: 'Gemini Hydrogen', role: 'व्यावहारिक सल्लागार', icon: '🟢', color: '#34c759', modelLabel: 'gemini-4-hydrogen' };
+    } else {
+      a3 = { ...a1, id: 'a3', role: 'व्यावहारिक सल्लागार', icon: '🟢', color: '#34c759' };
+    }
+
+    // Final Judge (Gold Crown): Always Gemini 4 Carbon when Gemini key is available
+    const judge = hasGemini
+      ? { id: 'judge', provider: 'gemini', preset: 'carbon', name: 'Gemini Carbon', role: 'अंतिम न्यायाधीश (Final Verdict)', icon: '👑', color: '#fdd663', modelLabel: 'gemini-4-carbon' }
+      : { ...a1, id: 'judge', role: 'अंतिम न्यायाधीश (Final Verdict)', icon: '👑', color: '#fdd663' };
+
+    const isMultiCompany = new Set([a1.provider, a2.provider, a3.provider]).size > 1;
+    return { agents: [a1, a2, a3], judge, isMultiCompany };
+  },
+
+  getCouncilRosterLabel() {
+    const { agents } = this._buildCouncilRoster();
+    return agents.map((a) => a.name).join(' • ');
+  },
+
+  async _invokeCouncilAgent(agent, { contents, systemInstruction, signal }) {
+    const hasGemini = GeminiAPI.getOrderedKeys().length > 0;
+    try {
+      if (agent.provider === 'anthropic') {
+        const text = await GeminiAPI.callAnthropic({ contents, systemInstruction, model: agent.model, temperature: 0.7, signal });
+        return { text, usedModel: agent.modelLabel, fallbackNote: '' };
+      }
+      if (agent.provider === 'openai') {
+        const text = await GeminiAPI.callOpenAI({ contents, systemInstruction, model: agent.model, temperature: 0.7, signal });
+        return { text, usedModel: agent.modelLabel, fallbackNote: '' };
+      }
+      if (agent.provider === 'openrouter') {
+        const text = await GeminiAPI.callOpenRouterDirect({ contents, systemInstruction, model: agent.model, temperature: 0.7, signal });
+        return { text, usedModel: agent.modelLabel, fallbackNote: '' };
+      }
+      // Default: Gemini with exact preset override (carbon / neon / hydrogen)
+      const text = await GeminiAPI.generateContent({
+        contents,
+        systemInstruction,
+        presetOverride: agent.preset || 'neon',
+        useSearch: false
+      });
+      return { text, usedModel: agent.modelLabel, fallbackNote: '' };
+    } catch (err) {
+      if (err?.name === 'AbortError') throw err;
+      // Graceful fallback to Gemini if external provider (Claude/OpenAI/OpenRouter) fails
+      if (agent.provider !== 'gemini' && hasGemini) {
+        const fbPreset = agent.id === 'a2' ? 'neon' : (agent.id === 'a3' ? 'hydrogen' : 'carbon');
+        const fbModel = GeminiAPI.resolveModel(fbPreset);
+        const text = await GeminiAPI.generateContent({
+          contents,
+          systemInstruction,
+          presetOverride: fbPreset,
+          useSearch: false
+        });
+        return {
+          text,
+          usedModel: fbModel,
+          fallbackNote: `⚠️ ${agent.name} कॉल फेल (${String(err.message || 'error').slice(0, 60)}) — आपोआप ${fbModel} वरून उत्तर दिले.`
+        };
+      }
+      throw err;
+    }
+  },
+
+  renderCouncilGroupHtml(groupState, msgIdx = 0, isStreaming = false) {
+    if (!groupState) return '';
+    const roster = groupState.roster || [];
+    const bubbles = groupState.bubbles || [];
+    const typing = groupState.typing || null;
+    const verdict = groupState.verdict || null;
+    const modeLabel = groupState.isMultiCompany ? 'Multi-Company AI Council' : 'Gemini 3-Model Squad';
+
+    const headerHtml = `
+      <div class="wa-council-header">
+        <div>
+          <strong>👥 ${MD.escapeHtml(modeLabel)}</strong>
+          ${roster.length ? `<div style="margin-top:2px">${roster.map((r) => `${r.icon} ${MD.escapeHtml(r.name)}`).join(' &nbsp;&bull;&nbsp; ')}</div>` : ''}
+        </div>
+        <span class="vault-badge">${bubbles.length}/3 Agents${verdict ? ' • Final ✓' : ''}</span>
+      </div>
+    `;
+
+    const bubblesHtml = bubbles.map((b, bi) => `
+      <div class="wa-bubble" style="--agent-color:${MD.escapeHtml(b.color || '#4c8df6')}">
+        <div class="wa-bubble-head">
+          <div class="wa-agent-id">
+            <span>${MD.escapeHtml(b.icon || '💬')}</span>
+            <span class="wa-agent-name">${MD.escapeHtml(b.name)}</span>
+            <span class="wa-agent-role">${MD.escapeHtml(b.role)}</span>
+          </div>
+          <span class="wa-agent-model">${MD.escapeHtml(b.modelLabel || '')}</span>
+        </div>
+        <div class="wa-bubble-body">${MD.render(b.text || '')}</div>
+        ${b.fallbackNote ? `<div class="wa-fallback-note">${MD.escapeHtml(b.fallbackNote)}</div>` : ''}
+        <div class="wa-bubble-foot">
+          <span>${MD.escapeHtml(b.time || '')}</span>
+          <div class="wa-bubble-mini-btns">
+            <button type="button" onclick="Voice.speak(decodeURIComponent('${encodeURIComponent(b.text || '')}'), 'wa_${msgIdx}_${bi}', this)">🔊 ऐका</button>
+            <button type="button" onclick="ChatUI.copyMsg('${encodeURIComponent(b.text || '')}')">📋 Copy</button>
+          </div>
+        </div>
+      </div>
+    `).join('');
+
+    const typingHtml = (isStreaming && typing)
+      ? `<div class="wa-typing-bubble" style="--agent-color:${MD.escapeHtml(typing.color || '#8ab4f8')}">
+           <span>${MD.escapeHtml(typing.icon || '💬')} ${MD.escapeHtml(typing.name)} is typing...</span>
+           <span class="wa-typing-dots"><span></span><span></span><span></span></span>
+         </div>`
+      : '';
+
+    const verdictHtml = verdict
+      ? `<div class="wa-verdict-card">
+           <div class="wa-verdict-head">
+             <div class="wa-verdict-title">👑 अंतिम निष्कर्ष (Final Verdict)</div>
+             <span class="wa-agent-model">${MD.escapeHtml(verdict.name || 'Gemini Carbon')} (${MD.escapeHtml(verdict.modelLabel || 'gemini-4-carbon')})</span>
+           </div>
+           <div class="wa-bubble-body">${MD.render(verdict.text || '')}</div>
+           ${verdict.fallbackNote ? `<div class="wa-fallback-note">${MD.escapeHtml(verdict.fallbackNote)}</div>` : ''}
+           <div class="wa-verdict-foot">
+             💬 याच चॅटमध्ये पुढचा प्रश्न विचारल्यास हीच ग्रुप चर्चा संदर्भासह पुढे चालू राहील.
+           </div>
+         </div>`
+      : '';
+
+    return `<div class="wa-council-wrap">${headerHtml}${bubblesHtml}${typingHtml}${verdictHtml}</div>`;
+  },
+
+  async runCouncilDebate({ question, history = [], userParts = [], extraSystem = '', onGroupUpdate = null, signal = null }) {
     const q = String(question || '').trim();
+    const { agents, judge, isMultiCompany } = this._buildCouncilRoster();
+    const [a1, a2, a3] = agents;
+
+    const groupState = {
+      isMultiCompany,
+      roster: agents.map((a) => ({ name: a.name, icon: a.icon, role: a.role, color: a.color, modelLabel: a.modelLabel })),
+      bubbles: [],
+      typing: null,
+      verdict: null
+    };
+
     if (!q) {
-      return { text: 'कृपया `@Council` पुढे तुमचा प्रश्न किंवा निर्णय लिहा (उदा. `@Council मी नवीन व्यवसाय सुरू करू का?`).', usage: null };
+      const help = 'कृपया `@Council` पुढे तुमचा प्रश्न किंवा निर्णय लिहा (उदा. `@Council नागपुरात सोलर सिस्टीम बसवणे फायदेशीर ठरेल का?`).';
+      return { text: help, groupState, usage: null, rosterSummary: agents.map((a) => a.name).join(', ') };
     }
 
     const totalUsage = {
-      model: GeminiAPI.resolveModel(),
-      shortLabel: GeminiAPI.resolvePreset().shortLabel,
+      model: judge.modelLabel,
+      shortLabel: isMultiCompany ? 'Multi-AI Council' : 'Gemini Council',
       inputTokens: 0,
       outputTokens: 0,
       thoughtTokens: 0,
@@ -1357,43 +1642,114 @@ RULES:
       if (u.estimated) totalUsage.estimated = true;
     };
 
+    const nowTime = () => new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const emit = () => {
+      if (typeof onGroupUpdate === 'function') {
+        onGroupUpdate({
+          ...groupState,
+          bubbles: [...groupState.bubbles]
+        });
+      }
+    };
+
+    // Build compact prior group-chat context so follow-up questions continue naturally
+    const priorLines = (history || [])
+      .slice(-6, -1)
+      .map((h) => {
+        const who = h.role === 'user' ? 'User' : 'Previous Council Summary';
+        const txt = (h.parts || []).filter((p) => typeof p.text === 'string').map((p) => p.text).join(' ').slice(0, 700);
+        return txt ? `${who}: ${txt}` : '';
+      })
+      .filter(Boolean)
+      .join('\n\n');
+    const priorBlock = priorLines ? `PREVIOUS GROUP DISCUSSION CONTEXT:\n${priorLines}\n\n---\n` : '';
+
     const nonTextParts = (userParts || []).filter((p) => !p.text);
     const makeContents = (promptText) => [{ role: 'user', parts: [...nonTextParts, { text: promptText }] }];
-    const langRule = 'Respond in the exact same language as the user question (if Marathi/Marathish -> natural Devanagari Marathi; if English -> clear English). Keep points crisp, concrete, and non-repetitive.';
+    const langRule = 'Match the exact language of the user question (if Marathi/Marathish -> natural Devanagari Marathi; if English -> clear English). Write like a live WhatsApp group expert message: crisp, direct, 3-5 concrete bullet points, no fluff.';
 
-    // Round 1: Optimist
-    if (onStatus) onStatus('🟢 AI Council (1/3): Optimist तज्ज्ञ फायदे व संधी तपासत आहे...');
-    const optText = await GeminiAPI.generateContent({
-      contents: makeContents(`User Question/Decision:\n${q}\n\nPresent the strongest case IN FAVOR: key opportunities, upside potential, practical advantages, and how to make it succeed (4-6 sharp bullet points).`),
-      systemInstruction: `${extraSystem}\nYou are Expert #1 on the AI Council: THE OPTIMIST (Opportunity & Growth Strategist). ${langRule}`
+    // 1. Agent 1 (Blue): Lead Analyst
+    groupState.typing = { name: a1.name, icon: a1.icon, color: a1.color, role: a1.role };
+    emit();
+    const r1 = await this._invokeCouncilAgent(a1, {
+      contents: makeContents(`${priorBlock}USER QUESTION:\n${q}\n\nYou are speaking FIRST in this 3-expert group chat. Give a sharp, structured core analysis covering key facts, main opportunities, and the central angle to consider.`),
+      systemInstruction: `${extraSystem}\nYou are ${a1.name}, Expert #1 (${a1.role}) in a live group discussion. ${langRule}`,
+      signal
     });
     accumUsage();
-    let draft = `## ⚖️ AI Council — 3-Expert Debate\n\n### 🟢 1. Optimist (संधी व फायदे)\n${optText}\n\n---\n\n*🔴 Critic धोके आणि त्रुटी तपासत आहे...*`;
-    if (onChunk) onChunk(draft);
+    groupState.bubbles.push({
+      id: a1.id, name: a1.name, role: a1.role, icon: a1.icon, color: a1.color,
+      modelLabel: r1.usedModel, text: r1.text, fallbackNote: r1.fallbackNote, time: nowTime()
+    });
+    emit();
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
 
-    // Round 2: Critic
-    if (onStatus) onStatus('🔴 AI Council (2/3): Critic तज्ज्ञ धोके, खर्च व त्रुटी शोधत आहे...');
-    const critText = await GeminiAPI.generateContent({
-      contents: makeContents(`User Question/Decision:\n${q}\n\nOptimist's Arguments:\n${optText}\n\nNow stress-test this ruthlessly as THE CRITIC: expose hidden risks, realistic costs, blind spots, failure modes, and flaws in the Optimist's case (4-6 sharp bullet points).`),
-      systemInstruction: `${extraSystem}\nYou are Expert #2 on the AI Council: THE CRITIC (Red-Team Risk Analyst). Be candid, realistic, and never sycophantic. ${langRule}`
+    // 2. Agent 2 (Orange): Critic & Risk Analyst (reads Agent 1!)
+    groupState.typing = { name: a2.name, icon: a2.icon, color: a2.color, role: a2.role };
+    emit();
+    const r2 = await this._invokeCouncilAgent(a2, {
+      contents: makeContents(`${priorBlock}USER QUESTION:\n${q}\n\n${a1.name} (${a1.role}) JUST SAID:\n${r1.text}\n\nNow react directly to ${a1.name}'s message in this group chat! Point out what ${a1.name} missed, hidden risks, real-world costs, edge cases, or counter-arguments candidly.`),
+      systemInstruction: `${extraSystem}\nYou are ${a2.name}, Expert #2 (${a2.role}) in a live group discussion. Directly reference and challenge ${a1.name}'s points honestly without flattery. ${langRule}`,
+      signal
     });
     accumUsage();
-    draft = `## ⚖️ AI Council — 3-Expert Debate\n\n### 🟢 1. Optimist (संधी व फायदे)\n${optText}\n\n---\n\n### 🔴 2. Critic (धोके, मर्यादा व त्रुटी)\n${critText}\n\n---\n\n*⚖️ Final Judge अंतिम संतुलित निर्णय देत आहे...*`;
-    if (onChunk) onChunk(draft);
+    groupState.bubbles.push({
+      id: a2.id, name: a2.name, role: a2.role, icon: a2.icon, color: a2.color,
+      modelLabel: r2.usedModel, text: r2.text, fallbackNote: r2.fallbackNote, time: nowTime()
+    });
+    emit();
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
 
-    // Round 3: Final Judge
-    if (onStatus) onStatus('⚖️ AI Council (3/3): Final Judge अंतिम संतुलित निर्णय तयार करत आहे...');
-    const judgeText = await GeminiAPI.generateContent({
-      contents: makeContents(`User Question/Decision:\n${q}\n\n--- OPTIMIST ---\n${optText}\n\n--- CRITIC ---\n${critText}\n\nDeliver the FINAL BALANCED VERDICT: weigh both sides objectively, declare a clear recommendation (Go / Go with Conditions / Wait / Avoid), and give 3 concrete next action steps.`),
-      systemInstruction: `${extraSystem}\nYou are Expert #3 on the AI Council: THE FINAL JUDGE. Synthesize both views into one decisive, practical, balanced verdict. ${langRule}`
+    // 3. Agent 3 (Green): Practical Advisor (reads Agent 1 & Agent 2!)
+    groupState.typing = { name: a3.name, icon: a3.icon, color: a3.color, role: a3.role };
+    emit();
+    const r3 = await this._invokeCouncilAgent(a3, {
+      contents: makeContents(`${priorBlock}USER QUESTION:\n${q}\n\n${a1.name} (${a1.role}) SAID:\n${r1.text}\n\n${a2.name} (${a2.role}) REPLIED:\n${r2.text}\n\nNow weigh in as the Practical Advisor in this group chat! Respond to both ${a1.name} and ${a2.name}, bridge their disagreement, and suggest realistic, actionable steps or smarter alternatives for the user.`),
+      systemInstruction: `${extraSystem}\nYou are ${a3.name}, Expert #3 (${a3.role}) in a live group discussion. Reference both prior speakers naturally and focus on hands-on practical execution. ${langRule}`,
+      signal
     });
     accumUsage();
+    groupState.bubbles.push({
+      id: a3.id, name: a3.name, role: a3.role, icon: a3.icon, color: a3.color,
+      modelLabel: r3.usedModel, text: r3.text, fallbackNote: r3.fallbackNote, time: nowTime()
+    });
+    emit();
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
 
-    const finalText = `## ⚖️ AI Council — 3-Expert Debate\n\n### 🟢 1. Optimist (संधी व फायदे)\n${optText}\n\n---\n\n### 🔴 2. Critic (धोके, मर्यादा व त्रुटी)\n${critText}\n\n---\n\n### ⚖️ 3. Final Judge (अंतिम संतुलित निर्णय)\n${judgeText}`;
-    if (onChunk) onChunk(finalText);
-    return { text: finalText, usage: totalUsage };
+    // 4. Final Judge (Crown — Gemini 4 Carbon)
+    groupState.typing = { name: `${judge.name} (Final Verdict)`, icon: judge.icon, color: judge.color, role: judge.role };
+    emit();
+    const rJudge = await this._invokeCouncilAgent(judge, {
+      contents: makeContents(`${priorBlock}USER QUESTION:\n${q}\n\n--- ${a1.name} (${a1.role}) ---\n${r1.text}\n\n--- ${a2.name} (${a2.role}) ---\n${r2.text}\n\n--- ${a3.name} (${a3.role}) ---\n${r3.text}\n\nDeliver the FINAL SUMMARY VERDICT:\n1. Clear Decision / Recommendation (एक स्पष्ट निर्णय)\n2. Why (दोन्ही बाजूंचा समतोल सारांश)\n3. Top 3 Concrete Next Steps`),
+      systemInstruction: `${extraSystem}\nYou are ${judge.name}, the Final Judge summarizing this 3-expert group debate into one crisp, balanced, decisive verdict card. ${langRule}`,
+      signal
+    });
+    accumUsage();
+    groupState.typing = null;
+    groupState.verdict = {
+      name: judge.name,
+      modelLabel: rJudge.usedModel,
+      text: rJudge.text,
+      fallbackNote: rJudge.fallbackNote,
+      time: nowTime()
+    };
+    emit();
+
+    // Full Markdown transcript stored in aiMsg.text for Copy / Offline Vault / Notebook / Follow-up History
+    const fullMarkdown = [
+      `## 👥 AI Council Group Discussion`,
+      `### ${a1.icon} ${a1.name} (${a1.role})\n${r1.text}`,
+      `### ${a2.icon} ${a2.name} (${a2.role})\n${r2.text}`,
+      `### ${a3.icon} ${a3.name} (${a3.role})\n${r3.text}`,
+      `### 👑 अंतिम निष्कर्ष (Final Verdict — ${judge.name})\n${rJudge.text}`
+    ].join('\n\n---\n\n');
+
+    return {
+      text: fullMarkdown,
+      groupState,
+      usage: totalUsage,
+      rosterSummary: agents.map((a) => a.name).join(' • ')
+    };
   },
 
   /* ==========================================================================
@@ -1612,6 +1968,8 @@ RULES:
         stateCopy.api.primaryKey = '';
         stateCopy.api.secondaryKey = '';
         stateCopy.api.openRouterKey = '';
+        stateCopy.api.openaiKey = '';
+        stateCopy.api.anthropicKey = '';
       }
 
       // Include Offline Vault & Notebook text sources from IndexedDB (skip huge raw binaries > 2MB per item)
@@ -1672,11 +2030,15 @@ RULES:
       const keepPrimary = Store.state.api.primaryKey;
       const keepSecondary = Store.state.api.secondaryKey;
       const keepOR = Store.state.api.openRouterKey;
+      const keepOAI = Store.state.api.openaiKey;
+      const keepAnt = Store.state.api.anthropicKey;
 
       Store.state = { ...createDefaultState(), ...restoredState };
       if (!Store.state.api.primaryKey) Store.state.api.primaryKey = keepPrimary;
       if (!Store.state.api.secondaryKey) Store.state.api.secondaryKey = keepSecondary;
       if (!Store.state.api.openRouterKey) Store.state.api.openRouterKey = keepOR;
+      if (!Store.state.api.openaiKey) Store.state.api.openaiKey = keepOAI;
+      if (!Store.state.api.anthropicKey) Store.state.api.anthropicKey = keepAnt;
       Store.save();
 
       if (Array.isArray(decrypted.vault)) {

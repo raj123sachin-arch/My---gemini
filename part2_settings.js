@@ -76,7 +76,7 @@ const SettingsUI = {
               <i data-lucide="user-round"></i>
               <div>
                 <div class="settings-label">Manage account</div>
-                <div class="settings-desc">${keyCount ? `${keyCount} API key${keyCount > 1 ? 's' : ''} configured` : 'Add Primary & Backup Gemini API keys'}</div>
+                <div class="settings-desc">${keyCount ? `${keyCount} Gemini key${keyCount > 1 ? 's' : ''}` : 'Add Gemini Key'} &bull; Multi-Provider (OpenAI, Claude, OpenRouter)</div>
               </div>
             </div>
             <i data-lucide="chevron-right" style="width:18px;height:18px;color:var(--text-secondary)"></i>
@@ -281,7 +281,7 @@ const SettingsUI = {
   /* ---------- 1. MANAGE ACCOUNT & DUAL API KEYS ---------- */
   _renderAccount() {
     const { name, initial, avatarColor } = Store.state.profile;
-    const { primaryKey, secondaryKey, activeSlot, autoFallback, modelPreset, liveModel, thinkingLevel } = Store.state.api;
+    const { primaryKey, secondaryKey, activeSlot, autoFallback, modelPreset, liveModel, thinkingLevel, openaiKey, openaiModel, anthropicKey, anthropicModel, openRouterKey, openRouterModel } = Store.state.api;
     const activeChatPreset = GeminiAPI.resolvePreset(modelPreset).id;
     const activeLiveId = liveModel || 'gemini-3.8-live';
     const activeThink = thinkingLevel || 'high';
@@ -383,6 +383,54 @@ const SettingsUI = {
 
           <button class="btn btn-primary btn-block" onclick="SettingsUI.saveAccount()">Save Account, Keys &amp; Models</button>
         </div>
+
+        <div class="card">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px;flex-wrap:wrap">
+            <div style="font-size:15px;font-weight:600">🤝 Multi-Provider API Keys (@Council)</div>
+            <span class="vault-badge">${(openaiKey || anthropicKey || openRouterKey) ? 'Multi-Company Ready' : 'Gemini Squad Mode'}</span>
+          </div>
+          <div style="font-size:12.5px;color:var(--text-secondary);margin-bottom:14px;line-height:1.45">
+            पर्यायी (Optional) — या Keys टाकल्यास <code>@Council</code> मध्ये Gemini, Claude आणि ChatGPT आमने-सामने चर्चा करतील. न टाकल्यास Gemini चेच ३ मॉडेल्स (Carbon, Neon, Hydrogen) चर्चा करतील.
+          </div>
+
+          <div class="field">
+            <label>🟠 Anthropic (Claude) API Key (Optional)</label>
+            <div style="display:flex;gap:8px">
+              <input id="acc-anthropic-key" type="password" class="input" value="${MD.escapeHtml(anthropicKey || '')}" placeholder="sk-ant-api03-..." />
+              <button type="button" class="btn btn-secondary btn-sm" onclick="SettingsUI.testProviderKey('anthropic')">Test</button>
+            </div>
+          </div>
+          <div class="field">
+            <label>Claude Model ID</label>
+            <input id="acc-anthropic-model" class="input" value="${MD.escapeHtml(anthropicModel || 'claude-3-5-sonnet-latest')}" placeholder="claude-3-5-sonnet-latest किंवा claude-sonnet-4-20250514" />
+          </div>
+
+          <div class="field" style="margin-top:14px">
+            <label>🟢 OpenAI (ChatGPT) API Key (Optional)</label>
+            <div style="display:flex;gap:8px">
+              <input id="acc-openai-key" type="password" class="input" value="${MD.escapeHtml(openaiKey || '')}" placeholder="sk-proj-..." />
+              <button type="button" class="btn btn-secondary btn-sm" onclick="SettingsUI.testProviderKey('openai')">Test</button>
+            </div>
+          </div>
+          <div class="field">
+            <label>OpenAI Model ID</label>
+            <input id="acc-openai-model" class="input" value="${MD.escapeHtml(openaiModel || 'gpt-4o-mini')}" placeholder="gpt-4o-mini किंवा gpt-4o" />
+          </div>
+
+          <div class="field" style="margin-top:14px">
+            <label>⚡ OpenRouter API Key (Optional — Free &amp; Paid Models)</label>
+            <div style="display:flex;gap:8px">
+              <input id="acc-openrouter-key" type="password" class="input" value="${MD.escapeHtml(openRouterKey || '')}" placeholder="sk-or-v1-..." />
+              <button type="button" class="btn btn-secondary btn-sm" onclick="SettingsUI.testProviderKey('openrouter')">Test</button>
+            </div>
+          </div>
+          <div class="field">
+            <label>OpenRouter Model ID</label>
+            <input id="acc-openrouter-model" class="input" value="${MD.escapeHtml(openRouterModel || 'openrouter/free')}" placeholder="openrouter/free, anthropic/claude-3.5-sonnet, openai/gpt-4o-mini" />
+          </div>
+
+          <button type="button" class="btn btn-primary btn-block" onclick="SettingsUI.saveAccount()">Save All Multi-Provider Keys</button>
+        </div>
       </div>
     `;
   },
@@ -407,9 +455,44 @@ const SettingsUI = {
     if (liveSel) Store.state.api.liveModel = liveSel;
     const thinkSel = document.getElementById('acc-thinking-level')?.value;
     if (thinkSel) Store.state.api.thinkingLevel = thinkSel;
+    const oaiKeyEl = document.getElementById('acc-openai-key');
+    if (oaiKeyEl) Store.state.api.openaiKey = oaiKeyEl.value.trim();
+    const oaiModEl = document.getElementById('acc-openai-model');
+    if (oaiModEl && oaiModEl.value.trim()) Store.state.api.openaiModel = oaiModEl.value.trim();
+    const antKeyEl = document.getElementById('acc-anthropic-key');
+    if (antKeyEl) Store.state.api.anthropicKey = antKeyEl.value.trim();
+    const antModEl = document.getElementById('acc-anthropic-model');
+    if (antModEl && antModEl.value.trim()) Store.state.api.anthropicModel = antModEl.value.trim();
+    const orKeyEl = document.getElementById('acc-openrouter-key');
+    if (orKeyEl) Store.state.api.openRouterKey = orKeyEl.value.trim();
+    const orModEl = document.getElementById('acc-openrouter-model');
+    if (orModEl && orModEl.value.trim()) Store.state.api.openRouterModel = orModEl.value.trim();
     Store.save();
     App.renderProfileBadge();
     App.toast('Account, API keys & Gemini 4 models saved!');
+  },
+
+  async testProviderKey(provider) {
+    try {
+      if (provider === 'openai') {
+        const k = document.getElementById('acc-openai-key')?.value.trim();
+        App.toast('OpenAI Key तपासत आहे...');
+        await GeminiAPI.testOpenAIKey(k);
+        App.toast('✓ OpenAI (ChatGPT) Key वैध आहे!');
+      } else if (provider === 'anthropic') {
+        const k = document.getElementById('acc-anthropic-key')?.value.trim();
+        App.toast('Claude Key तपासत आहे...');
+        await GeminiAPI.testAnthropicKey(k);
+        App.toast('✓ Anthropic (Claude) Key वैध आहे!');
+      } else if (provider === 'openrouter') {
+        const k = document.getElementById('acc-openrouter-key')?.value.trim();
+        App.toast('OpenRouter Key तपासत आहे...');
+        await GeminiAPI.testOpenRouterKey(k);
+        App.toast('✓ OpenRouter Key वैध आहे!');
+      }
+    } catch (err) {
+      App.toast(`❌ Key एरर: ${err.message}`, 4500);
+    }
   },
 
   async testApiKey(inputId) {
@@ -1189,6 +1272,9 @@ const SettingsUI = {
     // Exclude raw API keys from backup file for security
     copy.api.primaryKey = '';
     copy.api.secondaryKey = '';
+    copy.api.openaiKey = '';
+    copy.api.anthropicKey = '';
+    copy.api.openRouterKey = '';
     this._downloadJson(copy, `gemini-personal-backup-${new Date().toISOString().slice(0, 10)}.json`);
     App.toast('Backup JSON downloaded (keys excluded for safety)');
   },
