@@ -29,6 +29,65 @@ jobs:
       - name: Prepare web assets into www/
         run: npm run prepare:www
 
+      - name: Bundle Offline Vendor Libraries into www/vendor/ (Zero-CDN APK)
+        run: |
+          node << 'EOF'
+          const fs = require('fs');
+          const path = require('path');
+          const { execSync } = require('child_process');
+
+          const vendorDir = 'www/vendor';
+          const fontsDir = path.join(vendorDir, 'fonts');
+          fs.mkdirSync(fontsDir, { recursive: true });
+
+          const assets = [
+            { url: 'https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js', file: 'lucide.min.js' },
+            { url: 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css', file: 'leaflet.css' },
+            { url: 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js', file: 'leaflet.js' },
+            { url: 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js', file: 'xlsx.full.min.js' },
+            { url: 'https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js', file: 'chart.umd.min.js' },
+            { url: 'https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css', file: 'katex.min.css' },
+            { url: 'https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js', file: 'katex.min.js' },
+            { url: 'https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.10.0/build/highlight.min.js', file: 'highlight.min.js' }
+          ];
+
+          const idxPath = 'www/index.html';
+          let html = fs.readFileSync(idxPath, 'utf8');
+          let bundled = 0;
+
+          for (const a of assets) {
+            const dest = path.join(vendorDir, a.file);
+            try {
+              execSync(`curl -fsSL --retry 3 --max-time 25 "${a.url}" -o "${dest}"`, { stdio: 'ignore' });
+              if (fs.existsSync(dest) && fs.statSync(dest).size > 500) {
+                html = html.split(a.url).join('./vendor/' + a.file);
+                bundled++;
+              }
+            } catch (e) {
+              console.log('Fallback to CDN for:', a.file);
+            }
+          }
+
+          // Download KaTeX woff2 fonts referenced inside katex.min.css so offline math renders with exact glyphs
+          const katexCssPath = path.join(vendorDir, 'katex.min.css');
+          if (fs.existsSync(katexCssPath)) {
+            const cssTxt = fs.readFileSync(katexCssPath, 'utf8');
+            const fontMatches = [...new Set((cssTxt.match(/fonts\/[A-Za-z0-9_-]+\.woff2/g) || []))];
+            for (const rel of fontMatches) {
+              const fname = path.basename(rel);
+              const fDest = path.join(fontsDir, fname);
+              const fUrl = 'https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/' + rel;
+              try {
+                execSync(`curl -fsSL --retry 2 --max-time 15 "${fUrl}" -o "${fDest}"`, { stdio: 'ignore' });
+              } catch (_) {}
+            }
+            console.log(`Bundled ${fontMatches.length} KaTeX offline fonts.`);
+          }
+
+          fs.writeFileSync(idxPath, html, 'utf8');
+          console.log(`Bundled ${bundled}/${assets.length} offline vendor libraries into www/vendor/!`);
+          EOF
+
       - name: Inject Native Android TTS Bridge Shim into www/index.html
         run: |
           node << 'EOF'
@@ -294,41 +353,19 @@ jobs:
           const { execSync } = require('child_process');
 
           const resBase = 'android/app/src/main/res';
-          const xhdpiDir = path.join(resBase, 'drawable-xhdpi');
+          const xxxhdpiDir = path.join(resBase, 'drawable-xxxhdpi');
           const drwDir = path.join(resBase, 'drawable');
-          fs.mkdirSync(xhdpiDir, { recursive: true });
+          fs.mkdirSync(xxxhdpiDir, { recursive: true });
           fs.mkdirSync(drwDir, { recursive: true });
 
-          // Always use a REAL PNG file in drawable-xhdpi (never an adaptive-icon XML inside <bitmap>!)
+          // Put real 512px PNG into drawable-xxxhdpi -> Android natively renders it at exact 128dp on all densities!
           const srcIcon = fs.existsSync('icon-512.png') ? 'icon-512.png' : (fs.existsSync('icon-192.png') ? 'icon-192.png' : null);
-          const splashPng = path.join(xhdpiDir, 'lavanya_splash_logo.png');
+          const splashPng = path.join(xxxhdpiDir, 'lavanya_splash_logo.png');
 
           let hasSplashPng = false;
           if (srcIcon) {
-            let hasConvert = false;
-            try {
-              execSync('command -v convert', { stdio: 'ignore' });
-              hasConvert = true;
-            } catch (e) {}
-
-            if (hasConvert) {
-              try {
-                // 224x224 at xhdpi = 112dp x 112dp with clean rounded corners on transparent background
-                execSync(
-                  `convert "${srcIcon}" -filter Lanczos -resize 224x224! ` +
-                  `\\( +clone -alpha extract -draw "fill black polygon 0,0 0,48 48,0 fill white circle 48,48 48,0" ` +
-                  `\\( +clone -flip \\) -compose Multiply -composite \\( +clone -flop \\) -compose Multiply -composite \\) ` +
-                  `-alpha off -compose CopyOpacity -composite "${splashPng}"`
-                );
-                hasSplashPng = fs.existsSync(splashPng) && fs.statSync(splashPng).size > 500;
-              } catch (err) {
-                fs.copyFileSync(srcIcon, splashPng);
-                hasSplashPng = true;
-              }
-            } else {
-              fs.copyFileSync(srcIcon, splashPng);
-              hasSplashPng = true;
-            }
+            fs.copyFileSync(srcIcon, splashPng);
+            hasSplashPng = fs.existsSync(splashPng) && fs.statSync(splashPng).size > 500;
           }
 
           if (hasSplashPng) {
@@ -367,10 +404,33 @@ jobs:
           node << 'EOF'
           const fs = require('fs');
           const path = require('path');
-          const actFile = path.join('android/app/src/main/java/com/sachin/cherryai', 'MainActivity.java');
+          let appPkg = 'com.sachin.lavanyaai';
+          try {
+            const capCfg = JSON.parse(fs.readFileSync('capacitor.config.json', 'utf8'));
+            if (capCfg && capCfg.appId) appPkg = String(capCfg.appId).trim();
+          } catch (_) {}
+          let actFile = path.join('android/app/src/main/java', ...appPkg.split('.'), 'MainActivity.java');
+          if (!fs.existsSync(actFile)) {
+            // Auto-locate MainActivity.java anywhere under android/app/src/main/java
+            const walk = (d) => {
+              if (!fs.existsSync(d)) return null;
+              for (const ent of fs.readdirSync(d, { withFileTypes: true })) {
+                const full = path.join(d, ent.name);
+                if (ent.isDirectory()) { const r = walk(full); if (r) return r; }
+                else if (ent.name === 'MainActivity.java') return full;
+              }
+              return null;
+            };
+            const found = walk('android/app/src/main/java');
+            if (found) {
+              actFile = found;
+              const relDir = path.relative('android/app/src/main/java', path.dirname(found));
+              appPkg = relDir.split(path.sep).join('.');
+            }
+          }
           if (fs.existsSync(actFile)) {
             const javaCode = [
-              'package com.sachin.cherryai;',
+              'package ' + appPkg + ';',
               '',
               'import android.app.Activity;',
               'import android.content.Intent;',
