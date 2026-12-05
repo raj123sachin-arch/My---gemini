@@ -48,7 +48,10 @@ jobs:
             { url: 'https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js', file: 'chart.umd.min.js' },
             { url: 'https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css', file: 'katex.min.css' },
             { url: 'https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js', file: 'katex.min.js' },
-            { url: 'https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.10.0/build/highlight.min.js', file: 'highlight.min.js' }
+            { url: 'https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.10.0/build/highlight.min.js', file: 'highlight.min.js' },
+            { url: 'https://unpkg.com/react@18.3.1/umd/react.production.min.js', file: 'react.production.min.js' },
+            { url: 'https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js', file: 'react-dom.production.min.js' },
+            { url: 'https://unpkg.com/@babel/standalone@7.26.4/babel.min.js', file: 'babel.min.js' }
           ];
 
           const idxPath = 'www/index.html';
@@ -340,8 +343,14 @@ jobs:
             ].join('\n');
             xml = xml.replace('</activity>', shareIntent + '        </activity>');
           }
+          // Disable Android Auto Backup so chats/data are never uploaded automatically to Google Drive
+          if (/android:allowBackup="[^"]*"/.test(xml)) {
+            xml = xml.replace(/android:allowBackup="[^"]*"/, 'android:allowBackup="false"');
+          } else {
+            xml = xml.replace('<application', '<application android:allowBackup="false"');
+          }
           fs.writeFileSync(mp, xml, 'utf8');
-          console.log('AndroidManifest.xml patched with TTS_SERVICE query!');
+          console.log('AndroidManifest.xml patched (allowBackup=false, TTS_SERVICE query, Share intents)!');
           EOF
 
       - name: Configure Crash-Proof Branded Splash Screen (Real PNG Bitmap)
@@ -638,6 +647,7 @@ jobs:
               '    private static final String VAULT_ALIAS = "lavanya_ai_master_key_v1";',
               '    private static final String VAULT_PREFS = "lavanya_secure_vault_v1";',
               '    private static final String VAULT_BLOB_KEY = "enc_secrets_v1";',
+              '    private final Object vaultLock = new Object();',
               '',
               '    private SecretKey getOrCreateVaultKey() throws Exception {',
               '        KeyStore ks = KeyStore.getInstance("AndroidKeyStore");',
@@ -675,6 +685,7 @@ jobs:
               '        @JavascriptInterface',
               '        public boolean saveSecrets(String plainJson) {',
               '            if (Build.VERSION.SDK_INT < 23 || plainJson == null) return false;',
+              '            synchronized (vaultLock) {',
               '            try {',
               '                SecretKey key = getOrCreateVaultKey();',
               '                Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");',
@@ -690,11 +701,13 @@ jobs:
               '            } catch (Throwable t) {',
               '                return false;',
               '            }',
+              '            }',
               '        }',
               '',
               '        @JavascriptInterface',
               '        public String loadSecrets() {',
               '            if (Build.VERSION.SDK_INT < 23) return "{}";',
+              '            synchronized (vaultLock) {',
               '            try {',
               '                SharedPreferences sp = getApplicationContext().getSharedPreferences(VAULT_PREFS, Context.MODE_PRIVATE);',
               '                String b64 = sp.getString(VAULT_BLOB_KEY, null);',
@@ -712,6 +725,7 @@ jobs:
               '                return new String(plain, StandardCharsets.UTF_8);',
               '            } catch (Throwable t) {',
               '                return "{}";',
+              '            }',
               '            }',
               '        }',
               '',
