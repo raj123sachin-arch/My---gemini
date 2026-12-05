@@ -1413,7 +1413,7 @@ const SettingsUI = {
           <div style="font-weight:600;color:var(--text-primary);margin-bottom:6px">समर्थित फाईल फॉरमॅट्स (Supported Formats):</div>
           <div>1. <strong>Google Takeout HTML:</strong> <code>MyActivity.html</code> (Gemini Apps Activity)</div>
           <div>2. <strong>Google Takeout JSON:</strong> <code>MyActivity.json</code> (Gemini Apps Activity)</div>
-          <div>3. <strong>Cherry AI / ChatGPT JSON:</strong> <code>conversations.json</code> किंवा Cherry बॅकअप</div>
+          <div>3. <strong>Lavanya AI / ChatGPT JSON:</strong> <code>conversations.json</code> किंवा Lavanya बॅकअप</div>
         </div>
       </div>
     `;

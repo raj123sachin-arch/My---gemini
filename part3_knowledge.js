@@ -14,7 +14,7 @@ const STUDENT_FEATURE_CARDS = [
   {
     id: 'live',
     wide: false,
-    label: 'Research with Cherry Live',
+    label: 'Research with Lavanya Live',
     thumb: "data:image/jpeg;base64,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",
     action: 'live'
   },
@@ -1227,7 +1227,7 @@ Return ONLY a valid JSON array of objects with exact keys "speaker" ("Host 1" or
   openWebLinkSourceModal() {
     App.openModal('Add Web Link Source', `
       <div style="font-size:12.5px;color:var(--text-secondary);margin-bottom:10px;line-height:1.45">
-        कोणत्याही लेखाची किंवा वेबसाईटची लिंक टाका — Cherry सर्चद्वारे त्यातील महत्त्वाची माहिती काढून नोटबुकमध्ये सोर्स म्हणून सेव्ह करेल.
+        कोणत्याही लेखाची किंवा वेबसाईटची लिंक टाका — Lavanya सर्चद्वारे त्यातील महत्त्वाची माहिती काढून नोटबुकमध्ये सोर्स म्हणून सेव्ह करेल.
       </div>
       <div class="field">
         <label>Website URL</label>
@@ -1319,7 +1319,7 @@ Return ONLY a valid JSON array of objects with exact keys "speaker" ("Host 1" or
   openYouTubeSourceModal() {
     App.openModal('Add YouTube Video Source', `
       <div style="font-size:12.5px;color:var(--text-secondary);margin-bottom:10px;line-height:1.45">
-        कोणत्याही YouTube व्हिडिओची लिंक पेस्ट करा — Cherry व्हिडिओचं नाव, चॅनेल, वर्णन आणि मुख्य मुद्दे काढून नोटबुकमध्ये सेव्ह करेल.
+        कोणत्याही YouTube व्हिडिओची लिंक पेस्ट करा — Lavanya व्हिडिओचं नाव, चॅनेल, वर्णन आणि मुख्य मुद्दे काढून नोटबुकमध्ये सेव्ह करेल.
       </div>
       <div class="field">
         <label>YouTube Video URL</label>
@@ -1814,7 +1814,7 @@ RULES:
       },
       {
         id: 'conn_notebook',
-        name: 'Cherry Notebook',
+        name: 'Lavanya Notebook',
         desc: nbCount > 0 ? `${nbCount} notebook(s) ready for source-grounded Q&A and Studio.` : 'Organise PDFs & notes for source-grounded answers.',
         icon: 'book-open',
         bg: '#1b2848',
@@ -1865,7 +1865,7 @@ RULES:
       {
         id: 'conn_tasks',
         name: 'Scheduled Auto-Runner',
-        desc: 'Automatically run due routines while Cherry AI is open.',
+        desc: 'Automatically run due routines while Lavanya AI is open.',
         icon: 'clock',
         bg: '#352b14',
         color: '#fdd663',
@@ -1910,7 +1910,7 @@ RULES:
     return `
       <div class="cust-page-head">
         <h1 class="cust-page-title">Skills</h1>
-        <div class="cust-page-sub">Tell Cherry how you like things done</div>
+        <div class="cust-page-sub">Tell Lavanya how you like things done</div>
       </div>
 
       <button type="button" class="cust-section-toggle" onclick="KnowledgeUI.skillsActiveOpen=!KnowledgeUI.skillsActiveOpen;KnowledgeUI.renderGems()">
@@ -2031,7 +2031,7 @@ RULES:
     return `
       <div class="cust-page-head">
         <h1 class="cust-page-title">Customise your chats</h1>
-        <div class="cust-page-sub">Tailor Cherry to work the way that you do</div>
+        <div class="cust-page-sub">Tailor Lavanya to work the way that you do</div>
       </div>
 
       ${(everyday.length > 0 || showQuickTools) ? `
@@ -2105,7 +2105,7 @@ RULES:
       color: d.color,
       icon: d.icon,
       active: true,
-      author: 'Cherry',
+      author: 'Lavanya',
       builtin: false
     });
     Store.save();
@@ -2216,7 +2216,7 @@ RULES:
       <button type="button" class="cust-pop-item" onclick="KnowledgeUI.openCreateWithCherryModal()">
         <i data-lucide="sparkles"></i>
         <div>
-          <div class="cust-pop-title">Create with Cherry</div>
+          <div class="cust-pop-title">Create with Lavanya</div>
           <div class="cust-pop-sub">Describe your goal</div>
         </div>
       </button>
@@ -2235,9 +2235,9 @@ RULES:
 
   openCreateWithCherryModal() {
     App.closeAllSheets();
-    App.openModal('Create skill with Cherry', `
+    App.openModal('Create skill with Lavanya', `
       <div style="font-size:13.5px;color:var(--text-secondary);margin-bottom:12px;line-height:1.5">
-        तुला कोणत्या कामासाठी खास स्किल (Skill) हवंय ते साध्या शब्दांत सांग — Cherry स्वतः त्याचं नाव आणि पूर्ण सिस्टीम नियम (Instructions) तयार करून देईल.
+        तुला कोणत्या कामासाठी खास स्किल (Skill) हवंय ते साध्या शब्दांत सांग — Lavanya स्वतः त्याचं नाव आणि पूर्ण सिस्टीम नियम (Instructions) तयार करून देईल.
       </div>
       <div class="field">
         <label>तुझं उद्दिष्ट (Goal)</label>
@@ -2258,7 +2258,7 @@ RULES:
     if (!goal) return App.toast('आधी तुझं उद्दिष्ट लिहा.');
 
     if (btn) btn.disabled = true;
-    if (statusEl) statusEl.textContent = 'Cherry स्किल तयार करत आहे...';
+    if (statusEl) statusEl.textContent = 'Lavanya स्किल तयार करत आहे...';
 
     try {
       const prompt = `You design reusable AI Skills (system personas). Based on the user's goal below, return ONLY valid JSON with these exact keys:
@@ -2700,7 +2700,7 @@ ${goal}`;
       <div class="prompt-dock" style="background:transparent">
         <div class="prompt-capsule studio-capsule">
           <button type="button" class="icon-btn sm" title="Upload PDF / Photo" onclick="document.getElementById('stu-lab-file-in')?.click()"><i data-lucide="plus"></i></button>
-          <textarea id="student-topic-input" class="prompt-textarea" rows="1" placeholder="Ask Cherry to teach any topic..." oninput="KnowledgeUI.syncStudentPromptBtn(this)" onkeydown="if(event.key==='Enter'&&!event.shiftKey&&window.innerWidth>=768){event.preventDefault();KnowledgeUI.startGuidedTopic();}"></textarea>
+          <textarea id="student-topic-input" class="prompt-textarea" rows="1" placeholder="Ask Lavanya to teach any topic..." oninput="KnowledgeUI.syncStudentPromptBtn(this)" onkeydown="if(event.key==='Enter'&&!event.shiftKey&&window.innerWidth>=768){event.preventDefault();KnowledgeUI.startGuidedTopic();}"></textarea>
           <button type="button" class="icon-btn sm" title="Voice input" onclick="KnowledgeUI.toggleStudentMic()"><i data-lucide="mic"></i></button>
           <button type="button" class="prompt-send-btn live-idle" id="btn-stu-primary" data-mode="live" title="Live Voice / Start Studying" onclick="KnowledgeUI.handleStudentPrimaryAction()">
             <i data-lucide="audio-lines"></i>

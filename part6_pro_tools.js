@@ -796,7 +796,7 @@ RULES:
         </select>
       </div>
       <div style="font-size:11.5px;color:var(--text-muted);line-height:1.45">
-        टीप: मोठ्या लाँग रेकॉर्डिंगसाठी (6 MB पेक्षा जास्त) Cherry आपोआप Gemini Files API वापरते, त्यामुळे लांब भाषणेही सहज प्रोसेस होतात.
+        टीप: मोठ्या लाँग रेकॉर्डिंगसाठी (6 MB पेक्षा जास्त) Lavanya आपोआप Gemini Files API वापरते, त्यामुळे लांब भाषणेही सहज प्रोसेस होतात.
       </div>
     `);
   },
@@ -996,7 +996,7 @@ RULES:
 
     App.openModal('📄 Document & Form Helper', `
       <div style="font-size:12.5px;color:var(--text-secondary);margin-bottom:10px;line-height:1.45">
-        अर्ज, पावती, बिल, सरकारी फॉर्म किंवा PDF स्कॅन करा — Cherry त्यातील डेटा तक्त्यात (Table) काढेल आणि अर्ज कसा भरायचा ते सोप्या मराठीत सांगेल.
+        अर्ज, पावती, बिल, सरकारी फॉर्म किंवा PDF स्कॅन करा — Lavanya त्यातील डेटा तक्त्यात (Table) काढेल आणि अर्ज कसा भरायचा ते सोप्या मराठीत सांगेल.
       </div>
 
       <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px">
@@ -1138,7 +1138,7 @@ RULES:
       question: prevUser,
       answer: msg.text,
       source: 'Chat',
-      sourceName: chat.title || 'Cherry Chat',
+      sourceName: chat.title || 'Lavanya Chat',
       savedAt: Date.now()
     }, btnEl);
   },
@@ -1990,7 +1990,7 @@ RULES:
       };
 
       const encryptedPkg = await this._aesEncryptJson(bundle, p1);
-      SettingsUI._downloadJson(encryptedPkg, `cherry-ai-encrypted-backup-${new Date().toISOString().slice(0, 10)}.json`);
+      SettingsUI._downloadJson(encryptedPkg, `lavanya-ai-encrypted-backup-${new Date().toISOString().slice(0, 10)}.json`);
       App.closeModal();
       App.toast(`🔒 Encrypted Backup तयार! (${stateCopy.chats.length} चॅट्स, ${stateCopy.notebooks.length} नोटबुक्स, ${vaultItems.length} Vault नोंदी)`, 4500);
     } catch (err) {

@@ -1,5 +1,5 @@
-/* Cherry AI Service Worker v37 — Network-First + Android Web Share Target */
-const CACHE_NAME = 'cherry-ai-cache-v37';
+/* Lavanya AI Service Worker v38 — Network-First + Android Web Share Target */
+const CACHE_NAME = 'cherry-ai-cache-v38';
 const SHARE_CACHE = 'cherry-share-inbox-v1';
 const PRECACHE_ASSETS = [
   './',

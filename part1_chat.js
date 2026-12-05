@@ -557,7 +557,7 @@ const ChatUI = {
         ${homeTabsHtml}
         <div class="prompt-capsule">
           <button class="icon-btn sm" title="Add tools & files" onclick="ChatUI.openToolsSheet()"><i data-lucide="plus"></i></button>
-          <textarea id="chat-input" class="prompt-textarea" rows="1" placeholder="${this.activeToolMode === 'images' ? 'Describe your image...' : 'Ask Cherry'}" oninput="ChatUI.autoGrow(this)" onkeydown="ChatUI.handleKeydown(event)"></textarea>
+          <textarea id="chat-input" class="prompt-textarea" rows="1" placeholder="${this.activeToolMode === 'images' ? 'Describe your image...' : 'Ask Lavanya'}" oninput="ChatUI.autoGrow(this)" onkeydown="ChatUI.handleKeydown(event)"></textarea>
           <button type="button" class="icon-btn sm magic-enhance-btn" id="btn-magic-enhance" title="Magic Prompt Enhancer (✨)" onclick="ProTools.enhancePrompt()"><i data-lucide="sparkles"></i></button>
           <button class="icon-btn sm mic-btn ${this.isRecording ? 'recording' : ''}" id="btn-mic" title="Voice input" onclick="ChatUI.toggleVoiceInput()"><i data-lucide="mic"></i></button>
           <button class="prompt-send-btn ${primaryBtnClass}" id="btn-send" data-mode="${primaryBtnMode}" title="${primaryBtnTitle}" onclick="ChatUI.handlePrimaryAction()">
@@ -615,7 +615,7 @@ const ChatUI = {
       ? `<div class="ai-img-wrap" style="margin-top:8px">
            <img class="ai-generated-img" src="${m.imageDataUrl}" alt="Generated image" onclick="StudioUI.openLightbox('${m.mediaId || ''}', this.src)">
            <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">
-             <a class="btn btn-primary btn-sm" style="text-decoration:none" href="${m.imageDataUrl}" download="cherry-ai-image-${msgId}.png">
+             <a class="btn btn-primary btn-sm" style="text-decoration:none" href="${m.imageDataUrl}" download="lavanya-ai-image-${msgId}.png">
                <i data-lucide="download" style="width:14px;height:14px"></i> Download Image
              </a>
              <button type="button" class="btn btn-secondary btn-sm" onclick="StudioUI.openLightbox('${m.mediaId || ''}', '${m.imageDataUrl}')">
@@ -717,7 +717,7 @@ const ChatUI = {
       <div class="msg-row-ai">
         <div class="ai-meta">
           ${this._sparkleSvgHtml(isStreamingThis)}
-          <span>${MD.escapeHtml(m.modelLabel || 'Cherry')}${isStreamingThis ? ' • streaming' : ''}</span>
+          <span>${MD.escapeHtml(m.modelLabel || 'Lavanya')}${isStreamingThis ? ' • streaming' : ''}</span>
           ${personaHtml}
         </div>
         ${thoughtBlockHtml}
@@ -903,7 +903,7 @@ ${prevText}` }] }],
     const text = chat?.messages?.[idx]?.text || '';
     if (!text) return App.toast('शेअर करण्यासाठी मजकूर नाही.');
     if (navigator.share) {
-      navigator.share({ title: chat?.title || 'Cherry AI', text }).catch(() => {});
+      navigator.share({ title: chat?.title || 'Lavanya AI', text }).catch(() => {});
     } else {
       navigator.clipboard.writeText(text).then(() => App.toast('उत्तर कॉपी केले — कुठेही पेस्ट कर!'));
     }
@@ -1019,7 +1019,7 @@ ${prevText}` }] }],
     await MediaDB.put('blobs', { id: blobId, text, mimeType: 'text/plain' });
     nb.sources.push({
       id: Store.uid('src'),
-      name: `Note: ${(chat?.title || 'Cherry Reply').slice(0, 32)}`,
+      name: `Note: ${(chat?.title || 'Lavanya Reply').slice(0, 32)}`,
       type: 'text',
       preview: text.slice(0, 120),
       blobId,
@@ -2999,7 +2999,7 @@ const LiveVoice = {
       ws.onopen = () => {
         if (!this.isOpen || this.ws !== ws) return;
         const activeChat = ChatUI.getActiveChat();
-        let extraSys = 'You are Cherry AI in a real-time hands-free voice conversation. Listen to the user (Marathi, Hindi, English, or mixed) and reply naturally, warmly, and concisely in the exact same language. Do not output raw markdown symbols or tables.';
+        let extraSys = 'You are Lavanya AI in a real-time hands-free voice conversation. Listen to the user (Marathi, Hindi, English, or mixed) and reply naturally, warmly, and concisely in the exact same language. Do not output raw markdown symbols or tables.';
         const gemId = activeChat?.gemId || ChatUI._pendingGemId;
         if (gemId) {
           const gem = (Store.state.gems || []).find((g) => g.id === gemId);
@@ -3137,7 +3137,7 @@ const LiveVoice = {
   _renderLiveTranscript() {
     const lines = [];
     if (this.userTranscript.trim()) lines.push(`तुम्ही: ${this.userTranscript.trim()}`);
-    if (this.aiTranscript.trim()) lines.push(`Cherry: ${this.aiTranscript.trim()}`);
+    if (this.aiTranscript.trim()) lines.push(`Lavanya: ${this.aiTranscript.trim()}`);
     this._setCaption(lines.join('\n\n'));
   },
 
@@ -3269,7 +3269,7 @@ const LiveVoice = {
     if (!this.isAiSpeaking) {
       this.isAiSpeaking = true;
       this.state = 'speaking';
-      this._updateUI('Cherry बोलत आहे...', 'मध्येच बोलायचे असल्यास सरळ बोल किंवा Interrupt दाब');
+      this._updateUI('Lavanya बोलत आहे...', 'मध्येच बोलायचे असल्यास सरळ बोल किंवा Interrupt दाब');
     }
 
     src.onended = () => {

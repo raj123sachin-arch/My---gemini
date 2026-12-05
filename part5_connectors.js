@@ -78,7 +78,7 @@ const CONNECTOR_DEFS = [
     aliases: ['@NotebookLM', '@NB'],
     name: 'NotebookLM Studio',
     group: 'google',
-    desc: 'Query your Cherry Notebooks (PDFs, notes, web links & YouTube sources) with @NotebookLM, plus quick access to official Google NotebookLM.',
+    desc: 'Query your Lavanya Notebooks (PDFs, notes, web links & YouTube sources) with @NotebookLM, plus quick access to official Google NotebookLM.',
     needs: 'none',
     badge: 'Ready',
     color: '#a8c7fa',
@@ -1717,7 +1717,7 @@ const ConnectorsEngine = {
         count: list.length,
         notebooks: list,
         officialUrl: 'https://notebooklm.google.com/',
-        note: list.length === 0 ? 'सध्या Cherry मध्ये एकही नोटबुक तयार केलेलं नाही. डाव्या साईडबारमधील Notebooks मधून नवीन नोटबुक तयार करा.' : 'Found user notebooks.'
+        note: list.length === 0 ? 'सध्या Lavanya मध्ये एकही नोटबुक तयार केलेलं नाही. डाव्या साईडबारमधील Notebooks मधून नवीन नोटबुक तयार करा.' : 'Found user notebooks.'
       },
       cards
     };
@@ -2672,7 +2672,7 @@ Return the latest available dates, APMC market names, variety (if available), Mi
     ) || null;
   },
 
-  async _execPhoneAction({ action = 'call', contactName = '', phoneNumber = '', message = '', alarmHour = null, alarmMinute = 0, alarmLabel = 'Cherry AI Alarm' }) {
+  async _execPhoneAction({ action = 'call', contactName = '', phoneNumber = '', message = '', alarmHour = null, alarmMinute = 0, alarmLabel = 'Lavanya AI Alarm' }) {
     const act = String(action || 'call').toLowerCase();
     const contacts = this._getPhoneContacts();
 
@@ -2711,7 +2711,7 @@ Return the latest available dates, APMC market names, variety (if available), Mi
     if (act === 'alarm') {
       const hr = Math.max(0, Math.min(23, Number(alarmHour ?? 6)));
       const mn = Math.max(0, Math.min(59, Number(alarmMinute ?? 0)));
-      const lbl = String(alarmLabel || 'Cherry AI Alarm').trim();
+      const lbl = String(alarmLabel || 'Lavanya AI Alarm').trim();
       const intentUri = `intent:#Intent;action=android.intent.action.SET_ALARM;i.android.intent.extra.alarm.HOUR=${hr};i.android.intent.extra.alarm.MINUTES=${mn};S.android.intent.extra.alarm.MESSAGE=${encodeURIComponent(lbl)};B.android.intent.extra.alarm.SKIP_UI=false;end`;
       const timeTxt = `${String(hr).padStart(2, '0')}:${String(mn).padStart(2, '0')}`;
       return {
@@ -4057,9 +4057,9 @@ const ConnectorsUI = {
   },
 
   downloadEnvTemplate() {
-    const content = `# Cherry AI Connectors — Local Environment Template (.env.example)
+    const content = `# Lavanya AI Connectors — Local Environment Template (.env.example)
 # IMPORTANT: Never commit real API keys or tokens to a public GitHub repository!
-# On GitHub Pages PWA, enter these directly inside: Cherry AI -> Settings -> Connectors
+# On GitHub Pages PWA, enter these directly inside: Lavanya AI -> Settings -> Connectors
 
 GEMINI_API_KEY=AIzaSy_your_gemini_key_here
 YOUTUBE_DATA_API_KEY=AIzaSy_your_youtube_v3_key_here

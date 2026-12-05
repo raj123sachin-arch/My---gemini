@@ -208,9 +208,9 @@ button {
 .sidebar-brand {
   display: flex;
   align-items: center;
-  gap: 11px;
-  font-size: 22px;
-  font-weight: 400;
+  gap: 8px;
+  font-size: 17px;
+  font-weight: 500;
   letter-spacing: -0.01em;
   cursor: pointer;
 }
@@ -225,13 +225,14 @@ button {
 }
 
 .sidebar-brand-icon {
-  width: 26px;
-  height: 26px;
-  border-radius: 7px;
+  width: 21px;
+  height: 21px;
+  border-radius: 6px;
   object-fit: cover;
   display: block;
   flex-shrink: 0;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+  background: #ffffff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
 }
 
 .sidebar-header-actions { display: flex; align-items: center; gap: 2px; }

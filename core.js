@@ -259,7 +259,7 @@ function createDefaultState() {
         instructions: 'तुम्ही एक अनुभवी मराठी संपादक (Marathi Writing Editor) आहात. युजरने दिलेला मजकूर, निबंध, पोस्ट किंवा मेसेज नैसर्गिक, स्पष्ट आणि शुद्ध देवनागरी मराठीत सुधारून द्या. कृत्रिम किंवा भाषांतरित वाटणारे शब्द टाळा, योग्य वाक्यरचना ठेवा आणि महत्त्वाच्या बदलांची थोडक्यात कारणे सांगा.',
         color: '#e37400',
         icon: 'pen-line',
-        author: 'Cherry',
+        author: 'Lavanya',
         builtin: true,
         files: []
       },
@@ -270,7 +270,7 @@ function createDefaultState() {
         instructions: 'You are a pragmatic, honest Career Coach. Help the user clarify career direction, identify high-leverage skills, prepare for interviews with realistic mock questions, and refine resumes or business proposals with concrete, actionable next steps.',
         color: '#9334e6',
         icon: 'briefcase',
-        author: 'Cherry',
+        author: 'Lavanya',
         builtin: true,
         files: []
       }
@@ -1916,7 +1916,7 @@ const GeminiAPI = {
         'Content-Type': 'application/json',
         'Authorization': `Bearer ${key}`,
         'HTTP-Referer': window.location.origin || 'https://cherry-ai.local',
-        'X-Title': 'Cherry AI'
+        'X-Title': 'Lavanya AI'
       },
       body: JSON.stringify({
         model: targetModel,
@@ -2573,6 +2573,12 @@ const App = {
           console.error('Back handler error:', e);
         }
       });
+
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+          try { this.handleBack(false); } catch (_) {}
+        }
+      });
     } catch (_) {}
   },
 
@@ -2606,10 +2612,15 @@ const App = {
       this.closeModal();
       return true;
     }
-    // 3. Bottom sheet or dropdown menu
+    // 3. Bottom sheet, dropdown menu, or @-mention popup
     const bottomSheet = document.getElementById('bottom-sheet');
+    const atMenu = document.getElementById('at-mention-menu');
     if ((bottomSheet && !bottomSheet.classList.contains('hidden')) || document.querySelector('.dropdown-menu')) {
       this.closeAllSheets();
+      return true;
+    }
+    if (atMenu && !atMenu.classList.contains('hidden')) {
+      atMenu.classList.add('hidden');
       return true;
     }
     // 4. Mobile sidebar drawer
@@ -2749,13 +2760,13 @@ const App = {
     window.addEventListener('appinstalled', () => {
       this._deferredInstallPrompt = null;
       this._pwaInstalled = true;
-      this.toast('✓ Cherry AI होम-स्क्रीनवर इन्स्टॉल झालं!');
+      this.toast('✓ Lavanya AI होम-स्क्रीनवर इन्स्टॉल झालं!');
     });
   },
 
   async promptInstallPWA() {
     if (this._pwaInstalled) {
-      return this.toast('Cherry AI आधीपासूनच App म्हणून इन्स्टॉल आहे!');
+      return this.toast('Lavanya AI आधीपासूनच App म्हणून इन्स्टॉल आहे!');
     }
     if (this._deferredInstallPrompt) {
       try {
@@ -2763,12 +2774,12 @@ const App = {
         const choice = await this._deferredInstallPrompt.userChoice;
         this._deferredInstallPrompt = null;
         if (choice?.outcome === 'accepted') {
-          this.toast('Cherry AI इन्स्टॉल होत आहे...');
+          this.toast('Lavanya AI इन्स्टॉल होत आहे...');
         }
         return;
       } catch (_) {}
     }
-    this.openModal('Install Cherry AI App', `
+    this.openModal('Install Lavanya AI App', `
       <div style="font-size:13.5px;color:var(--text-secondary);line-height:1.6">
         <p><strong>Android Chrome मध्ये:</strong> वरच्या उजव्या कोपऱ्यातील <code>&#8942;</code> (३ टिंबे) दाब &rarr; <strong>Add to Home screen / Install app</strong> निवडा.</p>
         <p style="margin-top:8px"><strong>iPhone Safari मध्ये:</strong> खालील Share आयकॉन दाब &rarr; <strong>Add to Home Screen</strong> निवडा.</p>
@@ -3509,7 +3520,7 @@ const App = {
           <div class="sheet-row-left">
             <i data-lucide="smartphone" style="color:#81c995"></i>
             <div>
-              <div class="sheet-row-title">${this._pwaInstalled ? 'App Installed (PWA)' : 'Install Cherry AI App'}</div>
+              <div class="sheet-row-title">${this._pwaInstalled ? 'App Installed (PWA)' : 'Install Lavanya AI App'}</div>
               <div class="sheet-row-sub">${this._pwaInstalled ? 'Standalone मोडमध्ये चालू आहे' : 'होम-स्क्रीनवर खऱ्या ॲपसारखं इन्स्टॉल करा'}</div>
             </div>
           </div>
@@ -4050,7 +4061,7 @@ const PinLock = {
       <div style="width:52px;height:52px;border-radius:16px;background:rgba(76,141,246,0.16);border:1px solid rgba(76,141,246,0.4);display:flex;align-items:center;justify-content:center;color:var(--accent);margin-bottom:14px">
         <i data-lucide="lock" style="width:26px;height:26px"></i>
       </div>
-      <div style="font-size:20px;font-weight:600">Cherry AI लॉक आहे</div>
+      <div style="font-size:20px;font-weight:600">Lavanya AI लॉक आहे</div>
       <div id="pin-lock-sub" style="font-size:13px;color:var(--text-secondary);margin-top:4px">अनलॉक करण्यासाठी ४-अंकी PIN टाका</div>
       <div id="pin-dots" class="pin-dots">
         <span class="pin-dot"></span><span class="pin-dot"></span><span class="pin-dot"></span><span class="pin-dot"></span>
