@@ -2839,8 +2839,14 @@ const App = {
       resolved = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
     }
     document.documentElement.setAttribute('data-theme', resolved);
+    const hex = resolved === 'dark' ? '#000000' : '#ffffff';
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute('content', resolved === 'dark' ? '#000000' : '#ffffff');
+    if (meta) meta.setAttribute('content', hex);
+    try {
+      if (window.AndroidChrome && typeof window.AndroidChrome.setSystemBars === 'function') {
+        window.AndroidChrome.setSystemBars(hex, resolved === 'dark');
+      }
+    } catch (_) {}
     if (this.syncSearchPill) this.syncSearchPill();
   },
 
@@ -4364,6 +4370,21 @@ const ShareInbox = {
   receiveNativeText(sharedText) {
     const txt = String(sharedText || '').trim();
     if (txt) this._deliverToChat(txt, []);
+  },
+
+  receiveNativeImage(dataUrl, mimeType = 'image/jpeg', fileName = 'shared-photo.jpg') {
+    const raw = String(dataUrl || '').trim();
+    if (!raw.startsWith('data:image/')) return;
+    const base64 = raw.split(',')[1] || '';
+    const imgObj = {
+      id: typeof Store !== 'undefined' && Store.uid ? Store.uid('att') : ('att_' + Date.now()),
+      name: fileName || 'shared-photo.jpg',
+      kind: 'image',
+      mimeType: mimeType || 'image/jpeg',
+      dataUrl: raw,
+      base64
+    };
+    this._deliverToChat('', [imgObj]);
   },
 
   _deliverToChat(text, images = []) {

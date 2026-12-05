@@ -2049,6 +2049,42 @@ ${prevText}` }] }],
   },
 
   async startBrowserSTT() {
+    const lang = Store.state.settings.voice.sttLang || 'mr-IN';
+    if (typeof window !== 'undefined' && window.AndroidSTT && typeof window.AndroidSTT.startListening === 'function') {
+      if (this.isRecording) {
+        try { window.AndroidSTT.stopListening(); } catch (_) {}
+        return;
+      }
+      this.isRecording = true;
+      document.getElementById('btn-mic')?.classList.add('recording');
+      window.__onNativeSttResult = (spoken) => {
+        this.isRecording = false;
+        document.getElementById('btn-mic')?.classList.remove('recording');
+        const txt = String(spoken || '').trim();
+        const inp = document.getElementById('chat-input');
+        if (inp && txt) {
+          inp.value = (inp.value ? inp.value + ' ' : '') + txt;
+          this.autoGrow(inp);
+          inp.focus();
+        }
+      };
+      window.__onNativeSttError = (errMsg) => {
+        this.isRecording = false;
+        document.getElementById('btn-mic')?.classList.remove('recording');
+        if (errMsg && errMsg !== 'cancelled') {
+          App.toast('माईक एरर — फोनची Speech / Microphone परवानगी तपासा.');
+        }
+      };
+      try {
+        window.AndroidSTT.startListening(lang);
+      } catch (_) {
+        this.isRecording = false;
+        document.getElementById('btn-mic')?.classList.remove('recording');
+        App.toast('नेटिव्ह माईक सुरू झाला नाही.');
+      }
+      return;
+    }
+
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) return App.toast('या ब्राउझरमध्ये Speech-to-Text उपलब्ध नाही.');
     const ok = await this.ensureMicPermission();
