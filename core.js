@@ -2026,24 +2026,89 @@ const MD = {
           }
         } catch (_) {}
       }
+      const rawCode = code.replace(/\n$/, '');
       const safeLang = this.escapeHtml(lang || 'code');
-      const safeCode = this.escapeHtml(code.replace(/\n$/, ''));
+      let renderedCodeHtml = this.escapeHtml(rawCode);
+      let codeCls = lowLang ? `hljs language-${this.escapeHtml(lowLang)}` : 'hljs';
+      if (typeof window !== 'undefined' && window.hljs) {
+        try {
+          if (lowLang && window.hljs.getLanguage && window.hljs.getLanguage(lowLang)) {
+            renderedCodeHtml = window.hljs.highlight(rawCode, { language: lowLang, ignoreIllegals: true }).value;
+          } else if (rawCode.length <= 16000 && window.hljs.highlightAuto) {
+            renderedCodeHtml = window.hljs.highlightAuto(rawCode).value;
+          }
+        } catch (_) {
+          renderedCodeHtml = this.escapeHtml(rawCode);
+        }
+      }
       codeBlocks.push(
         `<div class="code-block">
           <div class="code-block-header">
             <span>${safeLang}</span>
-            <button class="ai-action-btn" onclick="MD.copyCode(this)" data-code="${encodeURIComponent(code.replace(/\n$/, ''))}">Copy</button>
+            <button class="ai-action-btn" onclick="MD.copyCode(this)" data-code="${encodeURIComponent(rawCode)}">Copy</button>
           </div>
-          <pre><code>${safeCode}</code></pre>
+          <pre><code class="${codeCls}">${renderedCodeHtml}</code></pre>
         </div>`
       );
       return `@@CODEBLOCK_${idx}@@`;
     });
 
+    // Protect inline code spans before math parsing so $ inside `code` is untouched
+    const inlineCodes = [];
+    text = text.replace(/`([^`\n]+)`/g, (_, inner) => {
+      const iIdx = inlineCodes.length;
+      inlineCodes.push(`<code>${this.escapeHtml(inner)}</code>`);
+      return `@@INLINECODE_${iIdx}@@`;
+    });
+
+    // Render LaTeX Math (Display: $$...$$, \[...\] | Inline: \(...\), safe $...$) via KaTeX
+    const mathBlocks = [];
+    const renderMathExpr = (expr, displayMode) => {
+      const cleanExpr = String(expr || '').trim();
+      if (!cleanExpr) return '';
+      if (typeof window !== 'undefined' && window.katex && typeof window.katex.renderToString === 'function') {
+        try {
+          return window.katex.renderToString(cleanExpr, {
+            displayMode: Boolean(displayMode),
+            throwOnError: false,
+            strict: false
+          });
+        } catch (_) {}
+      }
+      return displayMode
+        ? `<div class="math-fallback-block">${this.escapeHtml(cleanExpr)}</div>`
+        : `<span class="math-fallback-inline">${this.escapeHtml(cleanExpr)}</span>`;
+    };
+
+    // 1. Display Math: $$...$$ and \[...\]
+    text = text.replace(/\$\$([\s\S]+?)\$\$/g, (_, expr) => {
+      const mIdx = mathBlocks.length;
+      mathBlocks.push(renderMathExpr(expr, true));
+      return `\n@@MATHBLOCK_${mIdx}@@\n`;
+    });
+    text = text.replace(/\\\[([\s\S]+?)\\\]/g, (_, expr) => {
+      const mIdx = mathBlocks.length;
+      mathBlocks.push(renderMathExpr(expr, true));
+      return `\n@@MATHBLOCK_${mIdx}@@\n`;
+    });
+
+    // 2. Inline Math: \(...\) and safe $...$ (avoids currency like "$5 and $10")
+    const inlineMaths = [];
+    text = text.replace(/\\\((.+?)\\\)/g, (_, expr) => {
+      const mIdx = inlineMaths.length;
+      inlineMaths.push(renderMathExpr(expr, false));
+      return `@@INLINEMATH_${mIdx}@@`;
+    });
+    text = text.replace(/(^|[^\\$])\$([^\s$][^$\n]*?[^\s$]|[^\s$\\])\$(?!\d)/g, (full, pre, expr) => {
+      if (/^\d[\d,.\s]*$/.test(expr.trim())) return full;
+      const mIdx = inlineMaths.length;
+      inlineMaths.push(renderMathExpr(expr, false));
+      return `${pre}@@INLINEMATH_${mIdx}@@`;
+    });
+
     text = this.escapeHtml(text);
 
     // Inline formatting
-    text = text.replace(/`([^`]+)`/g, '<code>$1</code>');
     text = text.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer" style="color:#8ab4f8;text-decoration:underline">$1</a>');
     text = text.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
     text = text.replace(/\*([^*]+)\*/g, '<em>$1</em>');
@@ -2075,6 +2140,12 @@ const MD = {
         closeLists();
         const idx = Number(line.trim().match(/\d+/)[0]);
         html += codeBlocks[idx];
+        continue;
+      }
+      if (/^@@MATHBLOCK_(\d+)@@$/.test(line.trim())) {
+        closeLists();
+        const idx = Number(line.trim().match(/\d+/)[0]);
+        html += mathBlocks[idx];
         continue;
       }
       if (/^\|(.+)\|$/.test(line.trim())) {
@@ -2122,6 +2193,15 @@ const MD = {
       }
     }
     closeLists();
+    if (inlineCodes.length) {
+      html = html.replace(/@@INLINECODE_(\d+)@@/g, (_, n) => inlineCodes[Number(n)] || '');
+    }
+    if (inlineMaths.length) {
+      html = html.replace(/@@INLINEMATH_(\d+)@@/g, (_, n) => inlineMaths[Number(n)] || '');
+    }
+    if (mathBlocks.length) {
+      html = html.replace(/@@MATHBLOCK_(\d+)@@/g, (_, n) => mathBlocks[Number(n)] || '');
+    }
     return html;
   },
   copyCode(btn) {
@@ -3391,8 +3471,69 @@ const App = {
           filter: drop-shadow(0 0 14px rgba(96, 165, 250, 0.38));
         }
         .gem-greeting {
-          font-size: 29px; font-weight: 500; letter-spacing: -0.45px;
-          line-height: 1.25; color: #f1f3f4; margin: 0;
+          font-size: 27px; font-weight: 400; letter-spacing: -0.35px;
+          line-height: 1.3; color: #e8eaed; margin: 0; max-width: 340px;
+        }
+        /* Stage 1 Polish (v43): KaTeX Math, Highlight.js Code Colors, Drafts Switcher & Scroll Containment */
+        .msg-row-ai, .msg-row-user { contain: layout style; }
+        .katex-display {
+          margin: 12px 0 !important; padding: 10px 12px;
+          overflow-x: auto; overflow-y: hidden; border-radius: 12px;
+          background: rgba(255, 255, 255, 0.035); border: 1px solid var(--border-subtle);
+          -webkit-overflow-scrolling: touch;
+        }
+        [data-theme="light"] .katex-display { background: rgba(0, 0, 0, 0.025); }
+        .katex { font-size: 1.06em !important; }
+        .math-fallback-block {
+          margin: 10px 0; padding: 10px 12px; border-radius: 10px;
+          background: var(--bg-elevated); border: 1px solid var(--border-subtle);
+          font-family: var(--font-mono); font-size: 13.5px; overflow-x: auto; text-align: center;
+        }
+        .math-fallback-inline {
+          font-family: var(--font-mono); font-size: 0.94em; padding: 1px 5px;
+          border-radius: 6px; background: rgba(138, 180, 248, 0.12);
+        }
+        .code-block pre code.hljs { display: block; background: transparent; color: #e6edf3; padding: 0; }
+        .hljs-comment, .hljs-quote { color: #8b949e; font-style: italic; }
+        .hljs-keyword, .hljs-selector-tag, .hljs-subst { color: #ff7b72; font-weight: 500; }
+        .hljs-string, .hljs-doctag, .hljs-regexp { color: #a5d6ff; }
+        .hljs-number, .hljs-literal, .hljs-variable, .hljs-template-variable { color: #79c0ff; }
+        .hljs-title, .hljs-section, .hljs-selector-id, .hljs-title.function_ { color: #d2a8ff; }
+        .hljs-type, .hljs-class .hljs-title, .hljs-title.class_ { color: #ffa657; }
+        .hljs-tag, .hljs-name, .hljs-attribute { color: #7ee787; }
+        .hljs-attr, .hljs-property { color: #79c0ff; }
+        .hljs-built_in, .hljs-builtin-name { color: #ffa657; }
+        .hljs-meta, .hljs-symbol, .hljs-bullet { color: #f2cc60; }
+        .hljs-addition { color: #aff5b4; background: rgba(46, 160, 67, 0.2); }
+        .hljs-deletion { color: #ffdcd7; background: rgba(248, 81, 73, 0.2); }
+        [data-theme="light"] .code-block pre code.hljs { color: #24292f; }
+        [data-theme="light"] .hljs-comment, [data-theme="light"] .hljs-quote { color: #6e7781; }
+        [data-theme="light"] .hljs-keyword, [data-theme="light"] .hljs-selector-tag { color: #cf222e; }
+        [data-theme="light"] .hljs-string, [data-theme="light"] .hljs-doctag { color: #0a3069; }
+        [data-theme="light"] .hljs-number, [data-theme="light"] .hljs-literal, [data-theme="light"] .hljs-variable { color: #0550ae; }
+        [data-theme="light"] .hljs-title, [data-theme="light"] .hljs-title.function_ { color: #8250df; }
+        [data-theme="light"] .hljs-type, [data-theme="light"] .hljs-title.class_, [data-theme="light"] .hljs-built_in { color: #953800; }
+        [data-theme="light"] .hljs-tag, [data-theme="light"] .hljs-name { color: #116329; }
+        [data-theme="light"] .hljs-attr, [data-theme="light"] .hljs-property { color: #0550ae; }
+        .draft-switcher {
+          display: inline-flex; align-items: center; gap: 2px; height: 30px; padding: 0 4px;
+          border-radius: 999px; background: rgba(138, 180, 248, 0.11);
+          border: 1px solid rgba(138, 180, 248, 0.28); color: var(--text-primary);
+          font-size: 12px; font-weight: 500; margin-right: 2px;
+        }
+        [data-theme="light"] .draft-switcher {
+          background: rgba(26, 115, 232, 0.08); border-color: rgba(26, 115, 232, 0.25);
+        }
+        .draft-nav-btn {
+          display: inline-flex; align-items: center; justify-content: center;
+          width: 22px; height: 22px; border-radius: 50%; border: none;
+          background: transparent; color: var(--accent); font-size: 14px;
+          font-weight: 600; cursor: pointer; padding: 0; line-height: 1;
+        }
+        .draft-nav-btn:disabled { opacity: 0.32; cursor: default; }
+        .draft-count {
+          padding: 0 4px; font-size: 11.5px; color: var(--text-secondary);
+          font-variant-numeric: tabular-nums; user-select: none;
         }
         [data-theme="light"] .gem-greeting { color: #1f1f1f; }
         .gem-key-pill {

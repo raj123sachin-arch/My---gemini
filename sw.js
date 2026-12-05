@@ -1,6 +1,8 @@
-/* Lavanya AI Service Worker v42 — Network-First + Android Web Share Target */
-const CACHE_NAME = 'cherry-ai-cache-v42';
+/* Lavanya AI Service Worker v43 — Network-First + Offline CDN Cache + Web Share Target */
+const CACHE_NAME = 'cherry-ai-cache-v43';
+const CDN_CACHE = 'lavanya-cdn-cache-v1';
 const SHARE_CACHE = 'cherry-share-inbox-v1';
+
 const PRECACHE_ASSETS = [
   './',
   './index.html',
@@ -16,6 +18,13 @@ const PRECACHE_ASSETS = [
   './icon-192.png',
   './icon-512.png'
 ];
+
+const TRUSTED_CDN_HOSTS = new Set([
+  'unpkg.com',
+  'cdn.jsdelivr.net',
+  'fonts.googleapis.com',
+  'fonts.gstatic.com'
+]);
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
@@ -35,7 +44,7 @@ self.addEventListener('activate', (event) => {
     caches.keys()
       .then((keys) => Promise.all(
         keys
-          .filter((k) => k !== CACHE_NAME && k !== SHARE_CACHE)
+          .filter((k) => k !== CACHE_NAME && k !== CDN_CACHE && k !== SHARE_CACHE)
           .map((k) => caches.delete(k))
       ))
       .then(() => self.clients.claim())
@@ -95,7 +104,27 @@ self.addEventListener('fetch', (event) => {
   }
 
   if (req.method !== 'GET') return;
-  if (url.origin !== self.location.origin) return;
+
+  // Cache-First with Background Refresh for Trusted Static CDNs (Icons, Fonts, KaTeX, Highlight.js, Charts)
+  if (url.origin !== self.location.origin) {
+    if (!TRUSTED_CDN_HOSTS.has(url.hostname)) return;
+    event.respondWith(
+      caches.open(CDN_CACHE).then((cache) =>
+        cache.match(req).then((cached) => {
+          const netFetch = fetch(req)
+            .then((res) => {
+              if (res && (res.status === 200 || res.type === 'opaque')) {
+                cache.put(req, res.clone()).catch(() => {});
+              }
+              return res;
+            })
+            .catch(() => cached);
+          return cached || netFetch;
+        })
+      )
+    );
+    return;
+  }
 
   // Serve internal shared inbox payloads directly from SHARE_CACHE
   if (url.pathname.includes('__cherry_shared_')) {
@@ -105,7 +134,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Network-First: always fetch latest code from GitHub Pages; use cache only if offline
+  // Network-First: always fetch latest app code; fall back to cache when offline
   event.respondWith(
     fetch(req, { cache: 'no-cache' })
       .then((res) => {

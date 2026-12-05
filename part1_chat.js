@@ -103,6 +103,7 @@ const ChatUI = {
     this.activeToolMode = opts.mode || null;
     this._pendingGemId = opts.gemId || null;
     this._pendingStylePrompt = opts.stylePrompt || null;
+    this._homeGreeting = null;
     this.render();
     this.renderSidebarChats();
   },
@@ -402,7 +403,7 @@ const ChatUI = {
     if (isHome) {
       const rawName = (prof.name || '').trim();
       const firstName = rawName && rawName !== 'Personal Workspace' ? rawName.split(' ')[0] : '';
-      const greet = firstName ? `Ask away, ${MD.escapeHtml(firstName)}!` : 'Ask away!';
+      const greet = MD.escapeHtml(this._getTimeBasedGreeting(firstName));
 
       const noKeyPill = !hasActiveKey
         ? `<button type="button" class="gem-key-pill" onclick="App.navigate('settings','account')">
@@ -671,9 +672,16 @@ const ChatUI = {
             <button type="button" class="ai-action-icon-btn" title="Copy" onclick="ChatUI.copyMsgByIdx(${idx}, this)">
               <i data-lucide="copy"></i>
             </button>
-            <button type="button" class="ai-action-icon-btn" title="Regenerate" onclick="ChatUI.regenerateMessage(${idx})">
+            <button type="button" class="ai-action-icon-btn" title="Regenerate (Save as new draft)" onclick="ChatUI.regenerateMessage(${idx})">
               <i data-lucide="rotate-cw"></i>
             </button>
+            ${(Array.isArray(m.drafts) && m.drafts.length > 1) ? `
+              <div class="draft-switcher" title="Switch between regenerated drafts">
+                <button type="button" class="draft-nav-btn" ${(m.draftIndex ?? m.drafts.length - 1) <= 0 ? 'disabled' : ''} onclick="ChatUI.switchDraft(${idx}, -1)">&lsaquo;</button>
+                <span class="draft-count">${(m.draftIndex ?? m.drafts.length - 1) + 1} / ${m.drafts.length}</span>
+                <button type="button" class="draft-nav-btn" ${(m.draftIndex ?? m.drafts.length - 1) >= m.drafts.length - 1 ? 'disabled' : ''} onclick="ChatUI.switchDraft(${idx}, 1)">&rsaquo;</button>
+              </div>
+            ` : ''}
             <button type="button" class="ai-action-icon-btn" title="Share" onclick="ChatUI.shareSingleMsg(${idx})">
               <i data-lucide="share-2"></i>
             </button>
@@ -909,6 +917,103 @@ ${prevText}` }] }],
     }
   },
 
+  _getTimeBasedGreeting(firstName = '') {
+    const hr = new Date().getHours();
+    let slot = 'night';
+    let pool = [];
+    if (hr >= 5 && hr < 12) {
+      slot = 'morning';
+      pool = [
+        'शुभ प्रभात! आजची सुरुवात कशाने?',
+        'Good morning! What’s the plan?',
+        'सकाळची सुरुवात — आज काय शोधायचंय?',
+        'Fresh morning, fresh ideas'
+      ];
+    } else if (hr >= 12 && hr < 17) {
+      slot = 'afternoon';
+      pool = [
+        'Ready when you are',
+        'दुपारची वेळ — काय काम काढायचंय?',
+        'Where should we start?',
+        'बोल, आज काय करायचंय?'
+      ];
+    } else if (hr >= 17 && hr < 21) {
+      slot = 'evening';
+      pool = [
+        'संध्याकाळच्या वेळी काय नवीन सुचलंय?',
+        'Evening thoughts? Let’s dive in',
+        'तयार आहे, विचार काय विचारायचंय!',
+        'What’s on your mind this evening?'
+      ];
+    } else {
+      slot = 'night';
+      pool = [
+        'निवांत वेळेत काही नवीन सुचलंय का?',
+        'Late-night ideas? Let’s explore',
+        'रात्रीच्या शांततेत काय विचार चालू आहेत?',
+        'Quiet hours, sharp thinking'
+      ];
+    }
+
+    if (this._homeGreeting && this._homeGreetingSlot === slot) {
+      return this._homeGreeting;
+    }
+    const lastIdx = Number(localStorage.getItem('lavanya_greet_idx_' + slot) || '-1');
+    let nextIdx = Math.floor(Math.random() * pool.length);
+    if (pool.length > 1 && nextIdx === lastIdx) {
+      nextIdx = (nextIdx + 1) % pool.length;
+    }
+    try { localStorage.setItem('lavanya_greet_idx_' + slot, String(nextIdx)); } catch (_) {}
+    let picked = pool[nextIdx];
+    if (firstName && picked === 'Ready when you are') {
+      picked = `Ready when you are, ${firstName}`;
+    }
+    this._homeGreeting = picked;
+    this._homeGreetingSlot = slot;
+    return picked;
+  },
+
+  _snapshotDraft(m) {
+    return {
+      text: m.text || '',
+      thoughtText: m.thoughtText || '',
+      modelLabel: m.modelLabel || 'Lavanya',
+      usage: m.usage ? { ...m.usage } : null,
+      toolsUsed: Array.isArray(m.toolsUsed) ? [...m.toolsUsed] : null,
+      toolCards: Array.isArray(m.toolCards) ? [...m.toolCards] : null,
+      councilGroup: m.councilGroup || null,
+      imageDataUrl: m.imageDataUrl || null,
+      mediaId: m.mediaId || null,
+      autoPersona: m.autoPersona ? { ...m.autoPersona } : null,
+      ts: m.ts || Date.now()
+    };
+  },
+
+  switchDraft(idx, delta) {
+    const chat = this.getActiveChat();
+    const m = chat?.messages?.[idx];
+    if (!m || !Array.isArray(m.drafts) || m.drafts.length < 2) return;
+    const cur = typeof m.draftIndex === 'number' ? m.draftIndex : (m.drafts.length - 1);
+    const next = Math.max(0, Math.min(m.drafts.length - 1, cur + delta));
+    if (next === cur) return;
+    m.drafts[cur] = this._snapshotDraft(m);
+    const target = m.drafts[next];
+    m.draftIndex = next;
+    m.text = target.text || '';
+    m.thoughtText = target.thoughtText || '';
+    m.modelLabel = target.modelLabel || 'Lavanya';
+    m.usage = target.usage || null;
+    m.toolsUsed = target.toolsUsed || null;
+    m.toolCards = target.toolCards || null;
+    m.councilGroup = target.councilGroup || null;
+    m.imageDataUrl = target.imageDataUrl || null;
+    m.mediaId = target.mediaId || null;
+    m.autoPersona = target.autoPersona || null;
+    m.ts = target.ts || Date.now();
+    if (!this.isTempChat) Store.save();
+    this.render();
+  },
+
   async regenerateMessage(idx) {
     App.closeAllSheets();
     if (this.isGenerating) {
@@ -917,6 +1022,7 @@ ${prevText}` }] }],
     const chat = this.getActiveChat();
     if (!chat || !Array.isArray(chat.messages)) return;
 
+    const oldAiMsg = chat.messages[idx];
     let userIdx = idx - 1;
     while (userIdx >= 0 && chat.messages[userIdx]?.role !== 'user') {
       userIdx -= 1;
@@ -929,10 +1035,22 @@ ${prevText}` }] }],
       return App.toast('ऑडिओ मेसेज थेट रिजनरेट करता येत नाही — पुन्हा बोलून किंवा टाईप करून विचार.');
     }
 
+    // Preserve previous response(s) as switchable drafts (< 1 / 2 >)
+    let prevDrafts = [];
+    if (oldAiMsg && oldAiMsg.role === 'model' && (oldAiMsg.text || oldAiMsg.imageDataUrl)) {
+      if (Array.isArray(oldAiMsg.drafts) && oldAiMsg.drafts.length > 0) {
+        prevDrafts = oldAiMsg.drafts.map((d) => ({ ...d }));
+        const curIdx = typeof oldAiMsg.draftIndex === 'number' ? oldAiMsg.draftIndex : (prevDrafts.length - 1);
+        prevDrafts[curIdx] = this._snapshotDraft(oldAiMsg);
+      } else {
+        prevDrafts = [this._snapshotDraft(oldAiMsg)];
+      }
+    }
+
     chat.messages = chat.messages.slice(0, userIdx);
     this.editingMsgIdx = null;
     Store.save();
-    await this.sendMessage(promptText);
+    await this.sendMessage(promptText, { existingDrafts: prevDrafts });
   },
 
   openAiMsgMoreMenu(idx) {
@@ -2545,6 +2663,10 @@ Supported types: "bar", "line", "pie", "doughnut". Keep labels concise and numbe
         aiMsg.text = reply;
         if (councilUsage) aiMsg.usage = councilUsage;
         else if (GeminiAPI.lastUsage) aiMsg.usage = { ...GeminiAPI.lastUsage };
+        if (Array.isArray(opts.existingDrafts) && opts.existingDrafts.length > 0) {
+          aiMsg.drafts = [...opts.existingDrafts, this._snapshotDraft(aiMsg)];
+          aiMsg.draftIndex = aiMsg.drafts.length - 1;
+        }
         if (typeof opts.onStream === 'function') opts.onStream(reply);
         App.notify('Lavanya AI Response Ready', reply.slice(0, 90), 'responses');
         this._lastReplyText = reply;
@@ -2570,6 +2692,10 @@ Supported types: "bar", "line", "pie", "doughnut". Keep labels concise and numbe
       if (err?.name === 'AbortError') {
         if (activeStreamMsg && !activeStreamMsg.text.trim()) {
           activeStreamMsg.text = '*(थांबवले / Stopped)*';
+        }
+        if (activeStreamMsg && Array.isArray(opts.existingDrafts) && opts.existingDrafts.length > 0 && !activeStreamMsg.drafts) {
+          activeStreamMsg.drafts = [...opts.existingDrafts, this._snapshotDraft(activeStreamMsg)];
+          activeStreamMsg.draftIndex = activeStreamMsg.drafts.length - 1;
         }
       } else {
         const msg = err.message === 'NO_API_KEY'
