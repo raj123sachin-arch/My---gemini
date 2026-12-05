@@ -527,7 +527,7 @@ const KnowledgeUI = {
       <div class="nb-top-audio-wrap">
         <button type="button" class="nb-gen-audio-btn" ${this.nbGenerating ? 'disabled' : ''} onclick="KnowledgeUI.generateAudioOverview()">
           <i data-lucide="headphones" style="width:17px;height:17px;color:#8ab4f8"></i>
-          <span>${this.nbGenerating ? 'Audio Overview तयार होत आहे...' : (ao ? 'Regenerate Audio Overview' : 'Generate Audio Overview')}</span>
+          <span>${this.nbGenerating ? 'Audio Overview (Podcast) तयार होत आहे...' : (ao ? 'Regenerate Audio Overview (Podcast)' : 'Audio Overview (Podcast)')}</span>
         </button>
       </div>
     `;
@@ -832,10 +832,16 @@ Return ONLY a valid JSON array of objects with exact keys "speaker" ("Host 1" or
     const voices = window.speechSynthesis ? window.speechSynthesis.getVoices() : [];
     const isMarathi = /marathi|mr/i.test(lang || '');
     const langTag = isMarathi ? 'mr' : 'en';
-    const matching = voices.filter((v) => (v.lang || '').toLowerCase().startsWith(langTag));
+    let matching = voices.filter((v) => (v.lang || '').toLowerCase().startsWith(langTag));
+    if (isMarathi && matching.length < 2) {
+      const hiVoices = voices.filter((v) => (v.lang || '').toLowerCase().startsWith('hi'));
+      matching = [...matching, ...hiVoices];
+    }
     const pool = matching.length > 0 ? matching : voices;
-    const v1 = pool[0] || null;
-    const v2 = pool.find((v) => v !== v1) || v1;
+    const maleRe = /male|david|mark|ravi|prabhat|madhur|aaroh|man|guy|alex|daniel|george|hemant/i;
+    const femaleRe = /female|zira|samantha|heera|swara|aarohi|neerja|woman|girl|karen|susan|aria|kalpana/i;
+    const v1 = pool.find((v) => maleRe.test(v.name || '')) || pool[0] || null;
+    const v2 = pool.find((v) => v !== v1 && femaleRe.test(v.name || '')) || pool.find((v) => v !== v1) || v1;
     return { v1, v2 };
   },
 
@@ -876,7 +882,7 @@ Return ONLY a valid JSON array of objects with exact keys "speaker" ("Host 1" or
       utter.lang = /marathi|mr/i.test(ao.lang || '') ? 'mr-IN' : 'en-US';
       utter.rate = ap.speed || 1;
       // Distinct pitch & slight rate variation so Host 1 and Host 2 sound noticeably different
-      utter.pitch = isHost2 ? 1.18 : 0.92;
+      utter.pitch = isHost2 ? 1.22 : 0.85;
 
       utter.onend = () => {
         if (token === ap._sessionToken && ap.playing) {
@@ -1106,7 +1112,7 @@ Return ONLY a valid JSON array of objects with exact keys "speaker" ("Host 1" or
         </div>
 
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 11px;margin-bottom:12px;border-radius:12px;background:rgba(138,180,248,0.08);border:1px solid rgba(138,180,248,0.18);font-size:12px;color:var(--text-secondary);flex-wrap:wrap">
-          <span>चॅटमध्ये <code>@NotebookLM</code> वापरूनही प्रश्न विचारू शकता.</span>
+          <span>चॅटमध्ये <code>@Notebook</code> किंवा <code>@NotebookLM</code> टाईप करून थेट नोटबुक निवडा.</span>
           <a href="https://notebooklm.google.com/" target="_blank" rel="noopener noreferrer" style="color:var(--accent);font-weight:500;text-decoration:none;white-space:nowrap">Official NotebookLM ↗</a>
         </div>
 
@@ -1247,10 +1253,18 @@ Return ONLY a valid JSON array of objects with exact keys "speaker" ("Host 1" or
 
     let extracted = '';
     try {
-      extracted = await this._fetchGroundedExtract(
-        `Extract the key factual content, main headings, core data, and takeaways from this webpage URL: ${url}\nFormat cleanly as study reference notes. Do not invent facts that are not verifiable from search results about this page.`
-      );
+      if (statusEl) statusEl.textContent = 'r.jina.ai द्वारे वेबपेज वाचत आहे...';
+      extracted = await GeminiAPI.fetchUrlViaJina(url);
     } catch (_) {}
+
+    if (!extracted) {
+      try {
+        if (statusEl) statusEl.textContent = 'वेबपेजमधील माहिती शोधून काढत आहे...';
+        extracted = await this._fetchGroundedExtract(
+          `Extract the key factual content, main headings, core data, and takeaways from this webpage URL: ${url}\nFormat cleanly as study reference notes. Do not invent facts that are not verifiable from search results about this page.`
+        );
+      } catch (_) {}
+    }
 
     const combinedText = [
       `URL: ${url}`,
@@ -1354,11 +1368,18 @@ Return ONLY a valid JSON array of objects with exact keys "speaker" ("Host 1" or
       } catch (_) {}
     }
 
+    let jinaYtText = '';
+    try {
+      if (statusEl) statusEl.textContent = 'r.jina.ai द्वारे YouTube मजकूर तपासत आहे...';
+      const rawJina = await GeminiAPI.fetchUrlViaJina(canonicalUrl);
+      if (rawJina && rawJina.length > 80) jinaYtText = rawJina.slice(0, 8000);
+    } catch (_) {}
+
     if (statusEl) statusEl.textContent = 'व्हिडिओचे मुख्य मुद्दे तयार करत आहे...';
     let aiOverview = '';
     try {
       aiOverview = await this._fetchGroundedExtract(
-        `Find factual details and key concepts covered in the YouTube video titled "${title}"${channel ? ' by channel "' + channel + '"' : ''} (${canonicalUrl}).\n${description ? 'Video description:\n' + description.slice(0, 1500) + '\n' : ''}Summarize the real key topics cleanly as study notes without inventing claims.`
+        `Find factual details and key concepts covered in the YouTube video titled "${title}"${channel ? ' by channel "' + channel + '"' : ''} (${canonicalUrl}).\n${description ? 'Video description:\n' + description.slice(0, 1500) + '\n' : ''}${jinaYtText ? 'Page extract:\n' + jinaYtText.slice(0, 2500) + '\n' : ''}Summarize the real key topics cleanly as study notes without inventing claims.`
       );
     } catch (_) {}
 
@@ -1474,17 +1495,24 @@ Return ONLY a valid JSON array of objects with exact keys "speaker" ("Host 1" or
              Answers strictly using your ${selectedCount} selected source(s) with source references.
            </div>
          </div>`
-      : nb.messages.map((m, i) => m.role === 'user'
-          ? `<div class="msg-row-user"><div class="user-bubble">${MD.escapeHtml(m.text)}</div></div>`
-          : `<div class="msg-row-ai">
-               <div class="ai-meta"><span class="sparkle-dot" style="width:10px;height:10px"></span><span>Notebook Grounded</span></div>
-               <div class="ai-body">${MD.render(m.text)}</div>
+      : nb.messages.map((m, i) => {
+          if (m.role === 'user') {
+            return `<div class="msg-row-user"><div class="user-bubble">${MD.escapeHtml(m.text)}</div></div>`;
+          }
+          const citeHtml = (Array.isArray(m.citations) && m.citations.length > 0)
+            ? `<div class="nb-citation-legend"><strong>संदर्भ (Sources):</strong> ${m.citations.map((c) => `<span class="nb-cite-pill">[${c.num}]</span>${MD.escapeHtml(c.name)}`).join(' &nbsp; ')}</div>`
+            : '';
+          const isSavedNb = typeof ProTools !== 'undefined' && ProTools.isSaved('nb_' + nb.id + '_' + i);
+          return `<div class="msg-row-ai">
+               <div class="ai-meta"><span class="sparkle-dot" style="width:10px;height:10px"></span><span>Notebook Grounded • [1] [2] Citations</span></div>
+               <div class="ai-body">${MD.render(m.text)}${citeHtml}</div>
                <div class="ai-actions">
                  <button class="ai-action-btn tts-btn" onclick="Voice.speak(decodeURIComponent('${encodeURIComponent(m.text)}'), 'nb_${i}', this)"><i data-lucide="volume-2"></i><span>Read</span></button>
                  <button class="ai-action-btn" onclick="ChatUI.copyMsg('${encodeURIComponent(m.text)}')"><i data-lucide="copy"></i><span>Copy</span></button>
+                 <button class="ai-action-btn ${isSavedNb ? 'bookmarked' : ''}" onclick="ProTools.saveNotebookMsgOffline('${nb.id}', ${i}, this)"><i data-lucide="bookmark"></i><span>Save Offline</span></button>
                </div>
-             </div>`
-        ).join('') + (this.nbGenerating ? `<div class="typing-dots"><span></span><span></span><span></span></div>` : '');
+             </div>`;
+        }).join('') + (this.nbGenerating ? `<div class="typing-dots"><span></span><span></span><span></span></div>` : '');
 
     return `
       <div id="nb-chat-feed" class="chat-feed">${feed}</div>
@@ -1499,19 +1527,24 @@ Return ONLY a valid JSON array of objects with exact keys "speaker" ("Host 1" or
     `;
   },
 
-  async _collectSelectedSourceParts(nb) {
+  async _collectSelectedSourceParts(nb, outCitations = null) {
     const selected = nb.sources.filter((s) => s.selected);
     const parts = [];
+    let num = 0;
     for (const s of selected) {
       const blob = await MediaDB.get('blobs', s.blobId);
       if (!blob) continue;
+      num += 1;
+      if (Array.isArray(outCitations)) {
+        outCitations.push({ num, id: s.id, name: s.name, type: s.type || 'note' });
+      }
       if (s.type === 'pdf' && blob.base64) {
-        parts.push({ text: `[SOURCE PDF: ${s.name}]` });
+        parts.push({ text: `[SOURCE [${num}] PDF: ${s.name}]` });
         parts.push({ inlineData: { mimeType: 'application/pdf', data: blob.base64 } });
       } else if (blob.text) {
         const tag = (s.type || 'document').toUpperCase();
         const urlPart = s.url ? ` (${s.url})` : '';
-        parts.push({ text: `[SOURCE ${tag}: ${s.name}${urlPart}]\n${blob.text}` });
+        parts.push({ text: `[SOURCE [${num}] ${tag}: ${s.name}${urlPart}]\n${blob.text}` });
       }
     }
     return parts;
@@ -1524,7 +1557,8 @@ Return ONLY a valid JSON array of objects with exact keys "speaker" ("Host 1" or
     const q = inp?.value.trim();
     if (!nb || !q) return;
 
-    const srcParts = await this._collectSelectedSourceParts(nb);
+    const citations = [];
+    const srcParts = await this._collectSelectedSourceParts(nb, citations);
     if (srcParts.length === 0) return App.toast('Add and select at least one source first.');
 
     nb.messages.push({ role: 'user', text: q, ts: Date.now() });
@@ -1533,12 +1567,17 @@ Return ONLY a valid JSON array of objects with exact keys "speaker" ("Host 1" or
     this.renderNotebook();
 
     try {
+      const citeMapStr = citations.map((c) => `[${c.num}] = ${c.name}`).join('\n');
       const contents = [
-        { role: 'user', parts: [...srcParts, { text: `Question based strictly on the provided sources above: ${q}` }] }
+        { role: 'user', parts: [...srcParts, { text: `Source Reference Index:\n${citeMapStr}\n\nQuestion based STRICTLY on the numbered sources above: ${q}` }] }
       ];
-      const sys = `You are NotebookLM Grounded Assistant. Answer ONLY using facts present in the attached sources. Cite the exact source name in square brackets like [Source Name]. If the sources do not contain the answer, state clearly that it is not found in the selected sources.`;
+      const sys = `You are NotebookLM Strict Source-Grounded Assistant.
+RULES:
+1. Answer ONLY using verifiable facts explicitly present in the attached numbered sources ([1], [2], etc.). NEVER use outside knowledge or guess.
+2. Place inline numeric source citations like [1], [2], or [1][2] right after every factual claim or sentence.
+3. If the answer is NOT found in the selected sources, clearly state in the user's language that the selected sources do not contain this information.`;
       const reply = await GeminiAPI.generateContent({ contents, systemInstruction: sys });
-      nb.messages.push({ role: 'model', text: reply, ts: Date.now() });
+      nb.messages.push({ role: 'model', text: reply, citations, ts: Date.now() });
     } catch (err) {
       nb.messages.push({ role: 'model', text: `**Error:** ${err.message}`, ts: Date.now() });
     } finally {
@@ -1552,10 +1591,11 @@ Return ONLY a valid JSON array of objects with exact keys "speaker" ("Host 1" or
   _renderNbStudio(nb) {
     const lang = Store.state.settings.notebook.defaultLang || 'Marathi';
     const studioTypes = [
+      { id: 'audio', title: 'Audio Overview', desc: '2-host podcast चर्चा (Male & Female voice)', icon: 'headphones' },
       { id: 'study_guide', title: 'Study Guide', desc: 'Key concepts, quiz questions & glossary', icon: 'book-marked' },
       { id: 'faq', title: 'FAQ', desc: 'Most important Q&A from your sources', icon: 'help-circle' },
-      { id: 'briefing', title: 'Briefing Doc', desc: 'Executive summary & key takeaways', icon: 'file-text' },
-      { id: 'audio', title: 'Audio Overview', desc: '2-host podcast script with voice playback', icon: 'headphones' }
+      { id: 'timeline', title: 'Timeline', desc: 'Chronological events, dates & sequence', icon: 'git-commit-horizontal' },
+      { id: 'briefing', title: 'Briefing Doc', desc: 'Executive summary & key takeaways', icon: 'file-text' }
     ];
 
     const ao = this._getNotebookAudioOverview(nb);
@@ -1587,6 +1627,7 @@ Return ONLY a valid JSON array of objects with exact keys "speaker" ("Host 1" or
           <div style="font-size:15px;font-weight:600;color:var(--accent)">${MD.escapeHtml(item.title)}</div>
           <div style="display:flex;gap:6px">
             <button class="btn btn-secondary btn-sm tts-btn" onclick="Voice.speak(decodeURIComponent('${encodeURIComponent(item.content)}'), 'studio_${key}', this)">Play Audio</button>
+            <button class="btn btn-secondary btn-sm" onclick="ProTools.saveStudioItemOffline('${nb.id}', '${key}', this)">Save Offline</button>
             <button class="btn btn-secondary btn-sm" onclick="ChatUI.copyMsg('${encodeURIComponent(item.content)}')">Copy</button>
           </div>
         </div>
@@ -1627,9 +1668,10 @@ Return ONLY a valid JSON array of objects with exact keys "speaker" ("Host 1" or
 
     const lang = Store.state.settings.notebook.defaultLang || 'Marathi';
     const prompts = {
-      study_guide: `Create a well-structured Study Guide in ${lang} based strictly on the sources: 1) Core Concepts, 2) 5 Short Quiz Questions with Answers, 3) Key Terms Glossary.`,
-      faq: `Create a clear FAQ (Frequently Asked Questions) document in ${lang} with 6-8 sharp Q&As strictly grounded in these sources.`,
-      briefing: `Create an Executive Briefing Doc in ${lang}: Main Theme, Key Insights (bullets), Practical Implications, and Action Items strictly from these sources.`
+      study_guide: `Create a well-structured Study Guide in ${lang} based strictly on the numbered sources (cite [1], [2]): 1) Core Concepts, 2) 5 Short Quiz Questions with Answers, 3) Key Terms Glossary.`,
+      faq: `Create a clear FAQ (Frequently Asked Questions) document in ${lang} with 6-8 sharp Q&As strictly grounded in these numbered sources with [1], [2] citations.`,
+      timeline: `Create a clean chronological Timeline in ${lang} of all key dates, stages, milestones, or sequential steps mentioned in these sources (with [1], [2] citations). If exact dates are absent, organize by logical sequence/phases.`,
+      briefing: `Create an Executive Briefing Doc in ${lang}: Main Theme, Key Insights (bullets), Practical Implications, and Action Items strictly from these numbered sources with [1], [2] citations.`
     };
 
     this.nbGenerating = true;

@@ -74,9 +74,9 @@ const CONNECTOR_DEFS = [
   },
   {
     id: 'notebooklm',
-    handle: '@NotebookLM',
-    aliases: ['@Notebook', '@NB'],
-    name: 'NotebookLM (Cherry)',
+    handle: '@Notebook',
+    aliases: ['@NotebookLM', '@NB'],
+    name: 'NotebookLM Studio',
     group: 'google',
     desc: 'Query your Cherry Notebooks (PDFs, notes, web links & YouTube sources) with @NotebookLM, plus quick access to official Google NotebookLM.',
     needs: 'none',
@@ -1841,7 +1841,8 @@ const ConnectorsEngine = {
         matchedNotebooks: cards.map((c) => c.title),
         textPassages: topPassages,
         pdfGroundedExtract: pdfAnswer || null,
-        instruction: 'Answer STRICTLY using only the returned notebook passages and PDF extract. Cite exact [Notebook / Source Name]. If the answer is not in these sources, clearly state that it is not found in the user notebooks.'
+        citationLegend: [...new Set(topPassages.map((p) => p.source))].map((name, i) => ({ ref: `[${i + 1}]`, source: name })),
+        instruction: 'Answer STRICTLY using ONLY the returned notebook passages and PDF extract. Cite inline using numeric citations like [1], [2] matching citationLegend, and include a compact Sources list at the end. If the answer is not found in these sources, clearly say so.'
       },
       cards
     };
@@ -4068,6 +4069,37 @@ NOTION_CORS_PROXY_URL=https://your-cloudflare-worker.workers.dev
     const val = textarea.value || '';
     const pos = textarea.selectionStart ?? val.length;
     const before = val.slice(0, pos);
+
+    // Sub-menu: If user typed "@Notebook " (with optional notebook filter), show saved Notebooks list!
+    const nbSubMatch = before.match(/(?:^|\s)@(?:Notebook(?:LM)?|NB)\s+([^"\n]{0,30})$/i);
+    const nbExactMatch = before.match(/(?:^|\s)@(notebook(?:lm)?|nb)$/i);
+    const nbDef = CONNECTOR_DEFS.find((d) => d.id === 'notebooklm');
+    const savedNotebooks = Array.isArray(Store?.state?.notebooks) ? Store.state.notebooks : [];
+
+    if (nbSubMatch && nbDef) {
+      const nbFilter = (nbSubMatch[1] || '').trim().toLowerCase();
+      const matchedNbs = savedNotebooks.filter((n) => !nbFilter || (n.title || '').toLowerCase().includes(nbFilter));
+      if (matchedNbs.length === 0) {
+        menu.classList.add('hidden');
+        menu.innerHTML = '';
+        return;
+      }
+      menu.innerHTML = matchedNbs.slice(0, 10).map((nb) => {
+        const safeTitle = String(nb.title || 'Notebook').replace(/'/g, "\\'").replace(/"/g, '');
+        return `
+          <button type="button" class="at-mention-item" onclick="ConnectorsUI.insertNotebookMention('${safeTitle}')">
+            <span class="at-mention-logo">${nbDef.logoSvg}</span>
+            <span class="at-mention-meta">
+              <strong>@Notebook "${MD.escapeHtml(nb.title)}"</strong>
+              <span>${(nb.sources || []).length} source(s) &bull; Strict Grounded</span>
+            </span>
+          </button>
+        `;
+      }).join('');
+      menu.classList.remove('hidden');
+      return;
+    }
+
     const match = before.match(/(?:^|\s)@([a-zA-Z]*)$/);
     if (!match) {
       menu.classList.add('hidden');
@@ -4096,7 +4128,7 @@ NOTION_CORS_PROXY_URL=https://your-cloudflare-worker.workers.dev
 
     entries.sort((a, b) => Number(ConnectorsStore.isEnabled(b.def.id)) - Number(ConnectorsStore.isEnabled(a.def.id)));
 
-    menu.innerHTML = entries.slice(0, 16).map(({ def: d, handle }) => {
+    let html = entries.slice(0, 16).map(({ def: d, handle }) => {
       const on = ConnectorsStore.isEnabled(d.id);
       return `
         <button type="button" class="at-mention-item" onclick="ConnectorsUI.insertMention('${handle}')">
@@ -4108,7 +4140,51 @@ NOTION_CORS_PROXY_URL=https://your-cloudflare-worker.workers.dev
         </button>
       `;
     }).join('');
+
+    if ((nbExactMatch || (q.length >= 2 && 'notebooklm'.includes(q))) && nbDef && savedNotebooks.length > 0) {
+      html += savedNotebooks.slice(0, 8).map((nb) => {
+        const safeTitle = String(nb.title || 'Notebook').replace(/'/g, "\\'").replace(/"/g, '');
+        return `
+          <button type="button" class="at-mention-item" onclick="ConnectorsUI.insertNotebookMention('${safeTitle}')">
+            <span class="at-mention-logo">${nbDef.logoSvg}</span>
+            <span class="at-mention-meta">
+              <strong>📓 @Notebook "${MD.escapeHtml(nb.title)}"</strong>
+              <span>${(nb.sources || []).length} source(s) &bull; या नोटबुकमधून विचारा</span>
+            </span>
+          </button>
+        `;
+      }).join('');
+    }
+
+    menu.innerHTML = html;
     menu.classList.remove('hidden');
+  },
+
+  insertNotebookMention(nbTitle) {
+    const inp = document.getElementById('chat-input');
+    const menu = document.getElementById('at-mention-menu');
+    if (menu) menu.classList.add('hidden');
+    if (!inp) return;
+
+    const val = inp.value || '';
+    const pos = inp.selectionStart ?? val.length;
+    const before = val.slice(0, pos);
+    const after = val.slice(pos);
+    const token = `@Notebook "${nbTitle}" `;
+
+    let replaced = before;
+    if (/(?:^|\s)@(?:Notebook(?:LM)?|NB)\s+[^"\n]{0,30}$/i.test(before)) {
+      replaced = before.replace(/@(?:Notebook(?:LM)?|NB)\s+[^"\n]{0,30}$/i, token);
+    } else if (/(?:^|\s)@[a-zA-Z]*$/.test(before)) {
+      replaced = before.replace(/@[a-zA-Z]*$/, token);
+    } else {
+      const prefix = before && !/\s$/.test(before) ? before + ' ' : before;
+      replaced = prefix + token;
+    }
+    inp.value = replaced + after;
+    inp.setSelectionRange(replaced.length, replaced.length);
+    ChatUI.autoGrow(inp);
+    inp.focus();
   },
 
   insertMention(handle) {

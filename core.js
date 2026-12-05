@@ -5,7 +5,7 @@
 
 const STORAGE_KEY = 'gemini_personal_workspace_v2';
 const IDB_NAME = 'GeminiPersonalMediaDB';
-const IDB_VERSION = 1;
+const IDB_VERSION = 2;
 
 /* ---------- IndexedDB Wrapper for Heavy Data (Images, PDFs, Notebook Sources) ---------- */
 const MediaDB = {
@@ -21,6 +21,9 @@ const MediaDB = {
         }
         if (!db.objectStoreNames.contains('blobs')) {
           db.createObjectStore('blobs', { keyPath: 'id' });
+        }
+        if (!db.objectStoreNames.contains('vault')) {
+          db.createObjectStore('vault', { keyPath: 'id' });
         }
       };
       req.onsuccess = (e) => {
@@ -80,8 +83,10 @@ const MediaDB = {
     try {
       const media = await this.getAll('media');
       const blobs = await this.getAll('blobs');
+      const vault = await this.getAll('vault');
       for (const m of media) total += JSON.stringify(m).length;
       for (const b of blobs) total += JSON.stringify(b).length;
+      for (const v of vault) total += JSON.stringify(v).length;
     } catch (_) {}
     return total;
   }
@@ -2122,6 +2127,7 @@ const App = {
       if (typeof SettingsUI !== 'undefined') SettingsUI.init();
       if (typeof KnowledgeUI !== 'undefined') KnowledgeUI.init();
       if (typeof StudioUI !== 'undefined') StudioUI.init();
+      if (typeof ProTools !== 'undefined') ProTools.init();
 
       this.renderSearchPill();
       this.navigate('chat', null, { fromBack: true });
@@ -2194,6 +2200,11 @@ const App = {
   },
 
   handleBack(fromHardware = false) {
+    // 0. ProTools full-screen overlay (Photo Markup / Voice Memo)
+    if (typeof ProTools !== 'undefined' && ProTools.hasOpenOverlay()) {
+      ProTools.closeActiveOverlay();
+      return true;
+    }
     // 1. Live Voice full-screen overlay
     if (typeof LiveVoice !== 'undefined' && LiveVoice.isOpen) {
       LiveVoice.close();
@@ -2239,6 +2250,11 @@ const App = {
     // 6b. Library sub-page (Documents / Styles) -> Library main
     if (this.currentView === 'library' && typeof StudioUI !== 'undefined' && StudioUI.libView && StudioUI.libView !== 'home') {
       StudioUI.renderLibrary('home');
+      return true;
+    }
+    // 6c. Offline Vault detail -> Vault list
+    if (this.currentView === 'vault' && typeof ProTools !== 'undefined' && ProTools._vaultActiveId) {
+      ProTools.closeVaultItem();
       return true;
     }
     // 7. Any non-chat view -> previous view (or Home chat)
@@ -2643,6 +2659,7 @@ const App = {
     if (view === 'scheduled' && typeof StudioUI !== 'undefined') StudioUI.renderScheduled();
     if (view === 'canvas' && typeof StudioUI !== 'undefined') StudioUI.renderCanvas(subParam);
     if (view === 'research' && typeof StudioUI !== 'undefined') StudioUI.renderResearch();
+    if (view === 'vault' && typeof ProTools !== 'undefined') ProTools.renderVault();
 
     if (view !== 'chat') this._ensureViewBackButton(target);
     this.updateSearchPillVisibility();

@@ -63,6 +63,7 @@ const ChatUI = {
     this.isTempChat = !this.isTempChat;
     this.tempChat = null;
     this.pendingAttachments = [];
+    if (typeof ProTools !== 'undefined') ProTools.dismissEnhanceBar();
     this.editingMsgIdx = null;
     if (this.isTempChat) {
       Store.state.activeChatId = null;
@@ -471,9 +472,12 @@ const ChatUI = {
           ${this.pendingAttachments.map((a) => `
             <div class="pending-chip">
               ${a.kind === 'image'
-                ? `<img src="${a.dataUrl}" alt="">`
+                ? `<img src="${a.dataUrl}" alt="" style="cursor:pointer" title="Tap to Draw / Markup" onclick="ProTools.openPhotoMarkup('${a.id}')">`
                 : `<i data-lucide="${a.kind === 'large' ? 'cloud-upload' : 'file-text'}" style="width:16px;height:16px;flex-shrink:0;${a.kind === 'large' ? 'color:#34a853' : ''}"></i>`}
               <span>${MD.escapeHtml(a.name)}${a.sizeLabel ? ` (${a.sizeLabel})` : ''}</span>
+              ${a.kind === 'image'
+                ? `<button type="button" class="pending-markup-btn ${a.annotated ? 'marked' : ''}" title="Draw / Circle on photo" onclick="ProTools.openPhotoMarkup('${a.id}')">${a.annotated ? '✓ Marked' : '✏️ Draw'}</button>`
+                : ''}
               <button class="pending-remove" onclick="ChatUI.removeAttachment('${a.id}')">&times;</button>
             </div>
           `).join('')}
@@ -542,17 +546,12 @@ const ChatUI = {
         <div id="voice-rec-slot"></div>
         <div id="at-mention-menu" class="at-mention-menu hidden"></div>
         ${attStrip}
-        <div class="quick-prompt-strip" aria-label="Quick shortcuts">
-          ${this._quickChips.map((qc) => `
-            <button type="button" class="quick-prompt-chip" onclick="ChatUI.useQuickChip('${qc.id}')">
-              <span>${qc.icon}</span><span>${MD.escapeHtml(qc.label)}</span>
-            </button>
-          `).join('')}
-        </div>
+        <div id="magic-enhance-slot"></div>
         ${homeTabsHtml}
         <div class="prompt-capsule">
           <button class="icon-btn sm" title="Add tools & files" onclick="ChatUI.openToolsSheet()"><i data-lucide="plus"></i></button>
           <textarea id="chat-input" class="prompt-textarea" rows="1" placeholder="${this.activeToolMode === 'images' ? 'Describe your image...' : 'Ask Cherry'}" oninput="ChatUI.autoGrow(this)" onkeydown="ChatUI.handleKeydown(event)"></textarea>
+          <button type="button" class="icon-btn sm magic-enhance-btn" id="btn-magic-enhance" title="Magic Prompt Enhancer (✨)" onclick="ProTools.enhancePrompt()"><i data-lucide="sparkles"></i></button>
           <button class="icon-btn sm mic-btn ${this.isRecording ? 'recording' : ''}" id="btn-mic" title="Voice input" onclick="ChatUI.toggleVoiceInput()"><i data-lucide="mic"></i></button>
           <button class="prompt-send-btn ${primaryBtnClass}" id="btn-send" data-mode="${primaryBtnMode}" title="${primaryBtnTitle}" onclick="ChatUI.handlePrimaryAction()">
             <i data-lucide="${primaryBtnIcon}"></i>
@@ -667,6 +666,9 @@ const ChatUI = {
             </button>
             <button type="button" class="ai-action-icon-btn" title="Share" onclick="ChatUI.shareSingleMsg(${idx})">
               <i data-lucide="share-2"></i>
+            </button>
+            <button type="button" class="ai-action-icon-btn ${typeof ProTools !== 'undefined' && ProTools.isSaved('chat_' + (this.getActiveChat()?.id || '') + '_' + msgId) ? 'bookmarked' : ''}" title="Save Offline (Vault)" onclick="ProTools.saveChatMsgOffline(${idx}, this)">
+              <i data-lucide="bookmark"></i>
             </button>
             ${hasRichCanvas ? `
               <button type="button" class="ai-canvas-pill highlight" title="Open in Split-Screen Canvas" onclick="ChatUI.openMsgInCanvasByIdx(${idx})">
@@ -915,6 +917,15 @@ ${prevText}` }] }],
             <div>
               <div class="sheet-row-title">Open in Canvas</div>
               <div class="sheet-row-sub">हे उत्तर कॅनव्हासमध्ये एडिट किंवा प्रिव्ह्यू करा</div>
+            </div>
+          </div>
+        </button>
+        <button class="sheet-row" onclick="App.closeAllSheets();ProTools.saveChatMsgOffline(${idx})">
+          <div class="sheet-row-left">
+            <i data-lucide="bookmark-check" style="color:#fdd663"></i>
+            <div>
+              <div class="sheet-row-title">Save Offline (Vault)</div>
+              <div class="sheet-row-sub">इंटरनेट नसतानाही वाचण्यासाठी Saved / Offline टॅबमध्ये सेव्ह करा</div>
             </div>
           </div>
         </button>
@@ -1374,6 +1385,33 @@ ${prevText}` }] }],
       </div>
 
       <div class="sheet-list">
+        <button class="sheet-row" onclick="ProTools.openVoiceMemoModal()">
+          <div class="sheet-row-left">
+            <i data-lucide="mic-vocal" style="color:#ff6961"></i>
+            <div>
+              <div class="sheet-row-title">Voice Memo &amp; Lecture Summarizer</div>
+              <div class="sheet-row-sub">लाँग ऑडिओ रेकॉर्डिंग किंवा भाषण ऐकून मराठीत नोट्स व Action Items तयार करा</div>
+            </div>
+          </div>
+        </button>
+        <button class="sheet-row" onclick="ProTools.openDocFormModal()">
+          <div class="sheet-row-left">
+            <i data-lucide="file-scan" style="color:#78d9ec"></i>
+            <div>
+              <div class="sheet-row-title">Document &amp; Form Helper</div>
+              <div class="sheet-row-sub">PDF किंवा कागदपत्रांचा फोटो स्कॅन करून डेटा तक्त्यात काढा व अर्ज भरण्याची मदत घ्या</div>
+            </div>
+          </div>
+        </button>
+        <button class="sheet-row" onclick="App.closeAllSheets();App.navigate('vault')">
+          <div class="sheet-row-left">
+            <i data-lucide="bookmark-check" style="color:#fdd663"></i>
+            <div>
+              <div class="sheet-row-title">Saved / Offline Vault</div>
+              <div class="sheet-row-sub">इंटरनेट नसतानाही सेव्ह केलेली उत्तरे वाचा आणि ऐका</div>
+            </div>
+          </div>
+        </button>
         <button class="sheet-row" onclick="ChatUI.triggerLargeMediaPicker()">
           <div class="sheet-row-left">
             <i data-lucide="cloud-upload" style="color:#34a853"></i>
