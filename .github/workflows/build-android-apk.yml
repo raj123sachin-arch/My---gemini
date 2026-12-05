@@ -971,63 +971,131 @@ jobs:
           }
           EOF
 
-      - name: Configure Optional Permanent Release Keystore (GitHub Secrets)
+      - name: Configure Auto-Version & Permanent Release Signing (GitHub Secrets)
+        id: signing
         env:
           LAVANYA_KEYSTORE_B64: ${{ secrets.LAVANYA_KEYSTORE_B64 }}
           LAVANYA_KEYSTORE_PASSWORD: ${{ secrets.LAVANYA_KEYSTORE_PASSWORD }}
           LAVANYA_KEY_ALIAS: ${{ secrets.LAVANYA_KEY_ALIAS }}
           LAVANYA_KEY_PASSWORD: ${{ secrets.LAVANYA_KEY_PASSWORD }}
+          GITHUB_RUN_NUMBER: ${{ github.run_number }}
         run: |
           node << 'EOF'
           const fs = require('fs');
           const path = require('path');
-          const b64 = (process.env.LAVANYA_KEYSTORE_B64 || '').trim();
+          const { execFileSync } = require('child_process');
+
+          const gradlePath = 'android/app/build.gradle';
+          const outFile = process.env.GITHUB_OUTPUT;
+          const setOut = (k, v) => {
+            if (outFile) fs.appendFileSync(outFile, `${k}=${v}\n`, 'utf8');
+          };
+
+          // 1. Auto-increment versionCode & versionName so Android allows direct in-place updates
+          const runNum = Math.max(1, parseInt(process.env.GITHUB_RUN_NUMBER || '1', 10) || 1);
+          const verCode = 100 + runNum;
+          const verName = `1.0.${runNum}`;
+
+          let g = fs.readFileSync(gradlePath, 'utf8');
+          if (/versionCode\s+\d+/.test(g)) {
+            g = g.replace(/versionCode\s+\d+/, `versionCode ${verCode}`);
+          }
+          if (/versionName\s+"[^"]*"/.test(g)) {
+            g = g.replace(/versionName\s+"[^"]*"/, `versionName "${verName}"`);
+          }
+          console.log(`Set Android versionCode=${verCode}, versionName=${verName}`);
+
+          // 2. Check optional permanent release keystore secrets
+          const b64Raw = (process.env.LAVANYA_KEYSTORE_B64 || '').replace(/\s+/g, '');
           const storePass = (process.env.LAVANYA_KEYSTORE_PASSWORD || '').trim();
           const alias = (process.env.LAVANYA_KEY_ALIAS || '').trim();
           const keyPass = (process.env.LAVANYA_KEY_PASSWORD || storePass).trim();
 
-          if (!b64 || !storePass || !alias) {
-            console.log('Optional release keystore secrets not set yet -> using standard debug signing.');
+          if (!b64Raw || !storePass || !alias) {
+            fs.writeFileSync(gradlePath, g, 'utf8');
+            console.log('Release keystore secrets not configured yet -> building Debug APK.');
+            setOut('mode', 'debug');
             process.exit(0);
           }
 
           const ksPath = path.resolve('android/app/lavanya-release.jks');
-          fs.writeFileSync(ksPath, Buffer.from(b64, 'base64'));
-
-          const gradlePath = 'android/app/build.gradle';
-          if (fs.existsSync(gradlePath)) {
-            let g = fs.readFileSync(gradlePath, 'utf8');
-            const esc = (s) => s.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
-            const signingCfg = [
-              '    signingConfigs {',
-              '        release {',
-              `            storeFile file("${esc(ksPath)}")`,
-              `            storePassword "${esc(storePass)}"`,
-              `            keyAlias "${esc(alias)}"`,
-              `            keyPassword "${esc(keyPass)}"`,
-              '        }',
-              '    }'
-            ].join('\n');
-            if (g.includes('buildTypes {')) {
-              g = g.replace('buildTypes {', signingCfg + '\n    buildTypes {');
-            }
-            if (g.includes('debug {')) {
-              g = g.replace(/debug\s*\{/, 'debug {\n            signingConfig signingConfigs.release');
-            }
-            fs.writeFileSync(gradlePath, g, 'utf8');
-            console.log('Applied permanent release keystore to Android build!');
+          const ksBuf = Buffer.from(b64Raw, 'base64');
+          if (ksBuf.length < 200) {
+            console.error('ERROR: LAVANYA_KEYSTORE_B64 looks invalid or truncated.');
+            process.exit(1);
           }
+          fs.writeFileSync(ksPath, ksBuf);
+
+          // Verify keystore integrity & password before running Gradle
+          try {
+            execFileSync('keytool', [
+              '-list',
+              '-keystore', ksPath,
+              '-storepass', storePass,
+              '-alias', alias
+            ], { stdio: 'ignore' });
+            console.log('Verified permanent release keystore & alias cleanly!');
+          } catch (err) {
+            console.error('ERROR: Keystore verification failed! Check LAVANYA_KEYSTORE_B64, LAVANYA_KEYSTORE_PASSWORD, and LAVANYA_KEY_ALIAS in GitHub Secrets.');
+            process.exit(1);
+          }
+
+          // Inject release signingConfig into android/app/build.gradle
+          const esc = (s) => s.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\$/g, '\\$');
+          const signingCfg = [
+            '    signingConfigs {',
+            '        release {',
+            `            storeFile file("${esc(ksPath)}")`,
+            `            storePassword "${esc(storePass)}"`,
+            `            keyAlias "${esc(alias)}"`,
+            `            keyPassword "${esc(keyPass)}"`,
+            '            v1SigningEnabled true',
+            '            v2SigningEnabled true',
+            '        }',
+            '    }'
+          ].join('\n');
+
+          if (!g.includes('signingConfigs {') && g.includes('buildTypes {')) {
+            g = g.replace('buildTypes {', signingCfg + '\n    buildTypes {');
+          }
+          if (/release\s*\{/.test(g) && !g.includes('signingConfig signingConfigs.release')) {
+            g = g.replace(/release\s*\{/, 'release {\n            signingConfig signingConfigs.release');
+          }
+          fs.writeFileSync(gradlePath, g, 'utf8');
+          console.log('Configured Signed Release APK build!');
+          setOut('mode', 'release');
           EOF
 
-      - name: Build Debug Android APK
+      - name: Build Signed Release Android APK
+        if: steps.signing.outputs.mode == 'release'
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/Lavanya-AI-Release.apk
+          ls -lh app/build/outputs/apk/Lavanya-AI-Release.apk
+
+      - name: Build Debug Android APK (Fallback when Keystore Secrets are not set)
+        if: steps.signing.outputs.mode != 'release'
         run: |
           cd android
           chmod +x gradlew
           ./gradlew assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/Lavanya-AI-Debug.apk
+          ls -lh app/build/outputs/apk/Lavanya-AI-Debug.apk
 
-      - name: Upload Lavanya AI APK Artifact
+      - name: Upload Lavanya AI Release APK Artifact
+        if: steps.signing.outputs.mode == 'release'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Lavanya-AI-Release-APK
+          path: android/app/build/outputs/apk/Lavanya-AI-Release.apk
+          retention-days: 30
+
+      - name: Upload Lavanya AI Debug APK Artifact
+        if: steps.signing.outputs.mode != 'release'
         uses: actions/upload-artifact@v4
         with:
           name: Lavanya-AI-Android-APK
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: android/app/build/outputs/apk/Lavanya-AI-Debug.apk
           retention-days: 30
