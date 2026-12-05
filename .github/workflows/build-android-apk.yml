@@ -1049,8 +1049,6 @@ jobs:
             `            storePassword "${esc(storePass)}"`,
             `            keyAlias "${esc(alias)}"`,
             `            keyPassword "${esc(keyPass)}"`,
-            '            v1SigningEnabled true',
-            '            v2SigningEnabled true',
             '        }',
             '    }'
           ].join('\n');
