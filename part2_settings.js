@@ -139,7 +139,7 @@ const SettingsUI = {
             <div class="settings-row-left">
               <i data-lucide="book-open"></i>
               <div>
-                <div class="settings-label">Gemini Notebook</div>
+                <div class="settings-label">Lavanya Notebook</div>
                 <div class="settings-desc">Cost-Saver: ${(Store.state.settings.notebook?.costSaverModel || 'hydrogen') === 'main' ? 'Main Chat Model' : (MODEL_PRESETS[Store.state.settings.notebook?.costSaverModel || 'hydrogen']?.shortLabel || '4 Hydrogen')}</div>
               </div>
             </div>
@@ -735,7 +735,7 @@ const SettingsUI = {
 
         <button class="card" style="width:100%;text-align:left;display:flex;align-items:center;justify-content:space-between;gap:12px" onclick="SettingsUI.render('instructions')">
           <div>
-            <div style="font-size:16px;font-weight:600">Instructions for Gemini</div>
+            <div style="font-size:16px;font-weight:600">Instructions for Lavanya AI</div>
             <div style="font-size:13px;color:var(--text-secondary);margin-top:4px">
               ${s.instructions ? MD.escapeHtml(s.instructions.slice(0, 75)) + (s.instructions.length > 75 ? '...' : '') : 'Customise language, tone, formatting rules & teaching style'}
             </div>
@@ -775,7 +775,7 @@ const SettingsUI = {
   _renderInstructions() {
     const val = Store.state.settings.instructions || '';
     return `
-      ${this._topBar('Instructions for Gemini', 'personal')}
+      ${this._topBar('Instructions for Lavanya AI', 'personal')}
       <div class="page-scroll">
         <p style="font-size:13.5px;color:var(--text-secondary);margin:4px 4px 12px">
           These rules are sent as your system instruction with every chat.
@@ -989,7 +989,7 @@ const SettingsUI = {
       ${this._topBar('Voice')}
       <div class="page-scroll">
         <div class="card">
-          <div style="font-size:15px;font-weight:600;margin-bottom:10px">Gemini Live (Real-Time WebSocket)</div>
+          <div style="font-size:15px;font-weight:600;margin-bottom:10px">Lavanya Live (Real-Time WebSocket)</div>
           <div class="settings-row" style="padding:8px 0 14px;border-bottom:1px solid var(--border-subtle);margin-bottom:12px">
             <div class="settings-row-left">
               <div>
@@ -1000,7 +1000,7 @@ const SettingsUI = {
             <button type="button" class="switch ${wsOn ? 'on' : ''}" onclick="SettingsUI.toggleLiveWs(this)"></button>
           </div>
           <div class="field" style="margin-bottom:4px">
-            <label>Gemini Live AI Voice</label>
+            <label>Lavanya Live AI Voice</label>
             <select id="live-voice-select" class="select" onchange="SettingsUI.saveVoice()">
               ${liveVoices.map((nm) => `<option value="${nm}" ${curLiveV === nm ? 'selected' : ''}>${nm}</option>`).join('')}
             </select>
@@ -1008,9 +1008,12 @@ const SettingsUI = {
         </div>
 
         <div class="card">
-          <div style="font-size:15px;font-weight:600;margin-bottom:10px">Read Aloud &amp; Fallback Speech</div>
+          <div style="font-size:15px;font-weight:600;margin-bottom:6px">Read Aloud &amp; Fallback Speech</div>
+          <div style="font-size:12px;color:var(--text-secondary);margin-bottom:12px;line-height:1.45">
+            <strong>Auto (भाषेनुसार आपोआप)</strong> निवडल्यास मराठी, हिंदी आणि इंग्रजी वाक्यांसाठी आवाज आपोआप बदलतो.
+          </div>
           <div class="field">
-            <label>Read Aloud voice (TTS)</label>
+            <label>Read Aloud voice (TTS — बोलणारा आवाज)</label>
             <select id="voice-select" class="select" onchange="SettingsUI.saveVoice()"></select>
           </div>
           <div class="field">
@@ -1022,7 +1025,7 @@ const SettingsUI = {
             <input id="voice-pitch" type="range" min="0.7" max="1.4" step="0.1" value="${v.pitch}" oninput="document.getElementById('voice-pitch-val').textContent=this.value;SettingsUI.saveVoice()" />
           </div>
           <div class="field">
-            <label>Microphone language (Speech-to-Text)</label>
+            <label>Language (Mic &amp; Test Voice भाषा)</label>
             <select id="voice-stt" class="select" onchange="SettingsUI.saveVoice()">
               <option value="mr-IN" ${v.sttLang === 'mr-IN' ? 'selected' : ''}>Marathi (mr-IN)</option>
               <option value="hi-IN" ${v.sttLang === 'hi-IN' ? 'selected' : ''}>Hindi (hi-IN)</option>
@@ -1030,7 +1033,7 @@ const SettingsUI = {
               <option value="en-US" ${v.sttLang === 'en-US' ? 'selected' : ''}>English US (en-US)</option>
             </select>
           </div>
-          <button class="btn btn-primary btn-block" onclick="SettingsUI.testVoice()">Test Voice</button>
+          <button class="btn btn-primary btn-block" onclick="SettingsUI.testVoice()">🔊 Test Voice (निवडलेल्या भाषेत ऐका)</button>
         </div>
       </div>
     `;
@@ -1045,18 +1048,38 @@ const SettingsUI = {
   _populateVoicesList() {
     const sel = document.getElementById('voice-select');
     if (!sel || !('speechSynthesis' in window)) return;
+    const langNice = (l) => {
+      const low = String(l || '').toLowerCase().replace('_', '-');
+      if (low.startsWith('mr')) return 'Marathi';
+      if (low.startsWith('hi')) return 'Hindi';
+      if (low === 'en-in') return 'English India';
+      if (low === 'en-us') return 'English US';
+      if (low === 'en-gb') return 'English UK';
+      return l || 'Other';
+    };
     const fill = () => {
-      const voices = window.speechSynthesis.getVoices();
+      const voices = window.speechSynthesis.getVoices() || [];
       const sorted = [...voices].sort((a, b) => {
-        const prio = (l) => (l.startsWith('mr') ? 0 : l.startsWith('hi') ? 1 : l.includes('IN') ? 2 : 3);
-        return prio(a.lang) - prio(b.lang);
+        const al = String(a.lang || '').toLowerCase();
+        const bl = String(b.lang || '').toLowerCase();
+        const prio = (l) => (l.startsWith('mr') ? 0 : l.startsWith('hi') ? 1 : l === 'en-in' ? 2 : l === 'en-us' ? 3 : 4);
+        const dp = prio(al) - prio(bl);
+        if (dp !== 0) return dp;
+        const aLoc = a.localService === true ? 0 : 1;
+        const bLoc = b.localService === true ? 0 : 1;
+        if (aLoc !== bLoc) return aLoc - bLoc;
+        return String(a.name || '').localeCompare(String(b.name || ''));
       });
-      sel.innerHTML = `<option value="">System Default</option>` + sorted.map((v) =>
-        `<option value="${MD.escapeHtml(v.name)}" ${Store.state.settings.voice.voiceName === v.name ? 'selected' : ''}>${MD.escapeHtml(v.name)} (${v.lang})</option>`
-      ).join('');
+      const savedV = Store.state.settings.voice.voiceName || '';
+      sel.innerHTML = `<option value="">Auto — भाषेनुसार आपोआप बदला</option>` + sorted.map((v) => {
+        const tag = v.localService === true ? 'Offline' : 'Online';
+        return `<option value="${MD.escapeHtml(v.name)}" ${savedV === v.name ? 'selected' : ''}>${langNice(v.lang)} • ${MD.escapeHtml(v.name)} (${tag})</option>`;
+      }).join('');
     };
     fill();
     window.speechSynthesis.onvoiceschanged = fill;
+    setTimeout(fill, 600);
+    setTimeout(fill, 1500);
   },
 
   saveVoice() {
@@ -1071,7 +1094,31 @@ const SettingsUI = {
 
   testVoice() {
     this.saveVoice();
-    Voice.speak('नमस्कार! तुमचं वैयक्तिक जेमिनी ॲप व्यवस्थित चालू आहे. Hello, your voice settings are ready.', 'test_voice');
+    const selLang = Store.state.settings.voice.sttLang || 'mr-IN';
+    const selVoiceName = Store.state.settings.voice.voiceName || '';
+    const samples = {
+      'mr-IN': 'नमस्कार! तुमचं लावण्या एआय ॲप मराठी आवाजात व्यवस्थित चालू आहे.',
+      'hi-IN': 'नमस्ते! आपका लावण्या एआई ऐप हिंदी आवाज़ में बिल्कुल सही चल रहा है।',
+      'en-IN': 'Hello! Your Lavanya AI app is ready with the Indian English voice.',
+      'en-US': 'Hello! Your Lavanya AI app is ready with the US English voice.'
+    };
+
+    // If user manually chose a specific voice from the top dropdown, test THAT voice in its own language
+    let targetLang = selLang;
+    if (selVoiceName && 'speechSynthesis' in window) {
+      const mv = (window.speechSynthesis.getVoices() || []).find((x) => x.name === selVoiceName);
+      if (mv && mv.lang) {
+        const low = mv.lang.toLowerCase().replace('_', '-');
+        if (low.startsWith('mr')) targetLang = 'mr-IN';
+        else if (low.startsWith('hi')) targetLang = 'hi-IN';
+        else if (low === 'en-us') targetLang = 'en-US';
+        else if (low.startsWith('en')) targetLang = 'en-IN';
+      }
+    }
+
+    const phrase = samples[targetLang] || samples['mr-IN'];
+    App.toast(`🔊 Testing: ${targetLang}`);
+    Voice.speak(phrase, 'test_voice_' + Date.now(), null, null, { forceLang: targetLang });
   },
 
   /* ---------- 7. GEMINI NOTEBOOK SETTINGS ---------- */
@@ -1079,7 +1126,7 @@ const SettingsUI = {
     const nbLang = Store.state.settings.notebook.defaultLang || 'Marathi';
     const costModel = Store.state.settings.notebook.costSaverModel || 'hydrogen';
     return `
-      ${this._topBar('Gemini Notebook')}
+      ${this._topBar('Lavanya Notebook')}
       <div class="page-scroll">
         <div class="card">
           <div style="font-size:15px;font-weight:600;margin-bottom:6px">⚡ स्मार्ट कॉस्ट-सेव्हिंग मॉडेल स्विचिंग</div>
@@ -1132,13 +1179,13 @@ const SettingsUI = {
   },
 
   exportNotebooksJson() {
-    this._downloadJson({ notebooks: Store.state.notebooks, exportedAt: new Date().toISOString() }, 'gemini-notebooks-backup.json');
+    this._downloadJson({ notebooks: Store.state.notebooks, exportedAt: new Date().toISOString() }, 'lavanya-notebooks-backup.json');
   },
 
   /* ---------- 8. IMPORT MEMORY (EXACT 2-STEP SCREENSHOT UX) ---------- */
   _renderImportMemory() {
     return `
-      ${this._topBar('Import memory to Gemini')}
+      ${this._topBar('Import memory to Lavanya AI')}
       <div class="page-scroll">
         <div class="card">
           <div style="font-size:15px;font-weight:600;margin-bottom:8px">1. Copy this prompt into your other AI chat</div>
@@ -1206,7 +1253,7 @@ const SettingsUI = {
   _renderActivity() {
     const autoSave = Store.state.settings.autoSaveChats;
     return `
-      ${this._topBar('Gemini Apps activity')}
+      ${this._topBar('Lavanya AI Activity & Backup')}
       <div class="page-scroll">
         <div class="settings-group" style="margin-bottom:14px">
           <div class="settings-row">
@@ -1275,7 +1322,7 @@ const SettingsUI = {
     copy.api.openaiKey = '';
     copy.api.anthropicKey = '';
     copy.api.openRouterKey = '';
-    this._downloadJson(copy, `gemini-personal-backup-${new Date().toISOString().slice(0, 10)}.json`);
+    this._downloadJson(copy, `lavanya-ai-backup-${new Date().toISOString().slice(0, 10)}.json`);
     App.toast('Backup JSON downloaded (keys excluded for safety)');
   },
 
@@ -1633,7 +1680,7 @@ const SettingsUI = {
       ${this._topBar('About & API Guide')}
       <div class="page-scroll">
         <div class="card">
-          <div style="font-size:17px;font-weight:600;margin-bottom:6px">Gemini Personal Workspace (PWA v1.0)</div>
+          <div style="font-size:17px;font-weight:600;margin-bottom:6px">Lavanya AI Personal Workspace</div>
           <div style="font-size:13.5px;color:var(--text-secondary);line-height:1.6">
             Modular AMOLED Black web app built for personal mobile use. Zero tracking, zero third-party backend servers — your API keys, chats, and personal memory stay strictly on your own device.
           </div>

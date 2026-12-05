@@ -636,7 +636,7 @@ const CloudSync = {
           method: 'PATCH',
           headers,
           body: JSON.stringify({
-            description: 'My Gemini Personal PWA — Auto Cloud Backup',
+            description: 'Lavanya AI — Auto Cloud Backup',
             files: {
               [this.GIST_FILENAME]: { content: payloadStr }
             }
@@ -647,7 +647,7 @@ const CloudSync = {
           method: 'POST',
           headers,
           body: JSON.stringify({
-            description: 'My Gemini Personal PWA — Auto Cloud Backup',
+            description: 'Lavanya AI — Auto Cloud Backup',
             public: false,
             files: {
               [this.GIST_FILENAME]: { content: payloadStr }
@@ -1030,7 +1030,7 @@ const GeminiAPI = {
         'Content-Type': 'application/json',
         'Authorization': `Bearer ${key}`,
         'HTTP-Referer': window.location.origin || 'https://raj123sachin-arch.github.io',
-        'X-Title': 'My Gemini Personal Workspace'
+        'X-Title': 'Lavanya AI'
       },
       body: JSON.stringify({
         model,
@@ -1188,7 +1188,7 @@ const GeminiAPI = {
         'Content-Type': 'application/json',
         'Authorization': `Bearer ${key}`,
         'HTTP-Referer': window.location.origin || 'https://raj123sachin-arch.github.io',
-        'X-Title': 'My Gemini Personal Workspace'
+        'X-Title': 'Lavanya AI'
       },
       body: JSON.stringify({ model, messages, temperature, stream: true }),
       signal
@@ -2336,8 +2336,8 @@ const Voice = {
 
     if (total > 0 && (devMatches.length / total >= 0.14 || (devMatches.length >= 6 && devMatches.length * 2 >= latMatches.length))) {
       // Distinguish Marathi vs Hindi within Devanagari
-      const mrCues = (t.match(/(ळ|आहे|आहेत|नाही|आणि|किंवा|तुझं|तुझा|तुला|माझं|झालं|कर|होतं|पण|मध्ये|येईल|असेल)/g) || []).length;
-      const hiCues = (t.match(/(है|हैं|नहीं|और|क्या|कैसे|आप|करें|में|था|थे|लिए|सकता|होगा)/g) || []).length;
+      const mrCues = (t.match(/(ळ|आहे|आहेत|नाही|आणि|किंवा|तुझं|तुझा|तुला|माझं|तुमचं|तुमचा|तुमची|झालं|कर|होतं|पण|मध्ये|येईल|असेल|नमस्कार|मराठी|व्यवस्थित|चालू|आम्ही|तुम्ही|सांग|बघ)/g) || []).length;
+      const hiCues = (t.match(/(है|हैं|नहीं|और|क्या|कैसे|आप|आपका|आपकी|करें|में|था|थे|लिए|सकता|सकते|होगा|नमस्ते|हिंदी|बिल्कुल|रहा|रही|हूँ|हूं|लेकिन|क्योंकि)/g) || []).length;
       if (mrCues > hiCues) return 'mr-IN';
       if (hiCues > mrCues) return 'hi-IN';
       if (stt === 'hi-IN' || stt === 'mr-IN') return stt;
@@ -2347,43 +2347,52 @@ const Voice = {
     return 'en-IN';
   },
 
-  pickVoice(langCode) {
+  pickVoice(langCode, opts = {}) {
     if (!('speechSynthesis' in window)) return null;
     const voices = window.speechSynthesis.getVoices() || [];
     if (!voices.length) return null;
 
     const { voiceName, autoLangDetect } = Store.state.settings.voice;
-    const target = (langCode || 'en-IN').toLowerCase();
+    const target = (langCode || 'en-IN').toLowerCase().replace('_', '-');
     const targetPrefix = target.split('-')[0];
 
-    // Respect user-selected voice if autoLangDetect is OFF OR if voice matches detected language family
-    if (voiceName) {
+    // Respect user-selected manual voice if autoLangDetect is OFF OR if manual voice matches this chunk's language family
+    if (voiceName && !opts.ignoreManual) {
       const manual = voices.find((v) => v.name === voiceName);
       if (manual) {
-        const mPrefix = (manual.lang || '').toLowerCase().split('-')[0];
+        const mLang = (manual.lang || '').toLowerCase().replace('_', '-');
+        const mPrefix = mLang.split('-')[0];
         if (autoLangDetect === false || mPrefix === targetPrefix) {
           return manual;
         }
       }
     }
 
-    // 1. Exact locale match (e.g. mr-IN, hi-IN, en-IN)
-    let found = voices.find((v) => (v.lang || '').toLowerCase().replace('_', '-') === target);
+    // Sort voices so offline/local voices are preferred over network-only voices (faster & more reliable on Android)
+    const ordered = [...voices].sort((a, b) => {
+      const al = a.localService === true ? 0 : 1;
+      const bl = b.localService === true ? 0 : 1;
+      if (al !== bl) return al - bl;
+      return String(a.name || '').localeCompare(String(b.name || ''));
+    });
+
+    // 1. Exact locale match (e.g. mr-in, hi-in, en-in, en-us)
+    let found = ordered.find((v) => (v.lang || '').toLowerCase().replace('_', '-') === target);
     if (found) return found;
 
     // 2. Prefix match (e.g. mr, hi, en)
-    found = voices.find((v) => (v.lang || '').toLowerCase().startsWith(targetPrefix));
+    found = ordered.find((v) => (v.lang || '').toLowerCase().replace('_', '-').startsWith(targetPrefix));
     if (found) return found;
 
     // 3. Fallback for Marathi -> Hindi voice if phone lacks mr-IN TTS pack
     if (targetPrefix === 'mr') {
-      found = voices.find((v) => (v.lang || '').toLowerCase().startsWith('hi'));
+      found = ordered.find((v) => (v.lang || '').toLowerCase().startsWith('hi'));
       if (found) return found;
     }
 
-    // 4. Fallback for English -> en-US / any English
+    // 4. Fallback for English -> en-IN / en-US / any English
     if (targetPrefix === 'en') {
-      found = voices.find((v) => (v.lang || '').toLowerCase().startsWith('en'));
+      found = ordered.find((v) => (v.lang || '').toLowerCase().startsWith('en'));
       if (found) return found;
     }
 
@@ -2391,40 +2400,58 @@ const Voice = {
   },
 
   splitChunks(text, maxLen = 190) {
+    return this.splitChunksByLang(text, maxLen).map((c) => c.text);
+  },
+
+  splitChunksByLang(text, maxLen = 185, forcedLang = null) {
     if (!text) return [];
     const sentences = text.split(/(?<=[।.?!\n])\s+/);
     const chunks = [];
-    let cur = '';
+    let curText = '';
+    let curLang = null;
+
+    const flush = () => {
+      if (curText) {
+        chunks.push({ text: curText, lang: curLang || forcedLang || 'mr-IN' });
+        curText = '';
+        curLang = null;
+      }
+    };
+
     for (const s of sentences) {
       const seg = s.trim();
       if (!seg) continue;
-      if ((cur + ' ' + seg).trim().length <= maxLen) {
-        cur = (cur ? cur + ' ' : '') + seg;
+      const segLang = forcedLang || this.detectLang(seg);
+
+      // Keep different languages in separate chunks so Marathi, Hindi & English each get their own native voice!
+      if (curText && curLang === segLang && (curText + ' ' + seg).trim().length <= maxLen) {
+        curText = curText + ' ' + seg;
       } else {
-        if (cur) chunks.push(cur);
+        flush();
         if (seg.length <= maxLen) {
-          cur = seg;
+          curText = seg;
+          curLang = segLang;
         } else {
-          // Hard split long sentence by words
           const words = seg.split(/\s+/);
           let part = '';
           for (const w of words) {
             if ((part + ' ' + w).trim().length <= maxLen) {
               part = (part ? part + ' ' : '') + w;
             } else {
-              if (part) chunks.push(part);
+              if (part) chunks.push({ text: part, lang: segLang });
               part = w;
             }
           }
-          cur = part;
+          curText = part;
+          curLang = segLang;
         }
       }
     }
-    if (cur) chunks.push(cur);
+    flush();
     return chunks;
   },
 
-  speak(text, id = 'default', btnEl = null, onDone = null) {
+  speak(text, id = 'default', btnEl = null, onDone = null, opts = {}) {
     if (!('speechSynthesis' in window)) {
       App.toast('Read Aloud is not supported in this browser.');
       if (typeof onDone === 'function') onDone();
@@ -2443,9 +2470,8 @@ const Voice = {
 
     const myToken = this._token;
     const { rate, pitch } = Store.state.settings.voice;
-    const langCode = this.detectLang(clean);
-    const chosenVoice = this.pickVoice(langCode);
-    const chunks = this.splitChunks(clean, 185);
+    const forcedLang = opts?.forceLang || null;
+    const chunks = this.splitChunksByLang(clean, 185, forcedLang);
     if (!chunks.length) {
       if (typeof onDone === 'function') onDone();
       return;
@@ -2463,8 +2489,11 @@ const Voice = {
         if (typeof onDone === 'function') onDone();
         return;
       }
-      const utter = new SpeechSynthesisUtterance(chunks[idx]);
-      utter.lang = chosenVoice?.lang || langCode;
+      const item = chunks[idx];
+      const chunkLang = forcedLang || item.lang || this.detectLang(item.text);
+      const chosenVoice = this.pickVoice(chunkLang, opts);
+      const utter = new SpeechSynthesisUtterance(item.text);
+      utter.lang = chosenVoice?.lang || chunkLang;
       utter.rate = Number(rate) || 1.0;
       utter.pitch = Number(pitch) || 1.0;
       if (chosenVoice) utter.voice = chosenVoice;

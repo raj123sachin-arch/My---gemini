@@ -1260,7 +1260,7 @@ ${prevText}` }] }],
     App.closeAllSheets();
     const chat = this.getChatById(chatId);
     if (!chat || !chat.messages.length) return App.toast('Nothing to share in this chat.');
-    const transcript = `# ${chat.title}\n\n` + chat.messages.map((m) => `**${m.role === 'user' ? 'You' : 'Gemini'}:**\n${m.text}`).join('\n\n---\n\n');
+    const transcript = `# ${chat.title}\n\n` + chat.messages.map((m) => `**${m.role === 'user' ? 'You' : 'Lavanya AI'}:**\n${m.text}`).join('\n\n---\n\n');
     if (navigator.share) {
       navigator.share({ title: chat.title, text: transcript }).catch(() => {});
     } else {
@@ -1302,7 +1302,7 @@ ${prevText}` }] }],
     const chat = this.getChatById(chatId);
     const nb = Store.state.notebooks.find((n) => n.id === nbId);
     if (!chat || !nb) return;
-    const content = chat.messages.map((m) => `${m.role === 'user' ? 'User' : 'Gemini'}: ${m.text}`).join('\n\n');
+    const content = chat.messages.map((m) => `${m.role === 'user' ? 'User' : 'Lavanya AI'}: ${m.text}`).join('\n\n');
     const blobId = Store.uid('blob');
     await MediaDB.put('blobs', { id: blobId, text: content, mimeType: 'text/plain' });
     nb.sources.push({
@@ -2314,7 +2314,7 @@ USER MESSAGE: ${userText}`;
           imageDataUrl: imgRes.dataUrl,
           mediaId,
           toolsUsed: ['@ImageGen'],
-          modelLabel: 'Gemini Image',
+          modelLabel: 'Lavanya Image',
           ts: Date.now()
         });
       } else {
@@ -2546,7 +2546,7 @@ Supported types: "bar", "line", "pie", "doughnut". Keep labels concise and numbe
         if (councilUsage) aiMsg.usage = councilUsage;
         else if (GeminiAPI.lastUsage) aiMsg.usage = { ...GeminiAPI.lastUsage };
         if (typeof opts.onStream === 'function') opts.onStream(reply);
-        App.notify('Gemini Response Ready', reply.slice(0, 90), 'responses');
+        App.notify('Lavanya AI Response Ready', reply.slice(0, 90), 'responses');
         this._lastReplyText = reply;
 
         App.haptic([12, 30, 12]);
@@ -2813,7 +2813,7 @@ const LiveVoice = {
     this.engine = next;
     this._syncHeaderPills();
     const names = {
-      ws: 'Real-Time Gemini Live WebSocket सुरू',
+      ws: 'Lavanya Live (Real-Time) सुरू',
       direct: 'Direct Audio (VAD) मोड सुरू',
       stt: 'Browser Speech (STT) मोड सुरू'
     };
@@ -2955,7 +2955,7 @@ const LiveVoice = {
     this._cancelled = false;
     this.state = 'connecting';
     this.wsReady = false;
-    this._updateUI('Gemini Live शी जोडत आहे...', 'कृपया १-२ सेकंद थांबा');
+    this._updateUI('Lavanya Live शी जोडत आहे...', 'कृपया १-२ सेकंद थांबा');
 
     // Prepare Playback AudioContext (24kHz) on user gesture
     try {
@@ -3317,7 +3317,7 @@ const LiveVoice = {
     if (!chat) {
       chat = {
         id: Store.uid('chat'),
-        title: (uTxt || aTxt || 'Gemini Live').slice(0, 42),
+        title: (uTxt || aTxt || 'Lavanya Live').slice(0, 42),
         pinned: false,
         unread: false,
         updatedAt: Date.now(),
@@ -3334,7 +3334,7 @@ const LiveVoice = {
       chat.messages.push({ id: Store.uid('m'), role: 'user', text: `🎙 ${uTxt}`, attachments: [], ts: Date.now() });
     }
     if (aTxt) {
-      chat.messages.push({ id: Store.uid('m'), role: 'model', text: aTxt, modelLabel: 'Gemini Live ⚡', ts: Date.now() });
+      chat.messages.push({ id: Store.uid('m'), role: 'model', text: aTxt, modelLabel: 'Lavanya Live ⚡', ts: Date.now() });
     }
     chat.updatedAt = Date.now();
     Store.save();
@@ -3420,7 +3420,7 @@ const LiveVoice = {
       if (this.engine === 'ws' && this.wsReady) {
         this._startCameraFrameLoop();
       }
-      App.toast('📷 Live Camera सुरू — जेमिनी समोरचं दृश्य पाहू शकतो!');
+      App.toast('📷 Live Camera सुरू — लावण्या समोरचं दृश्य पाहू शकते!');
     } catch (err) {
       this.camActive = false;
       App.toast('कॅमेरा परवानगी नाही — Chrome Settings मध्ये Camera Allow कर.');
@@ -3674,7 +3674,7 @@ const LiveVoice = {
 
   async _handleDirectAudioReply(blob, durSec) {
     this.state = 'thinking';
-    this._updateUI('जेमिनी विचार करतोय...', 'तुझा आवाज ऐकून उत्तर तयार होत आहे');
+    this._updateUI('लावण्या विचार करत आहे...', 'तुझा आवाज ऐकून उत्तर तयार होत आहे');
     this._setCaption('');
 
     const camSnap = this.camActive ? this._captureCameraJpegBase64() : null;

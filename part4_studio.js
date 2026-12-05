@@ -855,7 +855,7 @@ const StudioUI = {
           <div id="canvas-chat-feed" class="canvas-chat-feed">${chatMsgsHtml}</div>
           <div class="canvas-chat-dock">
             <div class="prompt-capsule">
-              <textarea id="canvas-ai-prompt" class="prompt-textarea" rows="1" style="min-height:36px;padding:7px 8px" placeholder="Ask Gemini to edit or build..." oninput="ChatUI.autoGrow(this)" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();StudioUI.runCanvasAiEdit();}"></textarea>
+              <textarea id="canvas-ai-prompt" class="prompt-textarea" rows="1" style="min-height:36px;padding:7px 8px" placeholder="Ask Lavanya to edit or build..." oninput="ChatUI.autoGrow(this)" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();StudioUI.runCanvasAiEdit();}"></textarea>
               <button class="prompt-send-btn ${c.busy ? 'muted' : ''}" title="Send to Canvas AI" onclick="StudioUI.runCanvasAiEdit()">
                 <i data-lucide="${c.busy ? 'loader-2' : 'sparkles'}"></i>
               </button>
@@ -888,7 +888,7 @@ const StudioUI = {
   setCanvasType(t) {
     this.canvasState.type = t;
     if (t === 'react' && this.canvasState.content.trim().startsWith('<!DOCTYPE')) {
-      this.canvasState.content = `function App() {\n  const [count, setCount] = useState(0);\n  return (\n    <div style={{ padding: 24, borderRadius: 16, background: '#161b22', border: '1px solid #30363d', textAlign: 'center', maxWidth: 380, margin: '40px auto' }}>\n      <h2 style={{ marginTop: 0 }}>Cherry React Live</h2>\n      <p style={{ color: '#9aa0a6' }}>Edit JSX directly or ask Gemini on the left!</p>\n      <button onClick={() => setCount(c => c + 1)} style={{ padding: '10px 20px', borderRadius: 999, border: 'none', background: '#4c8df6', color: '#fff', fontWeight: 600, cursor: 'pointer' }}>\n        Clicked {count} times\n      </button>\n    </div>\n  );\n}`;
+      this.canvasState.content = `function App() {\n  const [count, setCount] = useState(0);\n  return (\n    <div style={{ padding: 24, borderRadius: 16, background: '#161b22', border: '1px solid #30363d', textAlign: 'center', maxWidth: 380, margin: '40px auto' }}>\n      <h2 style={{ marginTop: 0 }}>Lavanya React Live</h2>\n      <p style={{ color: '#9aa0a6' }}>Edit JSX directly or ask Lavanya on the left!</p>\n      <button onClick={() => setCount(c => c + 1)} style={{ padding: '10px 20px', borderRadius: 999, border: 'none', background: '#4c8df6', color: '#fff', fontWeight: 600, cursor: 'pointer' }}>\n        Clicked {count} times\n      </button>\n    </div>\n  );\n}`;
     }
     this.renderCanvas();
   },

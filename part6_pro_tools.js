@@ -535,7 +535,7 @@ RULES:
           </div>
         </div>
         <div style="font-size:12px;color:#9aa0a6;text-align:center">
-          बोटाने किंवा माऊसने लाल रंगात गोल/खूण करा — Apply केल्यावर Gemini Vision नेमक्या त्या भागाबद्दल सांगेल.
+          बोटाने किंवा माऊसने लाल रंगात गोल/खूण करा — Apply केल्यावर Lavanya AI नेमक्या त्या भागाबद्दल सांगेल.
         </div>
       </div>
     `;

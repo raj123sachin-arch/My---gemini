@@ -1654,7 +1654,7 @@ RULES:
     return `
       <div class="page-scroll">
         <div style="font-size:13px;color:var(--text-secondary);margin-bottom:10px">
-          Output language: <strong>${MD.escapeHtml(lang)}</strong> (change in Settings &rarr; Gemini Notebook)
+          Output language: <strong>${MD.escapeHtml(lang)}</strong> (change in Settings &rarr; Lavanya Notebook)
         </div>
         <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-bottom:16px">
           ${studioTypes.map((st) => `
@@ -1835,7 +1835,7 @@ RULES:
       {
         id: 'conn_direct_voice',
         name: 'Direct Voice Audio',
-        desc: 'Send natural Marathi/Hindi/English audio directly to Gemini.',
+        desc: 'Send natural Marathi/Hindi/English audio directly to Lavanya AI.',
         icon: 'mic',
         bg: '#381f22',
         color: '#f28b82',
