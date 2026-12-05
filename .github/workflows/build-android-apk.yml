@@ -1053,11 +1053,20 @@ jobs:
             '    }'
           ].join('\n');
 
-          if (!g.includes('signingConfigs {') && g.includes('buildTypes {')) {
-            g = g.replace('buildTypes {', signingCfg + '\n    buildTypes {');
-          }
-          if (/release\s*\{/.test(g) && !g.includes('signingConfig signingConfigs.release')) {
-            g = g.replace(/release\s*\{/, 'release {\n            signingConfig signingConfigs.release');
+          // Patch release inside buildTypes FIRST, then insert signingConfigs right before buildTypes
+          // (Prevents matching the "release {" inside signingConfigs!)
+          const btIdx = g.indexOf('buildTypes {');
+          if (btIdx !== -1) {
+            const beforeBt = g.slice(0, btIdx);
+            let afterBt = g.slice(btIdx);
+            if (!afterBt.includes('signingConfig signingConfigs.release')) {
+              afterBt = afterBt.replace(/\brelease\s*\{/, 'release {\n            signingConfig signingConfigs.release');
+            }
+            if (!g.includes('signingConfigs {')) {
+              g = beforeBt + signingCfg.trimStart() + '\n    ' + afterBt;
+            } else {
+              g = beforeBt + afterBt;
+            }
           }
           fs.writeFileSync(gradlePath, g, 'utf8');
           console.log('Configured Signed Release APK build!');
