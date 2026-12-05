@@ -311,8 +311,17 @@ const SettingsUI = {
         </div>
 
         <div class="card">
-          <div style="font-size:15px;font-weight:600;margin-bottom:4px">Dual Gemini API Keys</div>
-          <div style="font-size:12.5px;color:var(--text-secondary);margin-bottom:14px">Keys stay strictly inside your device's browser storage and call Google Gemini API directly.</div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px">
+            <div style="font-size:15px;font-weight:600">Dual Gemini API Keys</div>
+            <span class="vault-badge" style="${typeof SecureVault !== 'undefined' && SecureVault.isNativeActive() ? 'background:rgba(52,168,83,0.18);color:#81c995;border:1px solid rgba(52,168,83,0.45)' : ''}">
+              ${typeof SecureVault !== 'undefined' && SecureVault.isNativeActive() ? '🔐 Android Keystore (AES-256)' : '🌐 Browser Storage (PWA)'}
+            </span>
+          </div>
+          <div style="font-size:12.5px;color:var(--text-secondary);margin-bottom:14px">
+            ${typeof SecureVault !== 'undefined' && SecureVault.isNativeActive()
+              ? 'तुझ्या सर्व API Keys अँड्रॉइड Keystore (AES-256-GCM) ने एन्क्रिप्ट होऊन सेव्ह होतात — localStorage मध्ये उघड्या राहत नाहीत.'
+              : 'Keys stay strictly on your device and call Google Gemini API directly.'}
+          </div>
 
           <div class="field">
             <label>Primary API Key</label>
@@ -1373,7 +1382,7 @@ const SettingsUI = {
           `}
         </div>
         <div class="card" style="font-size:12.5px;color:var(--text-secondary);line-height:1.55">
-          <strong>टीप:</strong> हा PIN फक्त या डिव्हाइसवर हॅश स्वरूपात सेव्ह असतो. लक्षात राहील असा ४-अंकी नंबर निवडा.
+          <strong>सुरक्षा स्तर:</strong> PBKDF2-SHA256 (120,000 iterations + Random Salt) आणि ५ चुकीच्या प्रयत्नांनंतर ३० सेकंदांचा ऑटो-लॉक. लक्षात राहील असा ४-अंकी नंबर निवडा.
         </div>
       </div>
     `;
@@ -1399,10 +1408,11 @@ const SettingsUI = {
     `);
   },
 
-  saveNewPin(isChange = false) {
+  async saveNewPin(isChange = false) {
     if (isChange) {
       const oldP = (document.getElementById('pin-old-in')?.value || '').trim();
-      if (PinLock.hashPin(oldP) !== Store.state.settings.pinLock.hash) {
+      const okOld = await PinLock.verifyPin(oldP, false);
+      if (!okOld) {
         return App.toast('जुना PIN चुकला आहे.');
       }
     }
@@ -1411,11 +1421,12 @@ const SettingsUI = {
     if (!/^\d{4}$/.test(p1)) return App.toast('फक्त ४ अंकी (0-9) PIN टाका.');
     if (p1 !== p2) return App.toast('दोन्ही PIN जुळले नाहीत.');
 
-    Store.state.settings.pinLock = { enabled: true, hash: PinLock.hashPin(p1) };
+    const strongHash = await PinLock.createPinHash(p1);
+    Store.state.settings.pinLock = { enabled: true, hash: strongHash, failedAttempts: 0, lockoutUntil: 0 };
     Store.save();
     App.closeModal();
     this.render('pin_lock');
-    App.toast('🔒 ४-अंकी App PIN Lock सुरू झालं!');
+    App.toast('🔐 मजबूत PBKDF2 App PIN Lock सुरू झालं!');
   },
 
   openRemovePinModal() {
@@ -1428,12 +1439,13 @@ const SettingsUI = {
     `);
   },
 
-  confirmRemovePin() {
+  async confirmRemovePin() {
     const p = (document.getElementById('pin-rem-in')?.value || '').trim();
-    if (PinLock.hashPin(p) !== Store.state.settings.pinLock.hash) {
+    const ok = await PinLock.verifyPin(p, false);
+    if (!ok) {
       return App.toast('चुकीचा PIN.');
     }
-    Store.state.settings.pinLock = { enabled: false, hash: '' };
+    Store.state.settings.pinLock = { enabled: false, hash: '', failedAttempts: 0, lockoutUntil: 0 };
     Store.save();
     App.closeModal();
     this.render('pin_lock');

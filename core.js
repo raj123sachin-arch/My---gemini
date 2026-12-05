@@ -121,7 +121,7 @@ function createDefaultState() {
     settings: {
       theme: 'dark', // dark | light | system
       haptics: true,
-      pinLock: { enabled: false, hash: '' },
+      pinLock: { enabled: false, hash: '', failedAttempts: 0, lockoutUntil: 0 },
       phoneContacts: [],
       googleSearchEnabled: true,
       memoryEnabled: true,
@@ -287,6 +287,120 @@ function createDefaultState() {
 }
 
 /* ---------- State Manager ---------- */
+/* ---------- Native Android Keystore Secret Vault (AES-256-GCM) ---------- */
+const SecureVault = {
+  isNativeActive() {
+    try {
+      return Boolean(
+        typeof window !== 'undefined' &&
+        window.AndroidSecureVault &&
+        typeof window.AndroidSecureVault.isAvailable === 'function' &&
+        window.AndroidSecureVault.isAvailable() === true
+      );
+    } catch (_) {
+      return false;
+    }
+  },
+
+  extractSecrets(state) {
+    const api = state?.api || {};
+    const cs = state?.settings?.cloudSync || {};
+    const connKeys = state?.settings?.connectors?.keys || {};
+    return {
+      primaryKey: String(api.primaryKey || ''),
+      secondaryKey: String(api.secondaryKey || ''),
+      openRouterKey: String(api.openRouterKey || ''),
+      openaiKey: String(api.openaiKey || ''),
+      anthropicKey: String(api.anthropicKey || ''),
+      githubToken: String(cs.githubToken || ''),
+      connectorKeys: { ...connKeys }
+    };
+  },
+
+  hasAnySecret(sec) {
+    if (!sec) return false;
+    if (sec.primaryKey || sec.secondaryKey || sec.openRouterKey || sec.openaiKey || sec.anthropicKey || sec.githubToken) {
+      return true;
+    }
+    if (sec.connectorKeys && typeof sec.connectorKeys === 'object') {
+      return Object.values(sec.connectorKeys).some((v) => String(v || '').trim().length > 0);
+    }
+    return false;
+  },
+
+  scrubStateForPlainStorage(state) {
+    const clean = {
+      ...state,
+      api: {
+        ...(state.api || {}),
+        primaryKey: '',
+        secondaryKey: '',
+        openRouterKey: '',
+        openaiKey: '',
+        anthropicKey: ''
+      },
+      settings: {
+        ...(state.settings || {}),
+        cloudSync: {
+          ...(state.settings?.cloudSync || {}),
+          githubToken: ''
+        },
+        connectors: {
+          ...(state.settings?.connectors || {}),
+          keys: {}
+        }
+      }
+    };
+    return clean;
+  },
+
+  saveFromState(state) {
+    if (!this.isNativeActive()) return false;
+    try {
+      const payload = JSON.stringify(this.extractSecrets(state));
+      return window.AndroidSecureVault.saveSecrets(payload) === true;
+    } catch (err) {
+      console.error('SecureVault save failed:', err);
+      return false;
+    }
+  },
+
+  hydrateIntoState(state) {
+    if (!this.isNativeActive()) return { hydrated: false, needsMigration: false };
+    try {
+      const legacySecrets = this.extractSecrets(state);
+      const hadLegacyPlain = this.hasAnySecret(legacySecrets);
+      const raw = window.AndroidSecureVault.loadSecrets();
+      let vaulted = {};
+      if (raw && raw.trim().startsWith('{')) {
+        vaulted = JSON.parse(raw) || {};
+      }
+      const pick = (vVal, lVal) => (String(vVal || '').trim() ? String(vVal) : String(lVal || ''));
+      state.api.primaryKey = pick(vaulted.primaryKey, legacySecrets.primaryKey);
+      state.api.secondaryKey = pick(vaulted.secondaryKey, legacySecrets.secondaryKey);
+      state.api.openRouterKey = pick(vaulted.openRouterKey, legacySecrets.openRouterKey);
+      state.api.openaiKey = pick(vaulted.openaiKey, legacySecrets.openaiKey);
+      state.api.anthropicKey = pick(vaulted.anthropicKey, legacySecrets.anthropicKey);
+      if (state.settings?.cloudSync) {
+        state.settings.cloudSync.githubToken = pick(vaulted.githubToken, legacySecrets.githubToken);
+      }
+      if (state.settings?.connectors) {
+        const mergedConn = { ...(legacySecrets.connectorKeys || {}) };
+        if (vaulted.connectorKeys && typeof vaulted.connectorKeys === 'object') {
+          for (const [k, v] of Object.entries(vaulted.connectorKeys)) {
+            if (String(v || '').trim()) mergedConn[k] = String(v);
+          }
+        }
+        state.settings.connectors.keys = mergedConn;
+      }
+      return { hydrated: true, needsMigration: hadLegacyPlain };
+    } catch (err) {
+      console.error('SecureVault hydrate failed:', err);
+      return { hydrated: false, needsMigration: false };
+    }
+  }
+};
+
 const Store = {
   state: createDefaultState(),
   load() {
@@ -367,10 +481,25 @@ const Store = {
     }
     if (!this.state.usage.byModel) this.state.usage.byModel = {};
     this.rolloverUsageDates();
+
+    // Hydrate encrypted secrets from Native Android Keystore & auto-migrate any legacy plain localStorage keys
+    if (typeof SecureVault !== 'undefined' && SecureVault.isNativeActive()) {
+      const res = SecureVault.hydrateIntoState(this.state);
+      if (res.needsMigration) {
+        this.save();
+      }
+    }
   },
   save() {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(this.state));
+      let stateToPersist = this.state;
+      if (typeof SecureVault !== 'undefined' && SecureVault.isNativeActive()) {
+        const vaultedOk = SecureVault.saveFromState(this.state);
+        if (vaultedOk) {
+          stateToPersist = SecureVault.scrubStateForPlainStorage(this.state);
+        }
+      }
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(stateToPersist));
     } catch (err) {
       console.error('localStorage save warning:', err);
       App.toast('Storage almost full — export a JSON backup in Settings.');
@@ -4261,12 +4390,16 @@ if (document.readyState === 'loading') {
 }
 
 
-/* ---------- 4-Digit App PIN Lock Security Module ---------- */
+/* ---------- 4-Digit App PIN Lock Security Module (PBKDF2-SHA256 + Lockout) ---------- */
 const PinLock = {
   _buf: '',
   _locked: false,
+  _busy: false,
+  _cooldownTimer: null,
+  MAX_ATTEMPTS: 5,
 
-  hashPin(pin4) {
+  // Legacy FNV-1a verifier kept ONLY to seamlessly migrate existing PINs on next unlock
+  hashPinLegacy(pin4) {
     const str = 'cherry_pin_v1_' + String(pin4 || '').trim();
     let h = 2166136261;
     for (let i = 0; i < str.length; i++) {
@@ -4276,9 +4409,106 @@ const PinLock = {
     return 'h1_' + (h >>> 0).toString(16).padStart(8, '0');
   },
 
+  // Backward-compatible alias if anything still calls hashPin synchronously
+  hashPin(pin4) {
+    return this.hashPinLegacy(pin4);
+  },
+
+  _bytesToHex(u8) {
+    return Array.from(u8, (b) => b.toString(16).padStart(2, '0')).join('');
+  },
+
+  _hexToBytes(hex) {
+    const clean = String(hex || '').trim();
+    const out = new Uint8Array(clean.length / 2);
+    for (let i = 0; i < out.length; i++) {
+      out[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16) || 0;
+    }
+    return out;
+  },
+
+  _timingSafeEqual(a, b) {
+    const sa = String(a || '');
+    const sb = String(b || '');
+    if (sa.length !== sb.length) return false;
+    let diff = 0;
+    for (let i = 0; i < sa.length; i++) {
+      diff |= sa.charCodeAt(i) ^ sb.charCodeAt(i);
+    }
+    return diff === 0;
+  },
+
+  async _pbkdf2Hex(pin4, saltBytes, iterations = 120000) {
+    const enc = new TextEncoder();
+    const keyMat = await crypto.subtle.importKey(
+      'raw',
+      enc.encode('lavanya_pin_v2:' + String(pin4 || '').trim()),
+      { name: 'PBKDF2' },
+      false,
+      ['deriveBits']
+    );
+    const bits = await crypto.subtle.deriveBits(
+      { name: 'PBKDF2', salt: saltBytes, iterations, hash: 'SHA-256' },
+      keyMat,
+      256
+    );
+    return this._bytesToHex(new Uint8Array(bits));
+  },
+
+  async createPinHash(pin4) {
+    const clean = String(pin4 || '').trim();
+    if (typeof crypto !== 'undefined' && crypto.subtle && typeof crypto.getRandomValues === 'function') {
+      try {
+        const salt = new Uint8Array(16);
+        crypto.getRandomValues(salt);
+        const iterations = 120000;
+        const dkHex = await this._pbkdf2Hex(clean, salt, iterations);
+        return `pbkdf2_v2$${iterations}$${this._bytesToHex(salt)}$${dkHex}`;
+      } catch (_) {}
+    }
+    return this.hashPinLegacy(clean);
+  },
+
+  async verifyPin(pin4, autoUpgrade = true) {
+    const cfg = Store.state.settings.pinLock;
+    if (!cfg || !cfg.hash) return false;
+    const stored = String(cfg.hash);
+    const clean = String(pin4 || '').trim();
+
+    if (stored.startsWith('pbkdf2_v2$')) {
+      const parts = stored.split('$');
+      if (parts.length !== 4) return false;
+      const iters = Math.max(10000, Number(parts[1]) || 120000);
+      const salt = this._hexToBytes(parts[2]);
+      const expected = parts[3];
+      try {
+        const actual = await this._pbkdf2Hex(clean, salt, iters);
+        return this._timingSafeEqual(actual, expected);
+      } catch (_) {
+        return false;
+      }
+    }
+
+    // Legacy h1_ verification + automatic upgrade to PBKDF2-SHA256
+    const okLegacy = this._timingSafeEqual(this.hashPinLegacy(clean), stored);
+    if (okLegacy && autoUpgrade) {
+      try {
+        cfg.hash = await this.createPinHash(clean);
+        Store.save();
+      } catch (_) {}
+    }
+    return okLegacy;
+  },
+
   isEnabled() {
     const cfg = Store.state.settings.pinLock;
     return Boolean(cfg && cfg.enabled && cfg.hash);
+  },
+
+  getLockoutRemainingSec() {
+    const until = Number(Store.state.settings.pinLock?.lockoutUntil || 0);
+    const diff = Math.ceil((until - Date.now()) / 1000);
+    return diff > 0 ? diff : 0;
   },
 
   checkOnStartup() {
@@ -4290,6 +4520,7 @@ const PinLock = {
   showLockScreen() {
     if (!this.isEnabled()) return;
     this._locked = true;
+    this._busy = false;
     this._buf = '';
     const old = document.getElementById('pin-lock-overlay');
     if (old) old.remove();
@@ -4299,10 +4530,10 @@ const PinLock = {
     wrap.className = 'pin-lock-overlay';
     wrap.innerHTML = `
       <div style="width:52px;height:52px;border-radius:16px;background:rgba(76,141,246,0.16);border:1px solid rgba(76,141,246,0.4);display:flex;align-items:center;justify-content:center;color:var(--accent);margin-bottom:14px">
-        <i data-lucide="lock" style="width:26px;height:26px"></i>
+        <i data-lucide="shield-check" style="width:26px;height:26px"></i>
       </div>
       <div style="font-size:20px;font-weight:600">Lavanya AI लॉक आहे</div>
-      <div id="pin-lock-sub" style="font-size:13px;color:var(--text-secondary);margin-top:4px">अनलॉक करण्यासाठी ४-अंकी PIN टाका</div>
+      <div id="pin-lock-sub" style="font-size:13px;color:var(--text-secondary);margin-top:4px;text-align:center">अनलॉक करण्यासाठी ४-अंकी PIN टाका</div>
       <div id="pin-dots" class="pin-dots">
         <span class="pin-dot"></span><span class="pin-dot"></span><span class="pin-dot"></span><span class="pin-dot"></span>
       </div>
@@ -4315,6 +4546,31 @@ const PinLock = {
     `;
     document.body.appendChild(wrap);
     App.refreshIcons();
+    this._startCooldownTickerIfNeeded();
+  },
+
+  _startCooldownTickerIfNeeded() {
+    if (this._cooldownTimer) { clearInterval(this._cooldownTimer); this._cooldownTimer = null; }
+    const tick = () => {
+      const rem = this.getLockoutRemainingSec();
+      const sub = document.getElementById('pin-lock-sub');
+      if (rem > 0) {
+        if (sub) {
+          sub.textContent = `खूप चुकीचे प्रयत्न — ${rem} सेकंद थांबा`;
+          sub.style.color = 'var(--danger)';
+        }
+      } else {
+        if (this._cooldownTimer) { clearInterval(this._cooldownTimer); this._cooldownTimer = null; }
+        if (sub && sub.textContent.includes('सेकंद थांबा')) {
+          sub.textContent = 'अनलॉक करण्यासाठी ४-अंकी PIN टाका';
+          sub.style.color = 'var(--text-secondary)';
+        }
+      }
+    };
+    if (this.getLockoutRemainingSec() > 0) {
+      tick();
+      this._cooldownTimer = setInterval(tick, 500);
+    }
   },
 
   _syncDots() {
@@ -4322,23 +4578,45 @@ const PinLock = {
     dots.forEach((el, idx) => el.classList.toggle('filled', idx < this._buf.length));
   },
 
-  pressDigit(d) {
-    if (!this._locked || this._buf.length >= 4) return;
+  async pressDigit(d) {
+    if (!this._locked || this._busy || this._buf.length >= 4) return;
+    if (this.getLockoutRemainingSec() > 0) {
+      this._startCooldownTickerIfNeeded();
+      return;
+    }
     this._buf += String(d);
     this._syncDots();
     if (this._buf.length === 4) {
-      const ok = this.hashPin(this._buf) === Store.state.settings.pinLock.hash;
+      this._busy = true;
+      const entered = this._buf;
+      const ok = await this.verifyPin(entered, true);
+      this._busy = false;
       if (ok) {
         this._locked = false;
         this._buf = '';
+        if (this._cooldownTimer) { clearInterval(this._cooldownTimer); this._cooldownTimer = null; }
+        Store.state.settings.pinLock.failedAttempts = 0;
+        Store.state.settings.pinLock.lockoutUntil = 0;
+        Store.save();
         App.haptic([10, 25, 10]);
         document.getElementById('pin-lock-overlay')?.remove();
       } else {
+        const cfg = Store.state.settings.pinLock;
+        cfg.failedAttempts = (Number(cfg.failedAttempts) || 0) + 1;
+        if (cfg.failedAttempts >= this.MAX_ATTEMPTS) {
+          const multiplier = Math.min(4, Math.floor(cfg.failedAttempts / this.MAX_ATTEMPTS));
+          cfg.lockoutUntil = Date.now() + (30 * multiplier * 1000);
+        }
+        Store.save();
         App.haptic([35, 45, 35]);
         const dotsWrap = document.getElementById('pin-dots');
         const sub = document.getElementById('pin-lock-sub');
-        if (sub) {
-          sub.textContent = 'चुकीचा PIN — पुन्हा प्रयत्न करा';
+        const rem = this.getLockoutRemainingSec();
+        if (rem > 0) {
+          this._startCooldownTickerIfNeeded();
+        } else if (sub) {
+          const left = Math.max(1, this.MAX_ATTEMPTS - (cfg.failedAttempts % this.MAX_ATTEMPTS));
+          sub.textContent = `चुकीचा PIN — अजून ${left} प्रयत्न शिल्लक`;
           sub.style.color = 'var(--danger)';
         }
         if (dotsWrap) {
@@ -4355,12 +4633,13 @@ const PinLock = {
   },
 
   backspace() {
-    if (!this._buf.length) return;
+    if (this._busy || !this._buf.length) return;
     this._buf = this._buf.slice(0, -1);
     this._syncDots();
   },
 
   clearBuf() {
+    if (this._busy) return;
     this._buf = '';
     this._syncDots();
   }
