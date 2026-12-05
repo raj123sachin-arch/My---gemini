@@ -107,6 +107,7 @@ function createDefaultState() {
       secondaryKey: '',
       activeSlot: 'primary',
       autoFallback: true,
+      modelAutoFallback: true,
       modelPreset: 'neon', // neon | carbon | argon | hydrogen
       liveModel: 'gemini-3.8-live', // Real-time Voice & Camera Live API model
       thinkingLevel: 'high', // low | medium | high | xhigh
@@ -208,6 +209,14 @@ function createDefaultState() {
       todayInputTokens: 0,
       todayOutputTokens: 0,
       todayCostInr: 0,
+      monthKey: today.slice(0, 7),
+      monthCount: 0,
+      monthInputTokens: 0,
+      monthOutputTokens: 0,
+      monthCostInr: 0,
+      monthlyBudgetInr: 500,
+      hardStopOnBudget: false,
+      budgetAlertStage: 0,
       totalInputTokens: 0,
       totalOutputTokens: 0,
       totalCostInr: 0,
@@ -479,6 +488,9 @@ const Store = {
         openrouter: { in: 0, out: 0 }
       };
     }
+    if (typeof this.state.api.modelAutoFallback === 'undefined') this.state.api.modelAutoFallback = true;
+    if (typeof this.state.usage.monthlyBudgetInr !== 'number') this.state.usage.monthlyBudgetInr = 500;
+    if (typeof this.state.usage.hardStopOnBudget !== 'boolean') this.state.usage.hardStopOnBudget = false;
     if (!this.state.usage.byModel) this.state.usage.byModel = {};
     this.rolloverUsageDates();
 
@@ -510,6 +522,7 @@ const Store = {
   },
   rolloverUsageDates() {
     const today = new Date().toISOString().slice(0, 10);
+    const curMonth = today.slice(0, 7);
     if (this.state.usage.todayDate !== today) {
       this.state.usage.todayDate = today;
       this.state.usage.todayCount = 0;
@@ -523,6 +536,111 @@ const Store = {
       this.state.usage.weekStart = today;
       this.state.usage.weekCount = 0;
     }
+    if (this.state.usage.monthKey !== curMonth) {
+      this.state.usage.monthKey = curMonth;
+      this.state.usage.monthCount = 0;
+      this.state.usage.monthInputTokens = 0;
+      this.state.usage.monthOutputTokens = 0;
+      this.state.usage.monthCostInr = 0;
+      this.state.usage.budgetAlertStage = 0;
+    }
+  },
+  checkMonthlyBudgetGuard(modelName = '') {
+    this.rolloverUsageDates();
+    const u = this.state.usage;
+    const budget = Number(u.monthlyBudgetInr) || 0;
+    if (!u.hardStopOnBudget || budget <= 0) return;
+    const rate = this.getModelRatesInr(modelName);
+    const isFree = rate.in === 0 && rate.out === 0;
+    if (isFree) return;
+    const spent = Number(u.monthCostInr) || 0;
+    if (spent >= budget) {
+      throw new Error(`मासिक ₹${budget} खर्चाची मर्यादा पूर्ण झाली आहे (वापर: ₹${spent.toFixed(2)}). Settings → Usage मध्ये मर्यादा वाढवा किंवा Free '4 Hydrogen' मॉडेल निवडा.`);
+    }
+  },
+  normalizeMemoryText(str) {
+    return String(str || '')
+      .toLowerCase()
+      .replace(/[^ऀ-ॿa-z0-9\s]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  },
+  _memoryTokens(normStr) {
+    return new Set(
+      String(normStr || '')
+        .split(' ')
+        .filter((w) => w.length >= 2)
+    );
+  },
+  isDuplicateMemory(newText, existingItems = null, excludeId = null) {
+    const list = Array.isArray(existingItems) ? existingItems : (this.state.settings.memoryItems || []);
+    const normNew = this.normalizeMemoryText(newText);
+    if (!normNew) return { duplicate: true, matched: null };
+    const tokNew = this._memoryTokens(normNew);
+
+    for (const ex of list) {
+      if (!ex || (excludeId && ex.id === excludeId)) continue;
+      const normEx = this.normalizeMemoryText(ex.text || '');
+      if (!normEx) continue;
+      if (normNew === normEx) return { duplicate: true, matched: ex };
+
+      const minLen = Math.min(normNew.length, normEx.length);
+      const maxLen = Math.max(normNew.length, normEx.length);
+      if (minLen >= 12 && (normNew.includes(normEx) || normEx.includes(normNew)) && (minLen / maxLen) >= 0.65) {
+        return { duplicate: true, matched: ex };
+      }
+
+      const tokEx = this._memoryTokens(normEx);
+      if (tokNew.size >= 3 && tokEx.size >= 3) {
+        let inter = 0;
+        for (const t of tokNew) {
+          if (tokEx.has(t)) inter++;
+        }
+        const union = tokNew.size + tokEx.size - inter;
+        const jaccard = union > 0 ? inter / union : 0;
+        const overlapMin = inter / Math.min(tokNew.size, tokEx.size);
+        if (jaccard >= 0.72 || overlapMin >= 0.85) {
+          return { duplicate: true, matched: ex };
+        }
+      }
+    }
+    return { duplicate: false, matched: null };
+  },
+  addMemorySafe({ category = 'The Essentials', text = '', auto = false } = {}) {
+    const clean = String(text || '').trim();
+    if (clean.length < 3) return { added: false, duplicate: false, item: null };
+    if (!Array.isArray(this.state.settings.memoryItems)) this.state.settings.memoryItems = [];
+    const check = this.isDuplicateMemory(clean, this.state.settings.memoryItems);
+    if (check.duplicate) {
+      return { added: false, duplicate: true, matched: check.matched, item: null };
+    }
+    const item = {
+      id: this.uid('mem'),
+      category: String(category || 'The Essentials').trim() || 'The Essentials',
+      text: clean,
+      ...(auto ? { auto: true } : {}),
+      createdAt: Date.now()
+    };
+    this.state.settings.memoryItems.push(item);
+    return { added: true, duplicate: false, item };
+  },
+  deduplicateMemories() {
+    const items = Array.isArray(this.state.settings.memoryItems) ? this.state.settings.memoryItems : [];
+    const kept = [];
+    let removed = 0;
+    for (const item of items) {
+      const check = this.isDuplicateMemory(item?.text || '', kept);
+      if (check.duplicate) {
+        removed++;
+      } else {
+        kept.push(item);
+      }
+    }
+    if (removed > 0) {
+      this.state.settings.memoryItems = kept;
+      this.save();
+    }
+    return removed;
   },
   getModelPresetKey(modelName = '') {
     const low = String(modelName || '').toLowerCase();
@@ -554,6 +672,7 @@ const Store = {
     const u = this.state.usage;
     u.todayCount = (u.todayCount || 0) + 1;
     u.weekCount = (u.weekCount || 0) + 1;
+    u.monthCount = (u.monthCount || 0) + 1;
     u.totalCount = (u.totalCount || 0) + 1;
 
     let summary = null;
@@ -568,9 +687,23 @@ const Store = {
       u.todayInputTokens = (u.todayInputTokens || 0) + inTok;
       u.todayOutputTokens = (u.todayOutputTokens || 0) + outTok + thoughtTok;
       u.todayCostInr = Number(((u.todayCostInr || 0) + costInr).toFixed(6));
+      u.monthInputTokens = (u.monthInputTokens || 0) + inTok;
+      u.monthOutputTokens = (u.monthOutputTokens || 0) + outTok + thoughtTok;
+      u.monthCostInr = Number(((u.monthCostInr || 0) + costInr).toFixed(6));
       u.totalInputTokens = (u.totalInputTokens || 0) + inTok;
       u.totalOutputTokens = (u.totalOutputTokens || 0) + outTok + thoughtTok;
       u.totalCostInr = Number(((u.totalCostInr || 0) + costInr).toFixed(6));
+
+      const budget = Number(u.monthlyBudgetInr) || 0;
+      if (budget > 0 && costInr > 0 && typeof App !== 'undefined' && App.toast) {
+        if (u.monthCostInr >= budget && (u.budgetAlertStage || 0) < 100) {
+          u.budgetAlertStage = 100;
+          App.toast(`⚠️ मासिक ₹${budget} बजेट मर्यादा पूर्ण झाली (वापर: ₹${u.monthCostInr.toFixed(2)})!`, 4800);
+        } else if (u.monthCostInr >= budget * 0.8 && (u.budgetAlertStage || 0) < 80) {
+          u.budgetAlertStage = 80;
+          App.toast(`⚠️ मासिक बजेटच्या ८०% खर्च झाला (₹${u.monthCostInr.toFixed(2)} / ₹${budget})`, 4200);
+        }
+      }
 
       if (!u.byModel) u.byModel = {};
       if (!u.byModel[rate.key]) {
@@ -962,6 +1095,37 @@ const GeminiAPI = {
   },
 
   lastUsage: null,
+  lastModelLabel: '',
+  lastWasFallback: false,
+
+  getFallbackModelChain(presetOverride = null) {
+    const primary = this.resolvePreset(presetOverride);
+    if (Store.state.api.modelAutoFallback === false) return [primary];
+    const chains = {
+      carbon: ['carbon', 'argon', 'neon', 'hydrogen'],
+      argon: ['argon', 'neon', 'hydrogen'],
+      neon: ['neon', 'hydrogen'],
+      hydrogen: ['hydrogen']
+    };
+    const ids = chains[primary.id] || [primary.id];
+    const seen = new Set();
+    const out = [];
+    for (const id of ids) {
+      const p = MODEL_PRESETS[id];
+      if (p && !p.isLiveOnly && !seen.has(p.model)) {
+        seen.add(p.model);
+        out.push(p);
+      }
+    }
+    return out.length ? out : [primary];
+  },
+
+  _isModelFallbackError(status, msg = '') {
+    const low = String(msg || '').toLowerCase();
+    if (low.includes('api key not valid') || low.includes('api_key_invalid') || status === 401) return false;
+    if (status === 429 || status === 404 || status === 500 || status === 502 || status === 503 || status === 504) return true;
+    return /(overloaded|quota|rate.?limit|resource.?exhausted|unavailable|not found|not supported|high demand|capacity)/i.test(low);
+  },
 
   resolveLiveModel() {
     return (Store.state.api.liveModel || 'gemini-3.8-live').trim();
@@ -1197,75 +1361,97 @@ const GeminiAPI = {
       throw new Error('NO_API_KEY');
     }
 
-    const model = this.resolveModel(presetOverride);
+    const modelChain = this.getFallbackModelChain(presetOverride);
+    Store.checkMonthlyBudgetGuard(modelChain[0].model);
+
     const fullSystem = this.buildSystemPrompt(systemInstruction);
     const searchActive = useSearch !== null ? Boolean(useSearch) : Boolean(Store.state.settings.googleSearchEnabled);
-
-    const payload = {
-      contents,
-      generationConfig: this.buildGenConfig(model, temperature)
-    };
-    if (fullSystem) {
-      payload.systemInstruction = { parts: [{ text: fullSystem }] };
-    }
-    if (Array.isArray(builtInTools) && builtInTools.length > 0) {
-      payload.tools = builtInTools;
-    } else if (searchActive) {
-      payload.tools = [{ google_search: {} }];
-    }
+    this.lastModelLabel = modelChain[0].shortLabel;
+    this.lastWasFallback = false;
 
     let lastErr = null;
-    for (let i = 0; i < keys.length; i++) {
-      const { slot, key } = keys[i];
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`;
-      try {
-        const res = await fetch(url, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload)
-        });
-        const data = await res.json();
-
-        if (!res.ok) {
-          const msg = data?.error?.message || `HTTP ${res.status}`;
-          // Fallback on 429 rate limit or 403/503 key error if backup exists
-          if ((res.status === 429 || res.status === 403 || res.status === 503) && i + 1 < keys.length) {
-            App.toast(`${slot} key limit reached — switching to Backup key...`);
-            lastErr = new Error(msg);
-            continue;
-          }
-          // Retry once without thinkingConfig or tools if model rejects either
-          if (res.status === 400 && (msg.toLowerCase().includes('thinking') || msg.toLowerCase().includes('tool') || msg.toLowerCase().includes('search'))) {
-            const retryPayload = JSON.parse(JSON.stringify(payload));
-            if (msg.toLowerCase().includes('thinking') && retryPayload.generationConfig) {
-              delete retryPayload.generationConfig.thinkingConfig;
-            }
-            if (msg.toLowerCase().includes('tool') || msg.toLowerCase().includes('search')) {
-              delete retryPayload.tools;
-            }
-            const retryRes = await fetch(url, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(retryPayload)
-            });
-            const retryData = await retryRes.json();
-            if (retryRes.ok) {
-              const outTxt = this._extractText(retryData);
-              this._recordUsageFromApi(model, retryData?.usageMetadata, contents, fullSystem, outTxt);
-              return outTxt;
-            }
-          }
-          throw new Error(msg);
-        }
-
-        const outTxt = this._extractText(data);
-        this._recordUsageFromApi(model, data?.usageMetadata, contents, fullSystem, outTxt);
-        return outTxt;
-      } catch (err) {
-        lastErr = err;
-        if (i + 1 < keys.length) continue;
-        throw err;
+    for (let mIdx = 0; mIdx < modelChain.length; mIdx++) {
+      const presetObj = modelChain[mIdx];
+      const model = presetObj.model;
+      if (mIdx > 0) {
+        App.toast(`⚠️ ${modelChain[mIdx - 1].shortLabel} फेल — पर्यायी मॉडेल ${presetObj.shortLabel} वापरत आहे...`, 3000);
       }
+
+      const payload = {
+        contents,
+        generationConfig: this.buildGenConfig(model, temperature)
+      };
+      if (fullSystem) {
+        payload.systemInstruction = { parts: [{ text: fullSystem }] };
+      }
+      if (Array.isArray(builtInTools) && builtInTools.length > 0) {
+        payload.tools = builtInTools;
+      } else if (searchActive) {
+        payload.tools = [{ google_search: {} }];
+      }
+
+      let allowModelFallback = false;
+      for (let i = 0; i < keys.length; i++) {
+        const { slot, key } = keys[i];
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`;
+        try {
+          const res = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+          });
+          const data = await res.json();
+
+          if (!res.ok) {
+            const msg = data?.error?.message || `HTTP ${res.status}`;
+            if ((res.status === 429 || res.status === 403 || res.status === 503) && i + 1 < keys.length) {
+              App.toast(`${slot} key limit reached — switching to Backup key...`);
+              lastErr = new Error(msg);
+              continue;
+            }
+            if (res.status === 400 && (msg.toLowerCase().includes('thinking') || msg.toLowerCase().includes('tool') || msg.toLowerCase().includes('search'))) {
+              const retryPayload = JSON.parse(JSON.stringify(payload));
+              if (msg.toLowerCase().includes('thinking') && retryPayload.generationConfig) {
+                delete retryPayload.generationConfig.thinkingConfig;
+              }
+              if (msg.toLowerCase().includes('tool') || msg.toLowerCase().includes('search')) {
+                delete retryPayload.tools;
+              }
+              const retryRes = await fetch(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(retryPayload)
+              });
+              const retryData = await retryRes.json();
+              if (retryRes.ok) {
+                const outTxt = this._extractText(retryData);
+                this.lastModelLabel = presetObj.shortLabel;
+                this.lastWasFallback = mIdx > 0;
+                this._recordUsageFromApi(model, retryData?.usageMetadata, contents, fullSystem, outTxt);
+                return outTxt;
+              }
+            }
+            const errObj = new Error(msg);
+            errObj.httpStatus = res.status;
+            throw errObj;
+          }
+
+          const outTxt = this._extractText(data);
+          this.lastModelLabel = presetObj.shortLabel;
+          this.lastWasFallback = mIdx > 0;
+          this._recordUsageFromApi(model, data?.usageMetadata, contents, fullSystem, outTxt);
+          return outTxt;
+        } catch (err) {
+          lastErr = err;
+          if (i + 1 < keys.length) continue;
+          if (mIdx + 1 < modelChain.length && this._isModelFallbackError(err?.httpStatus || 0, err?.message || '')) {
+            allowModelFallback = true;
+            break;
+          }
+          throw err;
+        }
+      }
+      if (!allowModelFallback) break;
     }
     throw lastErr || new Error('API request failed');
   },
@@ -1390,73 +1576,89 @@ const GeminiAPI = {
       throw new Error('NO_API_KEY');
     }
 
-    const model = this.resolveModel(presetOverride);
+    const modelChain = this.getFallbackModelChain(presetOverride);
+    Store.checkMonthlyBudgetGuard(modelChain[0].model);
+
     const fullSystem = this.buildSystemPrompt(systemInstruction);
     const searchActive = useSearch !== null ? Boolean(useSearch) : Boolean(Store.state.settings.googleSearchEnabled);
-
-    const buildPayload = (opts = {}) => {
-      const p = {
-        contents,
-        generationConfig: this.buildGenConfig(model, temperature, opts)
-      };
-      if (fullSystem) p.systemInstruction = { parts: [{ text: fullSystem }] };
-      if (!opts.noTools) {
-        if (Array.isArray(builtInTools) && builtInTools.length > 0) p.tools = builtInTools;
-        else if (searchActive) p.tools = [{ google_search: {} }];
-      }
-      return p;
-    };
+    this.lastModelLabel = modelChain[0].shortLabel;
+    this.lastWasFallback = false;
 
     let lastErr = null;
-    for (let i = 0; i < keys.length; i++) {
-      const { slot, key } = keys[i];
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse&key=${encodeURIComponent(key)}`;
-      let payload = buildPayload();
+    for (let mIdx = 0; mIdx < modelChain.length; mIdx++) {
+      const presetObj = modelChain[mIdx];
+      const model = presetObj.model;
+      if (mIdx > 0) {
+        App.toast(`⚠️ ${modelChain[mIdx - 1].shortLabel} फेल — पर्यायी मॉडेल ${presetObj.shortLabel} वापरत आहे...`, 3000);
+      }
 
-      try {
-        let res = await fetch(url, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
-          signal
-        });
-
-        if (!res.ok) {
-          let msg = `HTTP ${res.status}`;
-          try {
-            const errData = await res.json();
-            msg = errData?.error?.message || msg;
-          } catch (_) {}
-
-          if ((res.status === 429 || res.status === 403 || res.status === 503) && i + 1 < keys.length) {
-            App.toast(`${slot} key limit reached — switching to Backup key...`);
-            lastErr = new Error(msg);
-            continue;
-          }
-
-          const hasExplicitBuiltIn = Array.isArray(builtInTools) && builtInTools.length > 0;
-          const lowMsg = msg.toLowerCase();
-          if (res.status === 400 && (lowMsg.includes('includethought') || lowMsg.includes('thinking') || (!hasExplicitBuiltIn && (lowMsg.includes('tool') || lowMsg.includes('search'))))) {
-            const retryPayload = buildPayload({
-              noIncludeThoughts: lowMsg.includes('includethought'),
-              noThinking: lowMsg.includes('thinking') && !lowMsg.includes('includethought'),
-              noTools: !hasExplicitBuiltIn && (lowMsg.includes('tool') || lowMsg.includes('search'))
-            });
-            res = await fetch(url, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(retryPayload),
-              signal
-            });
-            if (!res.ok) {
-              let msg2 = `HTTP ${res.status}`;
-              try { const d2 = await res.json(); msg2 = d2?.error?.message || msg2; } catch (_) {}
-              throw new Error(msg2);
-            }
-          } else {
-            throw new Error(msg);
-          }
+      const buildPayload = (opts = {}) => {
+        const p = {
+          contents,
+          generationConfig: this.buildGenConfig(model, temperature, opts)
+        };
+        if (fullSystem) p.systemInstruction = { parts: [{ text: fullSystem }] };
+        if (!opts.noTools) {
+          if (Array.isArray(builtInTools) && builtInTools.length > 0) p.tools = builtInTools;
+          else if (searchActive) p.tools = [{ google_search: {} }];
         }
+        return p;
+      };
+
+      let allowModelFallback = false;
+      for (let i = 0; i < keys.length; i++) {
+        const { slot, key } = keys[i];
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse&key=${encodeURIComponent(key)}`;
+        let payload = buildPayload();
+
+        try {
+          let res = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+            signal
+          });
+
+          if (!res.ok) {
+            let msg = `HTTP ${res.status}`;
+            try {
+              const errData = await res.json();
+              msg = errData?.error?.message || msg;
+            } catch (_) {}
+
+            if ((res.status === 429 || res.status === 403 || res.status === 503) && i + 1 < keys.length) {
+              App.toast(`${slot} key limit reached — switching to Backup key...`);
+              lastErr = new Error(msg);
+              continue;
+            }
+
+            const hasExplicitBuiltIn = Array.isArray(builtInTools) && builtInTools.length > 0;
+            const lowMsg = msg.toLowerCase();
+            if (res.status === 400 && (lowMsg.includes('includethought') || lowMsg.includes('thinking') || (!hasExplicitBuiltIn && (lowMsg.includes('tool') || lowMsg.includes('search'))))) {
+              const retryPayload = buildPayload({
+                noIncludeThoughts: lowMsg.includes('includethought'),
+                noThinking: lowMsg.includes('thinking') && !lowMsg.includes('includethought'),
+                noTools: !hasExplicitBuiltIn && (lowMsg.includes('tool') || lowMsg.includes('search'))
+              });
+              res = await fetch(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(retryPayload),
+                signal
+              });
+              if (!res.ok) {
+                let msg2 = `HTTP ${res.status}`;
+                try { const d2 = await res.json(); msg2 = d2?.error?.message || msg2; } catch (_) {}
+                const e2 = new Error(msg2);
+                e2.httpStatus = res.status;
+                throw e2;
+              }
+            } else {
+              const e1 = new Error(msg);
+              e1.httpStatus = res.status;
+              throw e1;
+            }
+          }
 
         if (!res.body) {
           const fallback = await this.generateContent({ contents, systemInstruction, presetOverride, temperature, useSearch, builtInTools });
@@ -1576,14 +1778,22 @@ const GeminiAPI = {
           finalOut += `\n\n---\n**🌐 Sources:**\n${sources.join('\n')}`;
           if (onChunk) onChunk(finalOut);
         }
+        this.lastModelLabel = presetObj.shortLabel;
+        this.lastWasFallback = mIdx > 0;
         this._recordUsageFromApi(model, streamUsageMeta, contents, fullSystem, finalOut, fullThought);
         return finalOut;
       } catch (err) {
         if (err?.name === 'AbortError') throw err;
         lastErr = err;
         if (i + 1 < keys.length) continue;
+        if (mIdx + 1 < modelChain.length && this._isModelFallbackError(err?.httpStatus || 0, err?.message || '')) {
+          allowModelFallback = true;
+          break;
+        }
         throw err;
       }
+      }
+      if (!allowModelFallback) break;
     }
     throw lastErr || new Error('API request failed');
   },

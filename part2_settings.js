@@ -281,7 +281,7 @@ const SettingsUI = {
   /* ---------- 1. MANAGE ACCOUNT & DUAL API KEYS ---------- */
   _renderAccount() {
     const { name, initial, avatarColor } = Store.state.profile;
-    const { primaryKey, secondaryKey, activeSlot, autoFallback, modelPreset, liveModel, thinkingLevel, openaiKey, openaiModel, anthropicKey, anthropicModel, openRouterKey, openRouterModel } = Store.state.api;
+    const { primaryKey, secondaryKey, activeSlot, autoFallback, modelAutoFallback, modelPreset, liveModel, thinkingLevel, openaiKey, openaiModel, anthropicKey, anthropicModel, openRouterKey, openRouterModel } = Store.state.api;
     const activeChatPreset = GeminiAPI.resolvePreset(modelPreset).id;
     const activeLiveId = liveModel || 'gemini-3.8-live';
     const activeThink = thinkingLevel || 'high';
@@ -353,6 +353,14 @@ const SettingsUI = {
               <div style="font-size:12px;color:var(--text-secondary)">Automatically switch to Backup key on HTTP 429 error</div>
             </div>
             <button id="acc-fallback" class="switch ${autoFallback ? 'on' : ''}" onclick="this.classList.toggle('on')"></button>
+          </div>
+
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 16px">
+            <div>
+              <div style="font-size:14px;font-weight:500">Smart Model Auto-Fallback</div>
+              <div style="font-size:12px;color:var(--text-secondary)">प्रमुख मॉडेल फेल/ओव्हरलोड झाल्यास आपोआप पर्यायी मॉडेलवर (Carbon → Argon → Neon → Hydrogen) स्विच करा</div>
+            </div>
+            <button id="acc-model-fallback" class="switch ${modelAutoFallback !== false ? 'on' : ''}" onclick="this.classList.toggle('on')"></button>
           </div>
 
           <div style="border-top:1px solid var(--border-subtle);margin:16px 0 12px;padding-top:14px">
@@ -458,6 +466,7 @@ const SettingsUI = {
     Store.state.api.secondaryKey = document.getElementById('acc-key2')?.value.trim() || '';
     Store.state.api.activeSlot = document.getElementById('acc-slot')?.value || 'primary';
     Store.state.api.autoFallback = document.getElementById('acc-fallback')?.classList.contains('on') || false;
+    Store.state.api.modelAutoFallback = document.getElementById('acc-model-fallback')?.classList.contains('on') || false;
     const modSel = document.getElementById('acc-model-preset')?.value;
     if (modSel && MODEL_PRESETS[modSel]) Store.state.api.modelPreset = modSel;
     const liveSel = document.getElementById('acc-live-model')?.value;
@@ -522,6 +531,10 @@ const SettingsUI = {
     const u = Store.state.usage;
     const dayPct = Math.min(100, Math.round((u.todayCount / Math.max(1, u.dailyLimit)) * 100));
     const weekPct = Math.min(100, Math.round((u.weekCount / Math.max(1, u.weeklyLimit)) * 100));
+    const monthBudget = Math.max(0, Number(u.monthlyBudgetInr) || 0);
+    const monthSpent = Number(u.monthCostInr) || 0;
+    const monthPct = monthBudget > 0 ? Math.min(100, Math.round((monthSpent / monthBudget) * 100)) : 0;
+    const monthBarColor = monthPct >= 100 ? '#f28b82' : (monthPct >= 80 ? '#fdd663' : '#81c995');
     const fmtTok = (n) => Number(n || 0).toLocaleString();
     const fmtRs = (v) => `₹${(Number(v) || 0).toFixed(2)}`;
     const rates = u.ratesInr || {
@@ -545,16 +558,38 @@ const SettingsUI = {
           प्रत्येक चॅट आणि नोटबुकसाठी वापरलेले Input/Output टोकन्स आणि अंदाजे खर्च (₹ मध्ये) येथे ट्रॅक होतो.
         </p>
 
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px">
-          <div class="card" style="margin:0;text-align:center">
-            <div style="font-size:12px;color:var(--text-secondary)">आजचा अंदाजे खर्च</div>
-            <div style="font-size:24px;font-weight:700;color:#81c995;margin:4px 0">${fmtRs(u.todayCostInr)}</div>
-            <div style="font-size:11.5px;color:var(--text-muted)">${fmtTok(u.todayInputTokens)} in • ${fmtTok(u.todayOutputTokens)} out</div>
+        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px">
+          <div class="card" style="margin:0;padding:12px 8px;text-align:center">
+            <div style="font-size:11px;color:var(--text-secondary)">आजचा खर्च</div>
+            <div style="font-size:18px;font-weight:700;color:#81c995;margin:4px 0">${fmtRs(u.todayCostInr)}</div>
+            <div style="font-size:10.5px;color:var(--text-muted)">${u.todayCount} calls</div>
           </div>
-          <div class="card" style="margin:0;text-align:center">
-            <div style="font-size:12px;color:var(--text-secondary)">एकूण खर्च (Total)</div>
-            <div style="font-size:24px;font-weight:700;color:var(--accent);margin:4px 0">${fmtRs(u.totalCostInr)}</div>
-            <div style="font-size:11.5px;color:var(--text-muted)">${fmtTok(u.totalInputTokens)} in • ${fmtTok(u.totalOutputTokens)} out</div>
+          <div class="card" style="margin:0;padding:12px 8px;text-align:center">
+            <div style="font-size:11px;color:var(--text-secondary)">हा महिना (${MD.escapeHtml(u.monthKey || '')})</div>
+            <div style="font-size:18px;font-weight:700;color:${monthBarColor};margin:4px 0">${fmtRs(monthSpent)}</div>
+            <div style="font-size:10.5px;color:var(--text-muted)">${u.monthCount || 0} calls</div>
+          </div>
+          <div class="card" style="margin:0;padding:12px 8px;text-align:center">
+            <div style="font-size:11px;color:var(--text-secondary)">एकूण खर्च</div>
+            <div style="font-size:18px;font-weight:700;color:var(--accent);margin:4px 0">${fmtRs(u.totalCostInr)}</div>
+            <div style="font-size:10.5px;color:var(--text-muted)">${u.totalCount || 0} calls</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;font-size:14px;font-weight:600;margin-bottom:4px">
+            <span>💰 मासिक खर्च मर्यादा (Monthly Budget)</span>
+            <span style="color:${monthBarColor}">${monthBudget > 0 ? `${monthPct}% (${fmtRs(monthSpent)} / ₹${monthBudget})` : `${fmtRs(monthSpent)} / अमर्याद`}</span>
+          </div>
+          <div class="progress-track">
+            <div class="progress-fill" style="width:${monthBudget > 0 ? monthPct : 0}%;background:${monthBarColor}"></div>
+          </div>
+          <div style="font-size:11.5px;color:var(--text-secondary);margin-top:6px">
+            ${monthBudget > 0
+              ? (monthPct >= 100
+                  ? (u.hardStopOnBudget ? '🛑 मर्यादा पूर्ण — Paid मॉडेल्स थांबवले आहेत (Free 4 Hydrogen चालू राहील).' : '⚠️ मर्यादा पूर्ण झाली आहे (फक्त सूचना मोड चालू).')
+                  : `८०% (₹${(monthBudget * 0.8).toFixed(0)}) व १००% (₹${monthBudget}) वर आपोआप सूचना मिळेल.`)
+              : 'मासिक मर्यादा बंद आहे (खाली ₹ मध्ये मर्यादा टाकून चालू करता येईल).'}
           </div>
         </div>
 
@@ -601,8 +636,18 @@ const SettingsUI = {
             <div class="field" style="margin:0"><label>Hydrogen Output (₹/1M)</label><input id="rate-hydrogen-out" type="number" class="input" value="${rates.hydrogen?.out ?? 0}" /></div>
           </div>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px">
+            <div class="field" style="margin:0"><label>मासिक बजेट मर्यादा (₹ • 0 = अमर्याद)</label><input id="usage-monthly-budget" type="number" min="0" step="50" class="input" value="${monthBudget}" /></div>
             <div class="field" style="margin:0"><label>Daily call target</label><input id="usage-daily" type="number" min="10" class="input" value="${u.dailyLimit}" /></div>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr;gap:8px;margin-top:8px">
             <div class="field" style="margin:0"><label>Weekly call target</label><input id="usage-weekly" type="number" min="50" class="input" value="${u.weeklyLimit}" /></div>
+          </div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px;padding-top:10px;border-top:1px solid var(--border-subtle)">
+            <div>
+              <div style="font-size:13.5px;font-weight:500">बजेट पूर्ण झाल्यावर Paid मॉडेल्स थांबवा (Hard Stop)</div>
+              <div style="font-size:11.5px;color:var(--text-secondary)">चालू ठेवल्यास ₹ मर्यादा संपताच Paid कॉल थांबेल (Free Hydrogen सुरू राहील)</div>
+            </div>
+            <button type="button" id="usage-hard-stop" class="switch ${u.hardStopOnBudget ? 'on' : ''}" onclick="this.classList.toggle('on')"></button>
           </div>
           <div style="display:flex;gap:8px;margin-top:12px">
             <button class="btn btn-primary" style="flex:1" onclick="SettingsUI.saveUsageLimits()">Save Rates &amp; Targets</button>
@@ -617,6 +662,12 @@ const SettingsUI = {
     const u = Store.state.usage;
     u.dailyLimit = Math.max(10, Number(document.getElementById('usage-daily')?.value) || 100);
     u.weeklyLimit = Math.max(50, Number(document.getElementById('usage-weekly')?.value) || 500);
+    const rawBudget = document.getElementById('usage-monthly-budget')?.value;
+    u.monthlyBudgetInr = Math.max(0, Number(rawBudget !== undefined && rawBudget !== '' ? rawBudget : 500) || 0);
+    u.hardStopOnBudget = document.getElementById('usage-hard-stop')?.classList.contains('on') || false;
+    if (u.monthlyBudgetInr > 0 && (u.monthCostInr || 0) < u.monthlyBudgetInr * 0.8) {
+      u.budgetAlertStage = 0;
+    }
     if (!u.ratesInr) u.ratesInr = { argon: { in: 110, out: 680 } };
     u.ratesInr.carbon = {
       in: Math.max(0, Number(document.getElementById('rate-carbon-in')?.value) || 0),
@@ -643,6 +694,11 @@ const SettingsUI = {
     u.todayInputTokens = 0;
     u.todayOutputTokens = 0;
     u.todayCostInr = 0;
+    u.monthCount = 0;
+    u.monthInputTokens = 0;
+    u.monthOutputTokens = 0;
+    u.monthCostInr = 0;
+    u.budgetAlertStage = 0;
     u.totalInputTokens = 0;
     u.totalOutputTokens = 0;
     u.totalCostInr = 0;
@@ -867,6 +923,7 @@ const SettingsUI = {
             <option value="Learning & Goals">Learning &amp; Goals</option>
           </select>
           <button class="btn btn-secondary btn-sm" onclick="SettingsUI.render('import_memory')">Bulk Import</button>
+          <button class="btn btn-secondary btn-sm" onclick="SettingsUI.cleanDuplicateMemories()">✨ डुप्लिकेट साफ करा</button>
         </div>
         <div class="prompt-capsule">
           <input id="mem-quick-input" class="prompt-textarea" style="min-height:38px;padding:8px 10px" placeholder="Add a detail about yourself..." onkeydown="if(event.key==='Enter')SettingsUI.addQuickMemory()" />
@@ -881,15 +938,24 @@ const SettingsUI = {
     const cat = document.getElementById('mem-cat-select')?.value || 'The Essentials';
     const text = inp?.value.trim();
     if (!text) return;
-    Store.state.settings.memoryItems.push({
-      id: Store.uid('mem'),
-      category: cat,
-      text,
-      createdAt: Date.now()
-    });
+    const res = Store.addMemorySafe({ category: cat, text, auto: false });
+    if (res.duplicate) {
+      return App.toast('ही माहिती आधीच मेमरीत आहे (Duplicate टाळली).');
+    }
+    if (!res.added) return;
     Store.save();
     this.render('memory_summary');
-    App.toast('Added to memory summary');
+    App.toast('✓ मेमरीत सेव्ह झालं!');
+  },
+
+  cleanDuplicateMemories() {
+    const removed = Store.deduplicateMemories();
+    this.render('memory_summary');
+    if (removed > 0) {
+      App.toast(`✨ ${removed} डुप्लिकेट मेमरी नोंदी साफ केल्या!`);
+    } else {
+      App.toast('✓ मेमरी स्वच्छ आहे — एकही डुप्लिकेट सापडली नाही.');
+    }
   },
 
   editMemoryItem(id) {
@@ -1238,6 +1304,7 @@ const SettingsUI = {
 
     let currentCat = 'Imported Memory';
     let added = 0;
+    let skipped = 0;
     for (const line of lines) {
       if (/^#{1,3}\s+/.test(line) || (line.endsWith(':') && line.length < 40)) {
         currentCat = line.replace(/^#{1,3}\s+/, '').replace(/:$/, '').trim();
@@ -1245,17 +1312,15 @@ const SettingsUI = {
       }
       const clean = line.replace(/^[-*•\d.)]+\s*/, '').trim();
       if (clean.length < 3) continue;
-      Store.state.settings.memoryItems.push({
-        id: Store.uid('mem'),
-        category: currentCat,
-        text: clean,
-        createdAt: Date.now()
-      });
-      added++;
+      const res = Store.addMemorySafe({ category: currentCat, text: clean, auto: false });
+      if (res.added) added++;
+      else if (res.duplicate) skipped++;
     }
     Store.save();
     document.getElementById('import-memory-paste').value = '';
-    App.toast(`Added ${added} facts to Memory summary!`);
+    App.toast(skipped > 0
+      ? `✓ ${added} नवीन माहिती जोडली (${skipped} डुप्लिकेट टाळल्या)!`
+      : `✓ ${added} माहिती मेमरीत जोडली!`);
   },
 
   /* ---------- 9. GEMINI APPS ACTIVITY & BACKUP ---------- */

@@ -2369,27 +2369,18 @@ USER MESSAGE: ${userText}`;
       const arr = JSON.parse(m[0]);
       if (!Array.isArray(arr) || arr.length === 0) return;
 
-      const curItems = Store.state.settings.memoryItems || [];
       let addedCount = 0;
       let firstAdded = '';
       for (const item of arr.slice(0, 3)) {
         const txt = String(item?.text || '').trim();
         const cat = String(item?.category || 'The Essentials').trim();
         if (txt.length < 4) continue;
-        const dup = curItems.some((ex) => ex.text.toLowerCase() === txt.toLowerCase());
-        if (dup) continue;
-        curItems.push({
-          id: Store.uid('mem'),
-          category: cat,
-          text: txt,
-          auto: true,
-          createdAt: Date.now()
-        });
+        const resAdd = Store.addMemorySafe({ category: cat, text: txt, auto: true });
+        if (!resAdd.added) continue;
         if (!firstAdded) firstAdded = txt;
         addedCount += 1;
       }
       if (addedCount > 0) {
-        Store.state.settings.memoryItems = curItems;
         Store.save();
         App.toast(`🧠 Saved Info: ${firstAdded.slice(0, 48)}${firstAdded.length > 48 ? '…' : ''}`, 3200);
       }
@@ -2716,8 +2707,14 @@ Supported types: "bar", "line", "pie", "doughnut". Keep labels concise and numbe
 
         if (pendingTimer) { clearTimeout(pendingTimer); pendingTimer = null; }
         aiMsg.text = reply;
-        if (councilUsage) aiMsg.usage = councilUsage;
-        else if (GeminiAPI.lastUsage) aiMsg.usage = { ...GeminiAPI.lastUsage };
+        if (councilUsage) {
+          aiMsg.usage = councilUsage;
+        } else {
+          if (GeminiAPI.lastUsage) aiMsg.usage = { ...GeminiAPI.lastUsage };
+          if (GeminiAPI.lastWasFallback && GeminiAPI.lastModelLabel) {
+            aiMsg.modelLabel = `${GeminiAPI.lastModelLabel} (Fallback)`;
+          }
+        }
         if (Array.isArray(opts.existingDrafts) && opts.existingDrafts.length > 0) {
           aiMsg.drafts = [...opts.existingDrafts, this._snapshotDraft(aiMsg)];
           aiMsg.draftIndex = aiMsg.drafts.length - 1;
