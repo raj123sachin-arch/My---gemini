@@ -174,7 +174,7 @@ jobs:
           console.log('AndroidManifest.xml patched!');
           EOF
 
-      - name: Patch MainActivity for External Intents & True Step-by-Step Back Button
+      - name: Patch MainActivity for External Intents & 3-Layer Step-by-Step Back Button
         run: |
           node << 'EOF'
           const fs = require('fs');
@@ -208,10 +208,26 @@ jobs:
               '                if (MainActivity.this.bridge != null && MainActivity.this.bridge.getWebView() != null) {',
               '                    String js = "(function(){" +',
               '                        "try {" +',
-              '                        "  if (window.App && typeof window.App.handleBack === \x27function\x27) {" +',
-              '                        "    if (window.App.handleBack(false) === true) return \x27HANDLED\x27;" +',
+              '                        "  if (typeof App !== \x27undefined\x27 && typeof App.handleBack === \x27function\x27) {" +',
+              '                        "    if (App.handleBack(false) === true) return \x27HANDLED\x27;" +',
               '                        "  }" +',
               '                        "} catch(e) {}" +',
+              '                        "try {" +',
+              '                        "  var mk = document.getElementById(\x27pro-markup-overlay\x27);" +',
+              '                        "  if (mk) { if (typeof ProTools !== \x27undefined\x27) ProTools.closePhotoMarkup(); else mk.remove(); return \x27HANDLED\x27; }" +',
+              '                        "  var md = document.getElementById(\x27modal-root\x27);" +',
+              '                        "  if (md && !md.classList.contains(\x27hidden\x27)) { if (typeof App !== \x27undefined\x27) App.closeModal(); else md.classList.add(\x27hidden\x27); return \x27HANDLED\x27; }" +',
+              '                        "  var bs = document.getElementById(\x27bottom-sheet\x27);" +',
+              '                        "  var sbd = document.getElementById(\x27sheet-backdrop\x27);" +',
+              '                        "  if ((bs && !bs.classList.contains(\x27hidden\x27)) || (sbd && !sbd.classList.contains(\x27hidden\x27)) || document.querySelector(\x27.dropdown-menu\x27)) {" +',
+              '                        "    if (typeof App !== \x27undefined\x27) App.closeAllSheets(); else if (sbd) sbd.click();" +',
+              '                        "    return \x27HANDLED\x27;" +',
+              '                        "  }" +',
+              '                        "  var at = document.getElementById(\x27at-mention-menu\x27);" +',
+              '                        "  if (at && !at.classList.contains(\x27hidden\x27)) { at.classList.add(\x27hidden\x27); return \x27HANDLED\x27; }" +',
+              '                        "  var sb = document.getElementById(\x27sidebar\x27);" +',
+              '                        "  if (sb && sb.classList.contains(\x27open\x27)) { if (typeof App !== \x27undefined\x27) App.closeSidebar(); return \x27HANDLED\x27; }" +',
+              '                        "} catch(e2) {}" +',
               '                        "var btns = Array.from(document.querySelectorAll(\x27button, [role=button], a\x27));" +',
               '                        "for (var i = 0; i < btns.length; i++) {" +',
               '                        "  var b = btns[i];" +',
@@ -296,7 +312,7 @@ jobs:
               '                final String encoded = Uri.encode(sharedText);',
               '                this.bridge.getWebView().postDelayed(() -> {',
               '                    if (this.bridge != null && this.bridge.getWebView() != null) {',
-              '                        this.bridge.getWebView().evaluateJavascript("window.ShareInbox && ShareInbox.receiveNativeText(decodeURIComponent(\x27" + encoded + "\x27));", null);',
+              '                        this.bridge.getWebView().evaluateJavascript("typeof ShareInbox !== \x27undefined\x27 && ShareInbox.receiveNativeText(decodeURIComponent(\x27" + encoded + "\x27));", null);',
               '                    }',
               '                }, 900);',
               '            }',
@@ -305,7 +321,7 @@ jobs:
               '}'
             ].join('\n');
             fs.writeFileSync(actFile, javaCode, 'utf8');
-            console.log('MainActivity.java updated with App.handleBack step-by-step support!');
+            console.log('MainActivity.java updated with 3-layer step-by-step Back support!');
           }
           EOF
 
