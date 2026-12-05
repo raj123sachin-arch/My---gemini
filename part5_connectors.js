@@ -353,45 +353,27 @@ const ConnectorsStore = {
   }
 };
 
-/* ---------- Google OAuth 2.0 (Google Identity Services — Client-Side Token Flow) ---------- */
+/* ---------- Google OAuth 2.0 (Memory-Only Session Token — Zero Plain Persistence) ---------- */
 const GoogleAuth = {
   _token: null,
   _expiresAt: 0,
   _gisLoading: null,
-  _storageKey: 'cherry_google_oauth_session_v1',
 
-  _restoreSession() {
-    if (this._token && Date.now() < this._expiresAt - 15000) return;
+  _purgeLegacyPlainToken() {
     try {
-      const raw = localStorage.getItem(this._storageKey);
-      if (!raw) return;
-      const saved = JSON.parse(raw);
-      if (saved && saved.token && saved.expiresAt && Date.now() < saved.expiresAt - 15000) {
-        this._token = saved.token;
-        this._expiresAt = saved.expiresAt;
-      } else {
-        localStorage.removeItem(this._storageKey);
-        this._token = null;
-        this._expiresAt = 0;
-      }
-    } catch (_) {}
-  },
-
-  _persistSession() {
-    try {
-      if (this._token && this._expiresAt) {
-        localStorage.setItem(this._storageKey, JSON.stringify({
-          token: this._token,
-          expiresAt: this._expiresAt
-        }));
-      } else {
-        localStorage.removeItem(this._storageKey);
+      if (typeof localStorage !== 'undefined') {
+        localStorage.removeItem('cherry_google_oauth_session_v1');
       }
     } catch (_) {}
   },
 
   isSignedIn() {
-    this._restoreSession();
+    this._purgeLegacyPlainToken();
+    if (this._token && Date.now() >= this._expiresAt - 15000) {
+      this._token = null;
+      this._expiresAt = 0;
+      return false;
+    }
     return Boolean(this._token && Date.now() < this._expiresAt - 15000);
   },
 
@@ -423,6 +405,7 @@ const GoogleAuth = {
   },
 
   async signIn(extraScopes = []) {
+    this._purgeLegacyPlainToken();
     const clientId = ConnectorsStore.getKey('googleOAuthClientId');
     if (!clientId) {
       throw new Error('आधी Google OAuth Client ID सेट करा (Connectors → Workspace Setup).');
@@ -448,9 +431,9 @@ const GoogleAuth = {
           scope: scopeStr,
           callback: (resp) => {
             if (resp && resp.access_token) {
+              // Keep OAuth access token strictly in RAM (never in localStorage or IndexedDB)
               this._token = resp.access_token;
               this._expiresAt = Date.now() + (Number(resp.expires_in) || 3500) * 1000;
-              this._persistSession();
               resolve(this._token);
             } else {
               reject(new Error(resp?.error_description || resp?.error || 'Google लॉगिन रद्द झाले किंवा अयशस्वी झाले.'));
@@ -468,18 +451,26 @@ const GoogleAuth = {
   },
 
   signOut() {
-    this._restoreSession();
     const tok = this._token;
     this._token = null;
     this._expiresAt = 0;
-    this._persistSession();
-    try {
-      if (tok && window.google?.accounts?.oauth2?.revoke) {
-        window.google.accounts.oauth2.revoke(tok, () => {});
-      }
-    } catch (_) {}
+    this._purgeLegacyPlainToken();
+    if (tok) {
+      try {
+        if (window.google?.accounts?.oauth2?.revoke) {
+          window.google.accounts.oauth2.revoke(tok, () => {});
+        }
+      } catch (_) {}
+      try {
+        fetch(`https://oauth2.googleapis.com/revoke?token=${encodeURIComponent(tok)}`, {
+          method: 'POST',
+          mode: 'no-cors'
+        }).catch(() => {});
+      } catch (_) {}
+    }
   }
 };
+try { GoogleAuth._purgeLegacyPlainToken(); } catch (_) {}
 
 /* ---------- Interactive Satellite Map & Farm Polygon Engine (Leaflet + Esri + Open-Meteo) ---------- */
 const EarthMapWidget = {
@@ -3842,9 +3833,9 @@ const ConnectorsUI = {
       ` : ''}
 
       <div class="conn-env-box">
-        <div style="font-size:13px;font-weight:500;color:var(--text-primary);margin-bottom:4px">Local Key Security (GitHub Pages PWA)</div>
+        <div style="font-size:13px;font-weight:500;color:var(--text-primary);margin-bottom:4px">🔐 Key &amp; OAuth Security</div>
         <div style="font-size:12px;color:var(--text-secondary);line-height:1.5">
-          तुमच्या सर्व API Keys व OAuth Client ID फक्त या डिव्हाइसच्या ब्राउझरमध्ये (localStorage) सेव्ह राहतात — GitHub वर कधीही अपलोड करू नका.
+          Android ॲपमध्ये सर्व Connector API Keys थेट Android Keystore (AES-256-GCM) मध्ये एन्क्रिप्ट होऊन सेव्ह होतात. Google OAuth Access Token फक्त तात्पुरत्या रॅम (Memory) मध्ये राहतो — localStorage मध्ये कधीही सेव्ह होत नाही.
         </div>
         <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
           <button type="button" class="btn btn-secondary btn-sm" onclick="ConnectorsUI.downloadEnvTemplate()">Download .env.example</button>
@@ -3897,8 +3888,11 @@ const ConnectorsUI = {
     App.openModal(`${d.name} Settings`, `
       <div style="font-size:13px;color:var(--text-secondary);margin-bottom:12px;line-height:1.5">${MD.escapeHtml(d.keyHint || d.desc)}</div>
       <div class="field">
-        <label>${MD.escapeHtml(d.keyLabel || 'API Key / Token')}</label>
-        <input id="conn-key-input" type="password" class="input" autocomplete="off" placeholder="Paste key or token..." value="${MD.escapeHtml(curVal)}" />
+        <label style="display:flex;justify-content:space-between;align-items:center">
+          <span>${MD.escapeHtml(d.keyLabel || 'API Key / Token')}</span>
+          ${curVal ? `<span style="font-size:11.5px;color:#81c995;font-weight:600">✓ सेव्ह (${MD.escapeHtml(typeof SecureVault !== 'undefined' ? SecureVault.maskLast4(curVal) : '••••')})</span>` : ''}
+        </label>
+        <input id="conn-key-input" type="password" class="input" autocomplete="off" placeholder="${curVal ? `सेव्ह आहे (${MD.escapeHtml(typeof SecureVault !== 'undefined' ? SecureVault.maskLast4(curVal) : '••••')}) — बदलण्यासाठी नवी टाका` : 'Paste key or token...'}" value="" />
       </div>
       ${notionExtra}
       <div style="display:flex;gap:8px;margin-top:8px">
@@ -3913,7 +3907,10 @@ const ConnectorsUI = {
     const d = CONNECTOR_DEFS.find((x) => x.id === id);
     if (!d) return;
     const val = (document.getElementById('conn-key-input')?.value || '').trim();
-    ConnectorsStore.setKey(d.keyField, val);
+    if (val && typeof SecureVault !== 'undefined' && !SecureVault.canStoreSecretsSafely()) {
+      return App.toast('⚠️ Android Keystore उपलब्ध नाही — Connector Key सेव्ह केली नाही.');
+    }
+    if (val) ConnectorsStore.setKey(d.keyField, val);
     if (d.needs === 'notion') {
       const prx = (document.getElementById('conn-notion-proxy')?.value || '').trim();
       ConnectorsStore.setKey('notionProxyUrl', prx);

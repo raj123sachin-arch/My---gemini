@@ -1963,8 +1963,10 @@ RULES:
     if (p1 !== p2) return App.toast('दोन्ही पासवर्ड सारखे नाहीत — पुन्हा तपासा.');
 
     try {
-      const stateCopy = JSON.parse(JSON.stringify(Store.state));
-      if (!includeKeys && stateCopy.api) {
+      let stateCopy = JSON.parse(JSON.stringify(Store.state));
+      if (!includeKeys && typeof SecureVault !== 'undefined') {
+        stateCopy = SecureVault.scrubStateForPlainStorage(stateCopy);
+      } else if (!includeKeys && stateCopy.api) {
         stateCopy.api.primaryKey = '';
         stateCopy.api.secondaryKey = '';
         stateCopy.api.openRouterKey = '';
@@ -2027,18 +2029,34 @@ RULES:
         throw new Error('अवैध बॅकअप डेटा.');
       }
 
-      const keepPrimary = Store.state.api.primaryKey;
-      const keepSecondary = Store.state.api.secondaryKey;
-      const keepOR = Store.state.api.openRouterKey;
-      const keepOAI = Store.state.api.openaiKey;
-      const keepAnt = Store.state.api.anthropicKey;
+      const def = createDefaultState();
+      const preservedSecrets = typeof SecureVault !== 'undefined' ? SecureVault.extractSecrets(Store.state) : null;
+      const keepPin = Store.state.settings?.pinLock ? { ...Store.state.settings.pinLock } : def.settings.pinLock;
 
-      Store.state = { ...createDefaultState(), ...restoredState };
-      if (!Store.state.api.primaryKey) Store.state.api.primaryKey = keepPrimary;
-      if (!Store.state.api.secondaryKey) Store.state.api.secondaryKey = keepSecondary;
-      if (!Store.state.api.openRouterKey) Store.state.api.openRouterKey = keepOR;
-      if (!Store.state.api.openaiKey) Store.state.api.openaiKey = keepOAI;
-      if (!Store.state.api.anthropicKey) Store.state.api.anthropicKey = keepAnt;
+      Store.state = {
+        ...def,
+        ...restoredState,
+        profile: { ...def.profile, ...(restoredState.profile || {}) },
+        api: { ...def.api, ...(restoredState.api || {}) },
+        settings: {
+          ...def.settings,
+          ...(restoredState.settings || {}),
+          notifications: { ...def.settings.notifications, ...(restoredState.settings?.notifications || {}) },
+          tasks: { ...def.settings.tasks, ...(restoredState.settings?.tasks || {}) },
+          voice: { ...def.settings.voice, ...(restoredState.settings?.voice || {}) },
+          notebook: { ...def.settings.notebook, ...(restoredState.settings?.notebook || {}) },
+          pinLock: keepPin,
+          cloudSync: { ...def.settings.cloudSync, ...(restoredState.settings?.cloudSync || {}), includeKeys: false },
+          connectors: {
+            enabled: { ...def.settings.connectors.enabled, ...(restoredState.settings?.connectors?.enabled || {}) },
+            keys: { ...def.settings.connectors.keys, ...(restoredState.settings?.connectors?.keys || {}) }
+          }
+        },
+        usage: { ...def.usage, ...(restoredState.usage || {}) }
+      };
+      if (preservedSecrets && typeof SecureVault !== 'undefined') {
+        SecureVault.applySecretsToState(Store.state, preservedSecrets, true);
+      }
       Store.save();
 
       if (Array.isArray(decrypted.vault)) {

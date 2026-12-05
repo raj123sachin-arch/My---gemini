@@ -310,32 +310,56 @@ const SettingsUI = {
           </div>
         </div>
 
+        ${typeof SecureVault !== 'undefined' && SecureVault.isAndroidApp() && !SecureVault.isNativeActive() ? `
+          <div class="card" style="border-color:rgba(242,139,130,0.55);background:rgba(242,139,130,0.08)">
+            <div style="font-size:14px;font-weight:600;color:#f28b82;margin-bottom:4px">⚠️ Android Keystore उपलब्ध नाही (Fail-Closed)</div>
+            <div style="font-size:12.5px;color:var(--text-secondary);line-height:1.5">
+              सुरक्षित Keystore उपलब्ध नसल्याने API Keys उघड्या storage मध्ये सेव्ह केल्या जाणार नाहीत. कृपया नवीन Release APK पुन्हा उघडून तपासा.
+            </div>
+          </div>
+        ` : ''}
+        ${typeof SecureVault !== 'undefined' && SecureVault._pendingMigration ? `
+          <div class="card" style="border-color:rgba(253,214,99,0.55);background:rgba(253,214,99,0.08)">
+            <div style="font-size:14px;font-weight:600;color:#fdd663;margin-bottom:4px">🔐 Secure Key Migration प्रलंबित आहे</div>
+            <div style="font-size:12.5px;color:var(--text-secondary);margin-bottom:10px">जुन्या कीज Android Keystore मध्ये स्थलांतरित करताना अडचण आली (जुना डेटा सुरक्षित आहे).</div>
+            <button type="button" class="btn btn-primary btn-sm" onclick="if(SecureVault.retryMigration()) SettingsUI.render('account')">🔐 पुन्हा Migration करा</button>
+          </div>
+        ` : ''}
+
         <div class="card">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px">
             <div style="font-size:15px;font-weight:600">Dual Gemini API Keys</div>
-            <span class="vault-badge" style="${typeof SecureVault !== 'undefined' && SecureVault.isNativeActive() ? 'background:rgba(52,168,83,0.18);color:#81c995;border:1px solid rgba(52,168,83,0.45)' : ''}">
-              ${typeof SecureVault !== 'undefined' && SecureVault.isNativeActive() ? '🔐 Android Keystore (AES-256)' : '🌐 Browser Storage (PWA)'}
+            <span class="vault-badge" style="${typeof SecureVault !== 'undefined' && SecureVault.isNativeActive() ? 'background:rgba(52,168,83,0.18);color:#81c995;border:1px solid rgba(52,168,83,0.45)' : (typeof SecureVault !== 'undefined' && SecureVault.isAndroidApp() ? 'background:rgba(242,139,130,0.18);color:#f28b82;border:1px solid rgba(242,139,130,0.45)' : '')}">
+              ${typeof SecureVault !== 'undefined' && SecureVault.isNativeActive() ? '🔐 Android Keystore (AES-256)' : (typeof SecureVault !== 'undefined' && SecureVault.isAndroidApp() ? '⚠️ Keystore Unavailable' : '🌐 Browser Storage (PWA)')}
             </span>
           </div>
           <div style="font-size:12.5px;color:var(--text-secondary);margin-bottom:14px">
             ${typeof SecureVault !== 'undefined' && SecureVault.isNativeActive()
-              ? 'तुझ्या सर्व API Keys अँड्रॉइड Keystore (AES-256-GCM) ने एन्क्रिप्ट होऊन सेव्ह होतात — localStorage मध्ये उघड्या राहत नाहीत.'
-              : 'Keys stay strictly on your device and call Google Gemini API directly.'}
+              ? 'तुझ्या सर्व API Keys अँड्रॉइड Keystore (AES-256-GCM) ने एन्क्रिप्ट होऊन सेव्ह होतात — localStorage मध्ये उघड्या राहत नाहीत. सुरक्षेसाठी खाली फक्त शेवटची ४ अक्षरे दिसतात.'
+              : 'Keys stay strictly on your device and call Google Gemini API directly. सुरक्षेसाठी फक्त शेवटची ४ अक्षरे दाखवली जातात.'}
           </div>
 
           <div class="field">
-            <label>Primary API Key</label>
-            <div style="display:flex;gap:8px">
-              <input id="acc-key1" type="password" class="input" value="${MD.escapeHtml(primaryKey)}" placeholder="AIzaSy..." />
-              <button class="btn btn-secondary btn-sm" onclick="SettingsUI.testApiKey('acc-key1')">Test</button>
+            <label style="display:flex;justify-content:space-between;align-items:center">
+              <span>Primary API Key</span>
+              ${primaryKey ? `<span style="font-size:11.5px;color:#81c995;font-weight:600">✓ सेव्ह (${MD.escapeHtml(SecureVault.maskLast4(primaryKey))})</span>` : ''}
+            </label>
+            <div style="display:flex;gap:6px">
+              <input id="acc-key1" type="password" class="input" value="" autocomplete="off" placeholder="${primaryKey ? `सेव्ह आहे (${MD.escapeHtml(SecureVault.maskLast4(primaryKey))}) — बदलण्यासाठी नवी टाका` : 'AIzaSy...'}" />
+              <button type="button" class="btn btn-secondary btn-sm" onclick="SettingsUI.testApiKey('acc-key1')">Test</button>
+              ${primaryKey ? `<button type="button" class="btn btn-danger btn-sm" title="Clear key" onclick="SettingsUI.clearApiKeySlot('primaryKey')">✕</button>` : ''}
             </div>
           </div>
 
           <div class="field">
-            <label>Secondary / Backup API Key (Optional)</label>
-            <div style="display:flex;gap:8px">
-              <input id="acc-key2" type="password" class="input" value="${MD.escapeHtml(secondaryKey)}" placeholder="AIzaSy... (Backup key)" />
-              <button class="btn btn-secondary btn-sm" onclick="SettingsUI.testApiKey('acc-key2')">Test</button>
+            <label style="display:flex;justify-content:space-between;align-items:center">
+              <span>Secondary / Backup API Key (Optional)</span>
+              ${secondaryKey ? `<span style="font-size:11.5px;color:#81c995;font-weight:600">✓ सेव्ह (${MD.escapeHtml(SecureVault.maskLast4(secondaryKey))})</span>` : ''}
+            </label>
+            <div style="display:flex;gap:6px">
+              <input id="acc-key2" type="password" class="input" value="" autocomplete="off" placeholder="${secondaryKey ? `सेव्ह आहे (${MD.escapeHtml(SecureVault.maskLast4(secondaryKey))}) — बदलण्यासाठी नवी टाका` : 'AIzaSy... (Backup key)'}" />
+              <button type="button" class="btn btn-secondary btn-sm" onclick="SettingsUI.testApiKey('acc-key2')">Test</button>
+              ${secondaryKey ? `<button type="button" class="btn btn-danger btn-sm" title="Clear key" onclick="SettingsUI.clearApiKeySlot('secondaryKey')">✕</button>` : ''}
             </div>
           </div>
 
@@ -411,10 +435,14 @@ const SettingsUI = {
           </div>
 
           <div class="field">
-            <label>🟠 Anthropic (Claude) API Key (Optional)</label>
-            <div style="display:flex;gap:8px">
-              <input id="acc-anthropic-key" type="password" class="input" value="${MD.escapeHtml(anthropicKey || '')}" placeholder="sk-ant-api03-..." />
+            <label style="display:flex;justify-content:space-between;align-items:center">
+              <span>🟠 Anthropic (Claude) API Key (Optional)</span>
+              ${anthropicKey ? `<span style="font-size:11.5px;color:#81c995;font-weight:600">✓ ${MD.escapeHtml(SecureVault.maskLast4(anthropicKey))}</span>` : ''}
+            </label>
+            <div style="display:flex;gap:6px">
+              <input id="acc-anthropic-key" type="password" class="input" value="" autocomplete="off" placeholder="${anthropicKey ? `सेव्ह (${MD.escapeHtml(SecureVault.maskLast4(anthropicKey))}) — बदलण्यासाठी नवी टाका` : 'sk-ant-api03-...'}" />
               <button type="button" class="btn btn-secondary btn-sm" onclick="SettingsUI.testProviderKey('anthropic')">Test</button>
+              ${anthropicKey ? `<button type="button" class="btn btn-danger btn-sm" title="Clear key" onclick="SettingsUI.clearApiKeySlot('anthropicKey')">✕</button>` : ''}
             </div>
           </div>
           <div class="field">
@@ -423,10 +451,14 @@ const SettingsUI = {
           </div>
 
           <div class="field" style="margin-top:14px">
-            <label>🟢 OpenAI (ChatGPT) API Key (Optional)</label>
-            <div style="display:flex;gap:8px">
-              <input id="acc-openai-key" type="password" class="input" value="${MD.escapeHtml(openaiKey || '')}" placeholder="sk-proj-..." />
+            <label style="display:flex;justify-content:space-between;align-items:center">
+              <span>🟢 OpenAI (ChatGPT) API Key (Optional)</span>
+              ${openaiKey ? `<span style="font-size:11.5px;color:#81c995;font-weight:600">✓ ${MD.escapeHtml(SecureVault.maskLast4(openaiKey))}</span>` : ''}
+            </label>
+            <div style="display:flex;gap:6px">
+              <input id="acc-openai-key" type="password" class="input" value="" autocomplete="off" placeholder="${openaiKey ? `सेव्ह (${MD.escapeHtml(SecureVault.maskLast4(openaiKey))}) — बदलण्यासाठी नवी टाका` : 'sk-proj-...'}" />
               <button type="button" class="btn btn-secondary btn-sm" onclick="SettingsUI.testProviderKey('openai')">Test</button>
+              ${openaiKey ? `<button type="button" class="btn btn-danger btn-sm" title="Clear key" onclick="SettingsUI.clearApiKeySlot('openaiKey')">✕</button>` : ''}
             </div>
           </div>
           <div class="field">
@@ -435,10 +467,14 @@ const SettingsUI = {
           </div>
 
           <div class="field" style="margin-top:14px">
-            <label>⚡ OpenRouter API Key (Optional — Free &amp; Paid Models)</label>
-            <div style="display:flex;gap:8px">
-              <input id="acc-openrouter-key" type="password" class="input" value="${MD.escapeHtml(openRouterKey || '')}" placeholder="sk-or-v1-..." />
+            <label style="display:flex;justify-content:space-between;align-items:center">
+              <span>⚡ OpenRouter API Key (Optional)</span>
+              ${openRouterKey ? `<span style="font-size:11.5px;color:#81c995;font-weight:600">✓ ${MD.escapeHtml(SecureVault.maskLast4(openRouterKey))}</span>` : ''}
+            </label>
+            <div style="display:flex;gap:6px">
+              <input id="acc-openrouter-key" type="password" class="input" value="" autocomplete="off" placeholder="${openRouterKey ? `सेव्ह (${MD.escapeHtml(SecureVault.maskLast4(openRouterKey))}) — बदलण्यासाठी नवी टाका` : 'sk-or-v1-...'}" />
               <button type="button" class="btn btn-secondary btn-sm" onclick="SettingsUI.testProviderKey('openrouter')">Test</button>
+              ${openRouterKey ? `<button type="button" class="btn btn-danger btn-sm" title="Clear key" onclick="SettingsUI.clearApiKeySlot('openRouterKey')">✕</button>` : ''}
             </div>
           </div>
           <div class="field">
@@ -459,11 +495,38 @@ const SettingsUI = {
     this.render('account');
   },
 
+  clearApiKeySlot(field) {
+    const allowed = ['primaryKey', 'secondaryKey', 'openaiKey', 'anthropicKey', 'openRouterKey'];
+    if (!allowed.includes(field)) return;
+    if (!confirm('ही सेव्ह केलेली API Key काढायची का?')) return;
+    Store.state.api[field] = '';
+    Store.save();
+    App.renderProfileBadge();
+    this.render('account');
+    App.toast('API Key काढली.');
+  },
+
   saveAccount() {
+    const k1 = (document.getElementById('acc-key1')?.value || '').trim();
+    const k2 = (document.getElementById('acc-key2')?.value || '').trim();
+    const kOai = (document.getElementById('acc-openai-key')?.value || '').trim();
+    const kAnt = (document.getElementById('acc-anthropic-key')?.value || '').trim();
+    const kOr = (document.getElementById('acc-openrouter-key')?.value || '').trim();
+    const tryingNewSecret = Boolean(k1 || k2 || kOai || kAnt || kOr);
+
+    if (tryingNewSecret && typeof SecureVault !== 'undefined' && !SecureVault.canStoreSecretsSafely()) {
+      return App.toast('⚠️ Android Keystore उपलब्ध नाही — सुरक्षेसाठी API Key सेव्ह केली नाही.', 4500);
+    }
+
     Store.state.profile.name = document.getElementById('acc-name')?.value.trim() || 'Personal Workspace';
     Store.state.profile.initial = (document.getElementById('acc-initial')?.value.trim() || Store.state.profile.name[0] || 'S').toUpperCase();
-    Store.state.api.primaryKey = document.getElementById('acc-key1')?.value.trim() || '';
-    Store.state.api.secondaryKey = document.getElementById('acc-key2')?.value.trim() || '';
+    // Preserve existing masked key if input was left blank!
+    if (k1) Store.state.api.primaryKey = k1;
+    if (k2) Store.state.api.secondaryKey = k2;
+    if (kOai) Store.state.api.openaiKey = kOai;
+    if (kAnt) Store.state.api.anthropicKey = kAnt;
+    if (kOr) Store.state.api.openRouterKey = kOr;
+
     Store.state.api.activeSlot = document.getElementById('acc-slot')?.value || 'primary';
     Store.state.api.autoFallback = document.getElementById('acc-fallback')?.classList.contains('on') || false;
     Store.state.api.modelAutoFallback = document.getElementById('acc-model-fallback')?.classList.contains('on') || false;
@@ -473,55 +536,55 @@ const SettingsUI = {
     if (liveSel) Store.state.api.liveModel = liveSel;
     const thinkSel = document.getElementById('acc-thinking-level')?.value;
     if (thinkSel) Store.state.api.thinkingLevel = thinkSel;
-    const oaiKeyEl = document.getElementById('acc-openai-key');
-    if (oaiKeyEl) Store.state.api.openaiKey = oaiKeyEl.value.trim();
     const oaiModEl = document.getElementById('acc-openai-model');
     if (oaiModEl && oaiModEl.value.trim()) Store.state.api.openaiModel = oaiModEl.value.trim();
-    const antKeyEl = document.getElementById('acc-anthropic-key');
-    if (antKeyEl) Store.state.api.anthropicKey = antKeyEl.value.trim();
     const antModEl = document.getElementById('acc-anthropic-model');
     if (antModEl && antModEl.value.trim()) Store.state.api.anthropicModel = antModEl.value.trim();
-    const orKeyEl = document.getElementById('acc-openrouter-key');
-    if (orKeyEl) Store.state.api.openRouterKey = orKeyEl.value.trim();
     const orModEl = document.getElementById('acc-openrouter-model');
     if (orModEl && orModEl.value.trim()) Store.state.api.openRouterModel = orModEl.value.trim();
+
     Store.save();
     App.renderProfileBadge();
-    App.toast('Account, API keys & Gemini 4 models saved!');
+    this.render('account');
+    App.toast('✓ Account, Keys आणि Models सुरक्षितरीत्या सेव्ह झाले!');
   },
 
   async testProviderKey(provider) {
     try {
       if (provider === 'openai') {
-        const k = document.getElementById('acc-openai-key')?.value.trim();
+        const k = (document.getElementById('acc-openai-key')?.value || '').trim() || (Store.state.api.openaiKey || '').trim();
         App.toast('OpenAI Key तपासत आहे...');
         await GeminiAPI.testOpenAIKey(k);
         App.toast('✓ OpenAI (ChatGPT) Key वैध आहे!');
       } else if (provider === 'anthropic') {
-        const k = document.getElementById('acc-anthropic-key')?.value.trim();
+        const k = (document.getElementById('acc-anthropic-key')?.value || '').trim() || (Store.state.api.anthropicKey || '').trim();
         App.toast('Claude Key तपासत आहे...');
         await GeminiAPI.testAnthropicKey(k);
         App.toast('✓ Anthropic (Claude) Key वैध आहे!');
       } else if (provider === 'openrouter') {
-        const k = document.getElementById('acc-openrouter-key')?.value.trim();
+        const k = (document.getElementById('acc-openrouter-key')?.value || '').trim() || (Store.state.api.openRouterKey || '').trim();
         App.toast('OpenRouter Key तपासत आहे...');
         await GeminiAPI.testOpenRouterKey(k);
         App.toast('✓ OpenRouter Key वैध आहे!');
       }
     } catch (err) {
-      App.toast(`❌ Key एरर: ${err.message}`, 4500);
+      const safeMsg = typeof SecureVault !== 'undefined' ? SecureVault.redactSecrets(err.message) : err.message;
+      App.toast(`❌ Key एरर: ${safeMsg}`, 4500);
     }
   },
 
   async testApiKey(inputId) {
-    const key = document.getElementById(inputId)?.value.trim();
+    const typed = (document.getElementById(inputId)?.value || '').trim();
+    const fallbackSaved = inputId === 'acc-key2' ? (Store.state.api.secondaryKey || '') : (Store.state.api.primaryKey || '');
+    const key = typed || fallbackSaved.trim();
     if (!key) return App.toast('Paste an API key first.');
     App.toast('Testing connection...');
     try {
       await GeminiAPI.testKey(key);
       App.toast('Connection OK! API key is valid.');
     } catch (err) {
-      App.toast(`Key test failed: ${err.message}`, 4000);
+      const safeMsg = typeof SecureVault !== 'undefined' ? SecureVault.redactSecrets(err.message) : err.message;
+      App.toast(`Key test failed: ${safeMsg}`, 4000);
     }
   },
 
@@ -1389,15 +1452,12 @@ const SettingsUI = {
   },
 
   exportFullBackup() {
-    const copy = JSON.parse(JSON.stringify(Store.state));
-    // Exclude raw API keys from backup file for security
-    copy.api.primaryKey = '';
-    copy.api.secondaryKey = '';
-    copy.api.openaiKey = '';
-    copy.api.anthropicKey = '';
-    copy.api.openRouterKey = '';
-    this._downloadJson(copy, `lavanya-ai-backup-${new Date().toISOString().slice(0, 10)}.json`);
-    App.toast('Backup JSON downloaded (keys excluded for safety)');
+    const rawCopy = JSON.parse(JSON.stringify(Store.state));
+    const safeCopy = typeof SecureVault !== 'undefined'
+      ? SecureVault.scrubStateForPlainStorage(rawCopy)
+      : rawCopy;
+    this._downloadJson(safeCopy, `lavanya-ai-backup-${new Date().toISOString().slice(0, 10)}.json`);
+    App.toast('✓ Plain Backup JSON तयार (सर्व API Keys व Tokens वगळले आहेत)');
   },
 
   triggerJsonImport(mode) {
@@ -1702,11 +1762,33 @@ const SettingsUI = {
           return;
         }
         if (this._jsonImportMode === 'full' && parsed.settings && Array.isArray(parsed.chats)) {
-          const keepPrimary = Store.state.api.primaryKey;
-          const keepSecondary = Store.state.api.secondaryKey;
-          Store.state = { ...createDefaultState(), ...parsed };
-          if (!Store.state.api.primaryKey) Store.state.api.primaryKey = keepPrimary;
-          if (!Store.state.api.secondaryKey) Store.state.api.secondaryKey = keepSecondary;
+          const def = createDefaultState();
+          const preservedSecrets = typeof SecureVault !== 'undefined' ? SecureVault.extractSecrets(Store.state) : null;
+          const keepPin = Store.state.settings?.pinLock ? { ...Store.state.settings.pinLock } : def.settings.pinLock;
+          Store.state = {
+            ...def,
+            ...parsed,
+            profile: { ...def.profile, ...(parsed.profile || {}) },
+            api: { ...def.api, ...(parsed.api || {}) },
+            settings: {
+              ...def.settings,
+              ...(parsed.settings || {}),
+              notifications: { ...def.settings.notifications, ...(parsed.settings?.notifications || {}) },
+              tasks: { ...def.settings.tasks, ...(parsed.settings?.tasks || {}) },
+              voice: { ...def.settings.voice, ...(parsed.settings?.voice || {}) },
+              notebook: { ...def.settings.notebook, ...(parsed.settings?.notebook || {}) },
+              pinLock: keepPin,
+              cloudSync: { ...def.settings.cloudSync, ...(parsed.settings?.cloudSync || {}), includeKeys: false },
+              connectors: {
+                enabled: { ...def.settings.connectors.enabled, ...(parsed.settings?.connectors?.enabled || {}) },
+                keys: { ...def.settings.connectors.keys, ...(parsed.settings?.connectors?.keys || {}) }
+              }
+            },
+            usage: { ...def.usage, ...(parsed.usage || {}) }
+          };
+          if (preservedSecrets && typeof SecureVault !== 'undefined') {
+            SecureVault.applySecretsToState(Store.state, preservedSecrets, true);
+          }
           Store.save();
           App.applyTheme();
           App.renderProfileBadge();

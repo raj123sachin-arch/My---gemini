@@ -296,8 +296,27 @@ function createDefaultState() {
 }
 
 /* ---------- State Manager ---------- */
-/* ---------- Native Android Keystore Secret Vault (AES-256-GCM) ---------- */
+/* ---------- Native Android Keystore Secret Vault (AES-256-GCM • Fail-Closed) ---------- */
 const SecureVault = {
+  _lastVaultError: '',
+  _pendingMigration: false,
+
+  isAndroidApp() {
+    try {
+      if (typeof window === 'undefined') return false;
+      if (window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform()) {
+        return true;
+      }
+      if (window.AndroidSecureVault || window.AndroidTTS || window.AndroidSTT || window.AndroidChrome) {
+        return true;
+      }
+      if (typeof navigator !== 'undefined' && /;\s*wv\)/i.test(navigator.userAgent || '')) {
+        return true;
+      }
+    } catch (_) {}
+    return false;
+  },
+
   isNativeActive() {
     try {
       return Boolean(
@@ -311,24 +330,90 @@ const SecureVault = {
     }
   },
 
+  canStoreSecretsSafely() {
+    // On Android APK: MUST have active Android Keystore (Fail-Closed!)
+    if (this.isAndroidApp()) return this.isNativeActive();
+    // On standalone browser PWA: browser local storage is the only storage
+    return true;
+  },
+
+  maskLast4(val) {
+    const s = String(val || '').trim();
+    if (!s) return '';
+    if (s.length <= 4) return '••••';
+    return '••••' + s.slice(-4);
+  },
+
+  redactSecrets(input) {
+    let s = String(input || '');
+    s = s.replace(/AIza[0-9A-Za-z\-_]{20,}/g, '[REDACTED_KEY]');
+    s = s.replace(/sk-(?:ant-|proj-|or-v1-)?[0-9A-Za-z\-_]{16,}/g, '[REDACTED_KEY]');
+    s = s.replace(/(?:ghp_|github_pat_|gho_|ghu_)[0-9A-Za-z_]{12,}/g, '[REDACTED_TOKEN]');
+    s = s.replace(/ya29\.[0-9A-Za-z\-_]{16,}/g, '[REDACTED_OAUTH]');
+    s = s.replace(/(Bearer\s+)[0-9A-Za-z\-_.~+/=]{12,}/gi, '$1[REDACTED]');
+    s = s.replace(/([?&]key=)[^&\s"']+/gi, '$1[REDACTED]');
+    return s;
+  },
+
   extractSecrets(state) {
     const api = state?.api || {};
     const cs = state?.settings?.cloudSync || {};
     const connKeys = state?.settings?.connectors?.keys || {};
+    const cleanConn = {};
+    if (connKeys && typeof connKeys === 'object') {
+      for (const [k, v] of Object.entries(connKeys)) {
+        if (typeof v === 'string' && v.trim()) cleanConn[k] = v.trim();
+      }
+    }
     return {
-      primaryKey: String(api.primaryKey || ''),
-      secondaryKey: String(api.secondaryKey || ''),
-      openRouterKey: String(api.openRouterKey || ''),
-      openaiKey: String(api.openaiKey || ''),
-      anthropicKey: String(api.anthropicKey || ''),
-      githubToken: String(cs.githubToken || ''),
-      connectorKeys: { ...connKeys }
+      primaryKey: String(api.primaryKey || '').trim(),
+      secondaryKey: String(api.secondaryKey || '').trim(),
+      openRouterKey: String(api.openRouterKey || '').trim(),
+      openaiKey: String(api.openaiKey || '').trim(),
+      anthropicKey: String(api.anthropicKey || '').trim(),
+      cloudSyncToken: String(cs.token || cs.githubToken || '').trim(),
+      connectorKeys: cleanConn
     };
+  },
+
+  applySecretsToState(state, sec, preferIncoming = false) {
+    if (!state || !sec) return;
+    if (!state.api) state.api = {};
+    if (!state.settings) state.settings = {};
+    if (!state.settings.cloudSync) state.settings.cloudSync = {};
+    if (!state.settings.connectors) state.settings.connectors = { enabled: {}, keys: {} };
+    if (!state.settings.connectors.keys) state.settings.connectors.keys = {};
+
+    const pick = (curVal, secVal) => {
+      const c = String(curVal || '').trim();
+      const s = String(secVal || '').trim();
+      return preferIncoming ? (c || s) : (s || c);
+    };
+
+    state.api.primaryKey = pick(state.api.primaryKey, sec.primaryKey);
+    state.api.secondaryKey = pick(state.api.secondaryKey, sec.secondaryKey);
+    state.api.openRouterKey = pick(state.api.openRouterKey, sec.openRouterKey);
+    state.api.openaiKey = pick(state.api.openaiKey, sec.openaiKey);
+    state.api.anthropicKey = pick(state.api.anthropicKey, sec.anthropicKey);
+
+    const mergedGh = pick(state.settings.cloudSync.token || state.settings.cloudSync.githubToken, sec.cloudSyncToken || sec.githubToken);
+    state.settings.cloudSync.token = mergedGh;
+    if ('githubToken' in state.settings.cloudSync) state.settings.cloudSync.githubToken = '';
+
+    const mergedConn = { ...(state.settings.connectors.keys || {}) };
+    if (sec.connectorKeys && typeof sec.connectorKeys === 'object') {
+      for (const [k, v] of Object.entries(sec.connectorKeys)) {
+        const curV = String(mergedConn[k] || '').trim();
+        const secV = String(v || '').trim();
+        mergedConn[k] = preferIncoming ? (curV || secV) : (secV || curV);
+      }
+    }
+    state.settings.connectors.keys = mergedConn;
   },
 
   hasAnySecret(sec) {
     if (!sec) return false;
-    if (sec.primaryKey || sec.secondaryKey || sec.openRouterKey || sec.openaiKey || sec.anthropicKey || sec.githubToken) {
+    if (sec.primaryKey || sec.secondaryKey || sec.openRouterKey || sec.openaiKey || sec.anthropicKey || sec.cloudSyncToken || sec.githubToken) {
       return true;
     }
     if (sec.connectorKeys && typeof sec.connectorKeys === 'object') {
@@ -352,7 +437,9 @@ const SecureVault = {
         ...(state.settings || {}),
         cloudSync: {
           ...(state.settings?.cloudSync || {}),
-          githubToken: ''
+          token: '',
+          githubToken: '',
+          includeKeys: false
         },
         connectors: {
           ...(state.settings?.connectors || {}),
@@ -364,18 +451,29 @@ const SecureVault = {
   },
 
   saveFromState(state) {
-    if (!this.isNativeActive()) return false;
+    if (!this.isNativeActive()) {
+      this._lastVaultError = this.isAndroidApp() ? 'Android Keystore unavailable' : '';
+      return false;
+    }
     try {
       const payload = JSON.stringify(this.extractSecrets(state));
-      return window.AndroidSecureVault.saveSecrets(payload) === true;
+      const ok = window.AndroidSecureVault.saveSecrets(payload) === true;
+      this._lastVaultError = ok ? '' : 'Android Keystore write failed';
+      return ok;
     } catch (err) {
-      console.error('SecureVault save failed:', err);
+      this._lastVaultError = this.redactSecrets(err?.message || 'SecureVault write error');
+      console.error('SecureVault save failed:', this._lastVaultError);
       return false;
     }
   },
 
   hydrateIntoState(state) {
-    if (!this.isNativeActive()) return { hydrated: false, needsMigration: false };
+    if (!this.isNativeActive()) {
+      if (this.isAndroidApp()) {
+        this._lastVaultError = 'Android Keystore unavailable';
+      }
+      return { hydrated: false, needsMigration: false, migrationOk: false };
+    }
     try {
       const legacySecrets = this.extractSecrets(state);
       const hadLegacyPlain = this.hasAnySecret(legacySecrets);
@@ -384,29 +482,60 @@ const SecureVault = {
       if (raw && raw.trim().startsWith('{')) {
         vaulted = JSON.parse(raw) || {};
       }
-      const pick = (vVal, lVal) => (String(vVal || '').trim() ? String(vVal) : String(lVal || ''));
-      state.api.primaryKey = pick(vaulted.primaryKey, legacySecrets.primaryKey);
-      state.api.secondaryKey = pick(vaulted.secondaryKey, legacySecrets.secondaryKey);
-      state.api.openRouterKey = pick(vaulted.openRouterKey, legacySecrets.openRouterKey);
-      state.api.openaiKey = pick(vaulted.openaiKey, legacySecrets.openaiKey);
-      state.api.anthropicKey = pick(vaulted.anthropicKey, legacySecrets.anthropicKey);
-      if (state.settings?.cloudSync) {
-        state.settings.cloudSync.githubToken = pick(vaulted.githubToken, legacySecrets.githubToken);
+      this.applySecretsToState(state, {
+        primaryKey: vaulted.primaryKey || legacySecrets.primaryKey,
+        secondaryKey: vaulted.secondaryKey || legacySecrets.secondaryKey,
+        openRouterKey: vaulted.openRouterKey || legacySecrets.openRouterKey,
+        openaiKey: vaulted.openaiKey || legacySecrets.openaiKey,
+        anthropicKey: vaulted.anthropicKey || legacySecrets.anthropicKey,
+        cloudSyncToken: vaulted.cloudSyncToken || vaulted.githubToken || legacySecrets.cloudSyncToken,
+        connectorKeys: { ...(legacySecrets.connectorKeys || {}), ...(vaulted.connectorKeys || {}) }
+      }, false);
+
+      this._lastVaultError = '';
+      if (hadLegacyPlain) {
+        const migrated = this.saveFromState(state);
+        this._pendingMigration = !migrated;
+        return { hydrated: true, needsMigration: true, migrationOk: migrated };
       }
-      if (state.settings?.connectors) {
-        const mergedConn = { ...(legacySecrets.connectorKeys || {}) };
-        if (vaulted.connectorKeys && typeof vaulted.connectorKeys === 'object') {
-          for (const [k, v] of Object.entries(vaulted.connectorKeys)) {
-            if (String(v || '').trim()) mergedConn[k] = String(v);
-          }
-        }
-        state.settings.connectors.keys = mergedConn;
-      }
-      return { hydrated: true, needsMigration: hadLegacyPlain };
+      this._pendingMigration = false;
+      return { hydrated: true, needsMigration: false, migrationOk: true };
     } catch (err) {
-      console.error('SecureVault hydrate failed:', err);
-      return { hydrated: false, needsMigration: false };
+      this._lastVaultError = this.redactSecrets(err?.message || 'SecureVault load error');
+      console.error('SecureVault hydrate failed:', this._lastVaultError);
+      return { hydrated: false, needsMigration: false, migrationOk: false };
     }
+  },
+
+  retryMigration() {
+    if (!this.isNativeActive()) {
+      App.toast('⚠️ Android Keystore उपलब्ध नाही — Secure Migration अयशस्वी.');
+      return false;
+    }
+    const ok = this.saveFromState(Store.state);
+    if (ok) {
+      this._pendingMigration = false;
+      this._lastVaultError = '';
+      Store.save({ skipCloudSync: true });
+      App.toast('🔐 सर्व API Keys सुरक्षितरीत्या Android Keystore मध्ये स्थलांतरित झाल्या!');
+      return true;
+    }
+    App.toast('⚠️ Secure Migration पुन्हा अयशस्वी — जुनी माहिती सुरक्षित ठेवली आहे.');
+    return false;
+  },
+
+  clearAllSecrets(state) {
+    if (state) {
+      const scrubbed = this.scrubStateForPlainStorage(state);
+      state.api = scrubbed.api;
+      state.settings.cloudSync = scrubbed.settings.cloudSync;
+      state.settings.connectors = scrubbed.settings.connectors;
+    }
+    try {
+      if (this.isNativeActive() && typeof window.AndroidSecureVault.clearSecrets === 'function') {
+        window.AndroidSecureVault.clearSecrets();
+      }
+    } catch (_) {}
   }
 };
 
@@ -442,7 +571,7 @@ const Store = {
         };
       }
     } catch (err) {
-      console.error('State load error:', err);
+      console.error('State load error:', err?.message || 'load failed');
       this.state = createDefaultState();
     }
     // Ensure newly added built-in gems exist for returning users too
@@ -494,31 +623,56 @@ const Store = {
     if (!this.state.usage.byModel) this.state.usage.byModel = {};
     this.rolloverUsageDates();
 
-    // Hydrate encrypted secrets from Native Android Keystore & auto-migrate any legacy plain localStorage keys
-    if (typeof SecureVault !== 'undefined' && SecureVault.isNativeActive()) {
-      const res = SecureVault.hydrateIntoState(this.state);
-      if (res.needsMigration) {
-        this.save();
+    // Hydrate encrypted secrets from Native Android Keystore & safe-migrate any legacy plain localStorage keys
+    if (typeof SecureVault !== 'undefined') {
+      if (SecureVault.isNativeActive()) {
+        const res = SecureVault.hydrateIntoState(this.state);
+        // Only scrub legacy plain localStorage AFTER Keystore write is verified!
+        if (res.needsMigration && res.migrationOk) {
+          this.save({ skipCloudSync: true });
+        }
+      } else if (SecureVault.isAndroidApp()) {
+        SecureVault._lastVaultError = 'Android Keystore unavailable';
       }
     }
   },
-  save() {
+  save(opts = {}) {
     try {
       let stateToPersist = this.state;
-      if (typeof SecureVault !== 'undefined' && SecureVault.isNativeActive()) {
-        const vaultedOk = SecureVault.saveFromState(this.state);
-        if (vaultedOk) {
+      if (typeof SecureVault !== 'undefined' && SecureVault.isAndroidApp()) {
+        // FAIL-CLOSED on Android: NEVER write plaintext secrets into localStorage!
+        const hasSecrets = SecureVault.hasAnySecret(SecureVault.extractSecrets(this.state));
+        if (SecureVault.isNativeActive()) {
+          const vaultedOk = SecureVault.saveFromState(this.state);
+          if (!vaultedOk && hasSecrets) {
+            if (!opts.silentVaultWarn && typeof App !== 'undefined' && App.toast) {
+              App.toast('⚠️ Android Keystore सेव्ह अयशस्वी — API Keys उघड्या storage मध्ये सेव्ह केल्या नाहीत.', 4200);
+            }
+            if (SecureVault._pendingMigration) {
+              // Do not destroy legacy plain data if migration hasn't succeeded yet
+              return false;
+            }
+          }
+          stateToPersist = SecureVault.scrubStateForPlainStorage(this.state);
+        } else {
+          // Android WebView without Keystore bridge -> still refuse writing secrets to plain storage
+          if (hasSecrets && !opts.silentVaultWarn && typeof App !== 'undefined' && App.toast) {
+            App.toast('⚠️ Android Keystore उपलब्ध नाही — API Keys उघड्या storage मध्ये सेव्ह केल्या नाहीत.', 4200);
+          }
           stateToPersist = SecureVault.scrubStateForPlainStorage(this.state);
         }
       }
       localStorage.setItem(STORAGE_KEY, JSON.stringify(stateToPersist));
     } catch (err) {
-      console.error('localStorage save warning:', err);
-      App.toast('Storage almost full — export a JSON backup in Settings.');
+      console.error('localStorage save warning:', typeof SecureVault !== 'undefined' ? SecureVault.redactSecrets(err?.message || err) : 'write error');
+      if (typeof App !== 'undefined' && App.toast) {
+        App.toast('Storage almost full — export a JSON backup in Settings.');
+      }
     }
-    if (typeof CloudSync !== 'undefined' && CloudSync.schedulePush) {
+    if (!opts.skipCloudSync && typeof CloudSync !== 'undefined' && CloudSync.schedulePush) {
       CloudSync.schedulePush(2500);
     }
+    return true;
   },
   rolloverUsageDates() {
     const today = new Date().toISOString().slice(0, 10);
@@ -763,56 +917,66 @@ const CloudSync = {
 
   buildBackupPayload() {
     const cfg = this.getConfig();
-    const s = Store.state;
+    const scrubbed = SecureVault.scrubStateForPlainStorage(JSON.parse(JSON.stringify(Store.state)));
     const apiCopy = {
-      provider: s.api?.provider || 'gemini',
-      activeSlot: s.api?.activeSlot || 'primary',
-      autoFallback: s.api?.autoFallback !== false,
-      modelPreset: s.api?.modelPreset || 'neon',
-      liveModel: s.api?.liveModel || 'gemini-3.8-live',
-      thinkingLevel: s.api?.thinkingLevel || 'high',
-      openRouterModel: s.api?.openRouterModel || 'openrouter/free',
-      openRouterModelName: s.api?.openRouterModelName || 'Auto Free Router',
-      primaryKey: cfg.includeKeys ? (s.api?.primaryKey || '') : '',
-      secondaryKey: cfg.includeKeys ? (s.api?.secondaryKey || '') : '',
-      openRouterKey: cfg.includeKeys ? (s.api?.openRouterKey || '') : ''
+      provider: scrubbed.api?.provider || 'gemini',
+      activeSlot: scrubbed.api?.activeSlot || 'primary',
+      autoFallback: scrubbed.api?.autoFallback !== false,
+      modelAutoFallback: scrubbed.api?.modelAutoFallback !== false,
+      modelPreset: scrubbed.api?.modelPreset || 'neon',
+      liveModel: scrubbed.api?.liveModel || 'gemini-3.8-live',
+      thinkingLevel: scrubbed.api?.thinkingLevel || 'high',
+      openRouterModel: scrubbed.api?.openRouterModel || 'openrouter/free',
+      openRouterModelName: scrubbed.api?.openRouterModelName || 'Auto Free Router',
+      openaiModel: scrubbed.api?.openaiModel || 'gpt-4o-mini',
+      anthropicModel: scrubbed.api?.anthropicModel || 'claude-3-5-sonnet-latest',
+      primaryKey: '',
+      secondaryKey: '',
+      openRouterKey: '',
+      openaiKey: '',
+      anthropicKey: ''
     };
 
     const settingsCopy = {
-      ...s.settings,
+      ...scrubbed.settings,
       cloudSync: {
         enabled: cfg.enabled,
         gistId: cfg.gistId,
         autoPush: cfg.autoPush,
-        includeKeys: cfg.includeKeys,
+        includeKeys: false,
         lastSyncAt: cfg.lastSyncAt,
-        lastStatus: cfg.lastStatus
+        lastStatus: cfg.lastStatus,
+        token: ''
+      },
+      connectors: {
+        enabled: { ...(scrubbed.settings?.connectors?.enabled || {}) },
+        keys: {}
       }
     };
 
     return {
-      app: 'MyGeminiPersonalPWA',
-      version: 2,
+      app: 'LavanyaAIPersonalWorkspace',
+      version: 3,
       exportedAt: new Date().toISOString(),
-      profile: s.profile,
+      profile: scrubbed.profile,
       api: apiCopy,
       settings: settingsCopy,
-      usage: s.usage,
-      chats: (s.chats || []).slice(0, 80),
-      activeChatId: s.activeChatId,
-      gems: s.gems || [],
-      artifacts: (s.artifacts || []).slice(0, 50),
-      styles: s.styles || [],
-      scheduled: s.scheduled || [],
-      feedbackNotes: (s.feedbackNotes || []).slice(-30)
+      usage: scrubbed.usage,
+      chats: (scrubbed.chats || []).slice(0, 80),
+      notebooks: (scrubbed.notebooks || []).slice(0, 30),
+      activeChatId: scrubbed.activeChatId,
+      gems: scrubbed.gems || [],
+      artifacts: (scrubbed.artifacts || []).slice(0, 50),
+      styles: scrubbed.styles || [],
+      scheduled: scrubbed.scheduled || [],
+      feedbackNotes: (scrubbed.feedbackNotes || []).slice(-30)
     };
   },
 
   applyBackupPayload(rawObj) {
     if (!rawObj || typeof rawObj !== 'object') throw new Error('बॅकअप डेटा सदोष (Invalid JSON) आहे.');
     const def = createDefaultState();
-    const cfg = this.getConfig();
-    const curApi = Store.state.api || {};
+    const preservedSecrets = SecureVault.extractSecrets(Store.state);
     const incApi = rawObj.api || {};
 
     Store.state = {
@@ -822,9 +986,11 @@ const CloudSync = {
       api: {
         ...def.api,
         ...incApi,
-        primaryKey: cfg.includeKeys && incApi.primaryKey ? incApi.primaryKey : (curApi.primaryKey || ''),
-        secondaryKey: cfg.includeKeys && incApi.secondaryKey ? incApi.secondaryKey : (curApi.secondaryKey || ''),
-        openRouterKey: cfg.includeKeys && incApi.openRouterKey ? incApi.openRouterKey : (curApi.openRouterKey || '')
+        primaryKey: '',
+        secondaryKey: '',
+        openRouterKey: '',
+        openaiKey: '',
+        anthropicKey: ''
       },
       settings: {
         ...def.settings,
@@ -833,14 +999,21 @@ const CloudSync = {
         tasks: { ...def.settings.tasks, ...(rawObj.settings?.tasks || {}) },
         voice: { ...def.settings.voice, ...(rawObj.settings?.voice || {}) },
         notebook: { ...def.settings.notebook, ...(rawObj.settings?.notebook || {}) },
+        pinLock: { ...def.settings.pinLock, ...(Store.state.settings?.pinLock || {}) },
+        connectors: {
+          enabled: { ...def.settings.connectors.enabled, ...(rawObj.settings?.connectors?.enabled || {}) },
+          keys: {}
+        },
         cloudSync: {
           ...def.settings.cloudSync,
           ...(rawObj.settings?.cloudSync || {}),
-          token: cfg.token || rawObj.settings?.cloudSync?.token || ''
+          includeKeys: false,
+          token: ''
         }
       },
       usage: { ...def.usage, ...(rawObj.usage || {}) },
       chats: Array.isArray(rawObj.chats) ? rawObj.chats : [],
+      notebooks: Array.isArray(rawObj.notebooks) ? rawObj.notebooks : (Store.state.notebooks || []),
       gems: Array.isArray(rawObj.gems) && rawObj.gems.length ? rawObj.gems : def.gems,
       artifacts: Array.isArray(rawObj.artifacts) ? rawObj.artifacts : [],
       styles: Array.isArray(rawObj.styles) && rawObj.styles.length ? rawObj.styles : def.styles,
@@ -848,10 +1021,10 @@ const CloudSync = {
       feedbackNotes: Array.isArray(rawObj.feedbackNotes) ? rawObj.feedbackNotes : []
     };
 
+    // Always restore local device secrets into memory & persist via Fail-Closed Store.save()
+    SecureVault.applySecretsToState(Store.state, preservedSecrets, false);
     Store.rolloverUsageDates();
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(Store.state));
-    } catch (_) {}
+    Store.save({ skipCloudSync: true });
     if (typeof App !== 'undefined') {
       App.applyTheme();
       App.renderProfileBadge();
@@ -2990,7 +3163,7 @@ const App = {
         pane.style.display = 'flex';
         pane.innerHTML = `<div style="padding:24px;color:#f28b82;font-family:sans-serif;overflow:auto"><h3>App Startup Error</h3><pre style="white-space:pre-wrap">${String(err && err.stack || err)}</pre></div>`;
       }
-      console.error('App init error:', err);
+      console.error('App init error:', err?.message || 'init failed');
     }
   },
 
@@ -4229,13 +4402,12 @@ const App = {
           <span>नवीन चॅट/मेमरी सेव्ह झाल्यावर आपोआप क्लाउडवर पाठव (Auto-Push)</span>
         </label>
 
-        <label style="display:flex;align-items:center;gap:8px;margin:8px 0;cursor:pointer">
-          <input type="checkbox" id="cs-keys" ${cfg.includeKeys ? 'checked' : ''} />
-          <span>API Keys देखील बॅकअपमध्ये समाविष्ट कर (फक्त खाजगी Gist साठी)</span>
-        </label>
+        <div style="font-size:11.5px;color:#81c995;background:rgba(52,168,83,0.12);border:1px solid rgba(52,168,83,0.3);border-radius:8px;padding:7px 10px;margin:8px 0">
+          🔐 सुरक्षेसाठी API Keys, GitHub Token आणि Connector Keys कधीही GitHub Gist वर अपलोड केले जात नाहीत.
+        </div>
 
-        <label class="or-label">GitHub Personal Access Token (फक्त <code>Gists</code> परवानगी असलेला)</label>
-        <input id="cs-token" type="password" class="or-input" placeholder="github_pat_... किंवा ghp_..." value="${MD.escapeHtml(cfg.token || '')}" autocomplete="off" />
+        <label class="or-label">GitHub Personal Access Token (फक्त <code>Gists</code> परवानगी असलेला) ${cfg.token ? `<span style="color:#81c995">• सेव्ह: ${MD.escapeHtml(SecureVault.maskLast4(cfg.token))}</span>` : ''}</label>
+        <input id="cs-token" type="password" class="or-input" placeholder="${cfg.token ? `सेव्ह आहे (${MD.escapeHtml(SecureVault.maskLast4(cfg.token))}) — बदलायचे असल्यास नवीन टाका` : 'github_pat_... किंवा ghp_...'}" value="" autocomplete="off" />
 
         <label class="or-label">Gist ID (पहिल्या बॅकअपवर आपोआप तयार होईल; दुसऱ्या फोनवर रिस्टोअरसाठी इथे पेस्ट कर)</label>
         <input id="cs-gist-id" type="text" class="or-input" placeholder="आपले Gist ID (ऐच्छिक)" value="${MD.escapeHtml(cfg.gistId || '')}" />
@@ -4256,17 +4428,21 @@ const App = {
 
     const enEl = document.getElementById('cs-enabled');
     const apEl = document.getElementById('cs-autopush');
-    const keysEl = document.getElementById('cs-keys');
     const tokEl = document.getElementById('cs-token');
     const gidEl = document.getElementById('cs-gist-id');
     const msgEl = document.getElementById('cs-msg');
 
     const readForm = () => {
+      const typedTok = (tokEl?.value || '').trim();
+      if (typedTok && !SecureVault.canStoreSecretsSafely()) {
+        this.toast('⚠️ Android Keystore उपलब्ध नाही — Token सेव्ह केला नाही.');
+        return;
+      }
       CloudSync.saveConfig({
         enabled: Boolean(enEl?.checked),
         autoPush: Boolean(apEl?.checked),
-        includeKeys: Boolean(keysEl?.checked),
-        token: (tokEl?.value || '').trim(),
+        includeKeys: false,
+        token: typedTok || cfg.token || '',
         gistId: (gidEl?.value || '').trim()
       });
       this.syncSearchPill();
@@ -4330,9 +4506,9 @@ const App = {
         </div>
 
         <div id="or-config-box">
-          <label class="or-label">OpenRouter API Key (openrouter.ai/keys वरून मोफत मिळते)</label>
+          <label class="or-label">OpenRouter API Key ${api.openRouterKey ? `<span style="color:#81c995">• सेव्ह: ${MD.escapeHtml(SecureVault.maskLast4(api.openRouterKey))}</span>` : '(openrouter.ai/keys वरून मोफत मिळते)'}</label>
           <div class="or-row">
-            <input id="or-key-input" type="password" class="or-input" placeholder="sk-or-v1-..." value="${MD.escapeHtml(api.openRouterKey || '')}" autocomplete="off" />
+            <input id="or-key-input" type="password" class="or-input" placeholder="${api.openRouterKey ? `सेव्ह आहे (${MD.escapeHtml(SecureVault.maskLast4(api.openRouterKey))}) — बदलायची असल्यास नवीन टाका` : 'sk-or-v1-...'}" value="" autocomplete="off" />
             <button type="button" id="or-test-btn" class="or-btn ghost">Test</button>
           </div>
           <div id="or-key-status" style="font-size:12px;margin-top:5px;min-height:16px"></div>
@@ -4445,7 +4621,7 @@ const App = {
     refreshBtn.onclick = () => loadModels(true);
 
     testBtn.onclick = async () => {
-      const k = keyInput.value.trim();
+      const k = keyInput.value.trim() || (Store.state.api.openRouterKey || '').trim();
       if (!k) {
         keyStatus.style.color = '#f28b82';
         keyStatus.textContent = 'आधी OpenRouter Key पेस्ट कर.';
@@ -4460,14 +4636,19 @@ const App = {
         keyStatus.textContent = `✓ Key अचूक आहे! (${tier})`;
       } catch (err) {
         keyStatus.style.color = '#f28b82';
-        keyStatus.textContent = `✕ Error: ${err.message}`;
+        keyStatus.textContent = `✕ Error: ${SecureVault.redactSecrets(err.message)}`;
       }
     };
 
     cancelBtn.onclick = () => this.closeModal();
     saveBtn.onclick = () => {
+      const typedOrKey = keyInput.value.trim();
+      if (typedOrKey && !SecureVault.canStoreSecretsSafely()) {
+        this.toast('⚠️ Android Keystore उपलब्ध नाही — API Key सेव्ह केली नाही.');
+        return;
+      }
       Store.state.api.provider = draftProvider;
-      Store.state.api.openRouterKey = keyInput.value.trim();
+      if (typedOrKey) Store.state.api.openRouterKey = typedOrKey;
       Store.state.api.openRouterModel = modelInput.value.trim() || 'openrouter/free';
       Store.save();
       this.renderProfileBadge();
@@ -4721,7 +4902,35 @@ const PinLock = {
     return diff > 0 ? diff : 0;
   },
 
+  _bgHiddenAt: 0,
+  _visWired: false,
+
+  _setAppPrivacyHidden(hide) {
+    const appEl = document.getElementById('app');
+    if (!appEl) return;
+    if (hide) {
+      appEl.style.visibility = 'hidden';
+      appEl.style.pointerEvents = 'none';
+      appEl.setAttribute('aria-hidden', 'true');
+    } else {
+      appEl.style.visibility = '';
+      appEl.style.pointerEvents = '';
+      appEl.removeAttribute('aria-hidden');
+    }
+  },
+
   checkOnStartup() {
+    if (!this._visWired && typeof document !== 'undefined') {
+      this._visWired = true;
+      document.addEventListener('visibilitychange', () => {
+        if (!this.isEnabled()) return;
+        if (document.hidden) {
+          this._bgHiddenAt = Date.now();
+        } else if (this._bgHiddenAt && (Date.now() - this._bgHiddenAt) >= 60000 && !this._locked) {
+          this.showLockScreen();
+        }
+      });
+    }
     if (this.isEnabled()) {
       this.showLockScreen();
     }
@@ -4732,6 +4941,7 @@ const PinLock = {
     this._locked = true;
     this._busy = false;
     this._buf = '';
+    this._setAppPrivacyHidden(true);
     const old = document.getElementById('pin-lock-overlay');
     if (old) old.remove();
 
@@ -4753,10 +4963,30 @@ const PinLock = {
         <button type="button" class="pin-key" onclick="PinLock.pressDigit('0')">0</button>
         <button type="button" class="pin-key ghost" onclick="PinLock.backspace()">⌫</button>
       </div>
+      <button type="button" style="margin-top:18px;background:none;border:none;color:var(--text-secondary);font-size:12.5px;text-decoration:underline;cursor:pointer" onclick="PinLock.forgotPinReset()">
+        PIN विसरलात? (सुरक्षित रीसेट)
+      </button>
     `;
     document.body.appendChild(wrap);
     App.refreshIcons();
     this._startCooldownTickerIfNeeded();
+  },
+
+  forgotPinReset() {
+    const ok = confirm(
+      'PIN विसरल्यास सुरक्षेसाठी सर्व सेव्ह केलेल्या API Keys व Tokens काढून टाकले जातील आणि PIN बंद होईल (तुमची चॅट्स व नोटबुक्स सुरक्षित राहतील). पुढे जायचे का?'
+    );
+    if (!ok) return;
+    if (typeof SecureVault !== 'undefined') SecureVault.clearAllSecrets(Store.state);
+    Store.state.settings.pinLock = { enabled: false, hash: '', failedAttempts: 0, lockoutUntil: 0 };
+    Store.save({ skipCloudSync: true });
+    this._locked = false;
+    this._buf = '';
+    if (this._cooldownTimer) { clearInterval(this._cooldownTimer); this._cooldownTimer = null; }
+    this._setAppPrivacyHidden(false);
+    document.getElementById('pin-lock-overlay')?.remove();
+    App.renderProfileBadge();
+    App.toast('🔓 PIN रीसेट झाला — सुरक्षेसाठी जुन्या API Keys साफ केल्या आहेत.', 4500);
   },
 
   _startCooldownTickerIfNeeded() {
@@ -4808,6 +5038,7 @@ const PinLock = {
         Store.state.settings.pinLock.failedAttempts = 0;
         Store.state.settings.pinLock.lockoutUntil = 0;
         Store.save();
+        this._setAppPrivacyHidden(false);
         App.haptic([10, 25, 10]);
         document.getElementById('pin-lock-overlay')?.remove();
       } else {

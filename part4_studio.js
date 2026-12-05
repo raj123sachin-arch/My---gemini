@@ -749,6 +749,13 @@ const StudioUI = {
     const constMatch = safeCode.match(/const\s+([A-Z][A-Za-z0-9_]*)\s*=\s*(?:\(|function)/);
     const compName = (fnMatch && fnMatch[1]) || (constMatch && constMatch[1]) || 'App';
     const b64 = btoa(unescape(encodeURIComponent(safeCode)));
+    const resolveLocal = (rel) => {
+      try { return new URL(rel, window.location.href).href; } catch (_) { return rel; }
+    };
+    const isNative = typeof SecureVault !== 'undefined' && SecureVault.isAndroidApp();
+    const reactSrc = isNative ? resolveLocal('./vendor/react.production.min.js') : 'https://unpkg.com/react@18.3.1/umd/react.production.min.js';
+    const reactDomSrc = isNative ? resolveLocal('./vendor/react-dom.production.min.js') : 'https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js';
+    const babelSrc = isNative ? resolveLocal('./vendor/babel.min.js') : 'https://unpkg.com/@babel/standalone@7.26.4/babel.min.js';
 
     return `<!DOCTYPE html>
 <html>
@@ -760,9 +767,9 @@ const StudioUI = {
     body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: #0f1117; color: #f1f3f4; padding: 16px; }
     #err { color: #f87171; background: rgba(248,113,113,0.12); border: 1px solid rgba(248,113,113,0.35); border-radius: 10px; padding: 12px; font-family: monospace; white-space: pre-wrap; display: none; }
   </style>
-  <script src="https://unpkg.com/react@18/umd/react.development.js" crossorigin><\/script>
-  <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js" crossorigin><\/script>
-  <script src="https://unpkg.com/@babel/standalone/babel.min.js"><\/script>
+  <script src="${reactSrc}" onerror="this.onerror=null;this.src='https://unpkg.com/react@18.3.1/umd/react.production.min.js'" crossorigin><\/script>
+  <script src="${reactDomSrc}" onerror="this.onerror=null;this.src='https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js'" crossorigin><\/script>
+  <script src="${babelSrc}" onerror="this.onerror=null;this.src='https://unpkg.com/@babel/standalone@7.26.4/babel.min.js'"><\/script>
 </head>
 <body>
   <div id="root"></div>
