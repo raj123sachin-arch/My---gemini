@@ -85,8 +85,8 @@ const SettingsUI = {
             <div class="settings-row-left">
               <i data-lucide="gauge"></i>
               <div>
-                <div class="settings-label">Usage limits</div>
-                <div class="settings-desc">${Store.state.usage.todayCount} calls today &bull; ${Store.state.usage.weekCount} this week</div>
+                <div class="settings-label">API Usage &amp; Cost Meter (₹)</div>
+                <div class="settings-desc">आजचा खर्च: ₹${(Store.state.usage.todayCostInr || 0).toFixed(2)} &bull; ${Store.state.usage.todayCount} calls today</div>
               </div>
             </div>
             <i data-lucide="chevron-right" style="width:18px;height:18px;color:var(--text-secondary)"></i>
@@ -136,9 +136,25 @@ const SettingsUI = {
             <i data-lucide="chevron-right" style="width:18px;height:18px;color:var(--text-secondary)"></i>
           </button>
           <button class="settings-row clickable" onclick="SettingsUI.render('notebook_settings')">
-            <div class="settings-row-left"><i data-lucide="book-open"></i><span class="settings-label">Gemini Notebook</span></div>
+            <div class="settings-row-left">
+              <i data-lucide="book-open"></i>
+              <div>
+                <div class="settings-label">Gemini Notebook</div>
+                <div class="settings-desc">Cost-Saver: ${(Store.state.settings.notebook?.costSaverModel || 'hydrogen') === 'main' ? 'Main Chat Model' : (MODEL_PRESETS[Store.state.settings.notebook?.costSaverModel || 'hydrogen']?.shortLabel || '4 Hydrogen')}</div>
+              </div>
+            </div>
             <i data-lucide="chevron-right" style="width:18px;height:18px;color:var(--text-secondary)"></i>
           </button>
+          <div class="settings-row">
+            <div class="settings-row-left">
+              <i data-lucide="brain-circuit"></i>
+              <div>
+                <div class="settings-label">Smart Auto-Persona Detection</div>
+                <div class="settings-desc">शेती, कोडिंग, शिक्षण, कायदा व व्यवसाय विषय ओळखून तज्ज्ञासारखे उत्तर</div>
+              </div>
+            </div>
+            <button type="button" class="switch ${Store.state.settings.autoPersonaEnabled !== false ? 'on' : ''}" onclick="SettingsUI.toggleAutoPersona()"></button>
+          </div>
           <button class="settings-row clickable" onclick="SettingsUI.render('pin_lock')">
             <div class="settings-row-left">
               <i data-lucide="lock"></i>
@@ -178,7 +194,13 @@ const SettingsUI = {
             <i data-lucide="chevron-right" style="width:18px;height:18px;color:var(--text-secondary)"></i>
           </button>
           <button class="settings-row clickable" onclick="SettingsUI.render('activity')">
-            <div class="settings-row-left"><i data-lucide="history"></i><span class="settings-label">Gemini Apps activity</span></div>
+            <div class="settings-row-left">
+              <i data-lucide="shield-check"></i>
+              <div>
+                <div class="settings-label">Backup, Restore &amp; Activity</div>
+                <div class="settings-desc">One-Click Encrypted Backup (AES-256), Restore &amp; Storage</div>
+              </div>
+            </div>
             <i data-lucide="chevron-right" style="width:18px;height:18px;color:var(--text-secondary)"></i>
           </button>
         </div>
@@ -408,45 +430,91 @@ const SettingsUI = {
     const u = Store.state.usage;
     const dayPct = Math.min(100, Math.round((u.todayCount / Math.max(1, u.dailyLimit)) * 100));
     const weekPct = Math.min(100, Math.round((u.weekCount / Math.max(1, u.weeklyLimit)) * 100));
+    const fmtTok = (n) => Number(n || 0).toLocaleString();
+    const fmtRs = (v) => `₹${(Number(v) || 0).toFixed(2)}`;
+    const rates = u.ratesInr || {
+      carbon: { in: 215, out: 1280 },
+      argon: { in: 110, out: 680 },
+      neon: { in: 45, out: 215 },
+      hydrogen: { in: 0, out: 0 }
+    };
+    const byModel = u.byModel || {};
+    const modelKeys = [
+      { id: 'carbon', name: '4 Carbon (Deepest)' },
+      { id: 'neon', name: '4 Neon (Fast Paid)' },
+      { id: 'argon', name: '4 Argon (Balanced)' },
+      { id: 'hydrogen', name: '4 Hydrogen (Free)' }
+    ];
 
     return `
-      ${this._topBar('Usage limits')}
+      ${this._topBar('API Usage & Cost Meter (₹)')}
       <div class="page-scroll">
-        <p style="font-size:13.5px;color:var(--text-secondary);margin:4px 4px 14px">
-          Tracks your real local API calls made from this device across chats, notebooks, canvas, and images.
+        <p style="font-size:13px;color:var(--text-secondary);margin:4px 4px 12px;line-height:1.45">
+          प्रत्येक चॅट आणि नोटबुकसाठी वापरलेले Input/Output टोकन्स आणि अंदाजे खर्च (₹ मध्ये) येथे ट्रॅक होतो.
         </p>
 
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px">
+          <div class="card" style="margin:0;text-align:center">
+            <div style="font-size:12px;color:var(--text-secondary)">आजचा अंदाजे खर्च</div>
+            <div style="font-size:24px;font-weight:700;color:#81c995;margin:4px 0">${fmtRs(u.todayCostInr)}</div>
+            <div style="font-size:11.5px;color:var(--text-muted)">${fmtTok(u.todayInputTokens)} in • ${fmtTok(u.todayOutputTokens)} out</div>
+          </div>
+          <div class="card" style="margin:0;text-align:center">
+            <div style="font-size:12px;color:var(--text-secondary)">एकूण खर्च (Total)</div>
+            <div style="font-size:24px;font-weight:700;color:var(--accent);margin:4px 0">${fmtRs(u.totalCostInr)}</div>
+            <div style="font-size:11.5px;color:var(--text-muted)">${fmtTok(u.totalInputTokens)} in • ${fmtTok(u.totalOutputTokens)} out</div>
+          </div>
+        </div>
+
         <div class="card">
-          <div style="display:flex;justify-content:space-between;font-size:15px;font-weight:500">
-            <span>Today's usage</span>
+          <div style="font-size:14.5px;font-weight:600;margin-bottom:8px">मॉडेलनुसार वापर (Model Breakdown)</div>
+          <div style="display:flex;flex-direction:column;gap:7px">
+            ${modelKeys.map((mk) => {
+              const m = byModel[mk.id] || { calls: 0, inTokens: 0, outTokens: 0, costInr: 0 };
+              return `
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border-radius:10px;background:rgba(255,255,255,0.04);font-size:12.5px">
+                  <div>
+                    <div style="font-weight:600">${mk.name}</div>
+                    <div style="font-size:11px;color:var(--text-secondary)">${m.calls} calls &bull; ${fmtTok(m.inTokens)} in / ${fmtTok(m.outTokens)} out</div>
+                  </div>
+                  <strong style="color:${mk.id === 'hydrogen' ? '#81c995' : 'var(--accent)'}">${mk.id === 'hydrogen' ? '₹0.00 (Free)' : fmtRs(m.costInr)}</strong>
+                </div>`;
+            }).join('')}
+          </div>
+        </div>
+
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;font-size:14.5px;font-weight:500">
+            <span>Today's calls</span>
             <span>${dayPct}% (${u.todayCount} / ${u.dailyLimit})</span>
           </div>
           <div class="progress-track"><div class="progress-fill" style="width:${dayPct}%"></div></div>
-          <div style="font-size:12.5px;color:var(--text-secondary)">Resets automatically tomorrow (${u.todayDate})</div>
-        </div>
-
-        <div class="card">
-          <div style="display:flex;justify-content:space-between;font-size:15px;font-weight:500">
-            <span>Weekly usage</span>
+          <div style="display:flex;justify-content:space-between;font-size:14.5px;font-weight:500;margin-top:10px">
+            <span>Weekly calls</span>
             <span>${weekPct}% (${u.weekCount} / ${u.weeklyLimit})</span>
           </div>
           <div class="progress-track"><div class="progress-fill" style="width:${weekPct}%"></div></div>
-          <div style="font-size:12.5px;color:var(--text-secondary)">Lifetime calls from this device: ${u.totalCount}</div>
+          <div style="font-size:12px;color:var(--text-secondary);margin-top:6px">Lifetime calls: ${u.totalCount} &bull; Resets daily (${u.todayDate})</div>
         </div>
 
         <div class="card">
-          <div style="font-size:15px;font-weight:600;margin-bottom:12px">Personal quota targets</div>
-          <div class="field">
-            <label>Daily call target</label>
-            <input id="usage-daily" type="number" min="10" class="input" value="${u.dailyLimit}" />
+          <div style="font-size:14.5px;font-weight:600;margin-bottom:6px">अंदाजे दर (₹ per 1 Million Tokens)</div>
+          <div style="font-size:11.5px;color:var(--text-secondary);margin-bottom:10px">गुगलचे दर बदलल्यास तुम्ही इथे तुमचे अचूक ₹ दर सेट करू शकता:</div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px">
+            <div class="field" style="margin:0"><label>Carbon Input (₹/1M)</label><input id="rate-carbon-in" type="number" class="input" value="${rates.carbon?.in ?? 215}" /></div>
+            <div class="field" style="margin:0"><label>Carbon Output (₹/1M)</label><input id="rate-carbon-out" type="number" class="input" value="${rates.carbon?.out ?? 1280}" /></div>
+            <div class="field" style="margin:0"><label>Neon Input (₹/1M)</label><input id="rate-neon-in" type="number" class="input" value="${rates.neon?.in ?? 45}" /></div>
+            <div class="field" style="margin:0"><label>Neon Output (₹/1M)</label><input id="rate-neon-out" type="number" class="input" value="${rates.neon?.out ?? 215}" /></div>
+            <div class="field" style="margin:0"><label>Hydrogen Input (₹/1M)</label><input id="rate-hydrogen-in" type="number" class="input" value="${rates.hydrogen?.in ?? 0}" /></div>
+            <div class="field" style="margin:0"><label>Hydrogen Output (₹/1M)</label><input id="rate-hydrogen-out" type="number" class="input" value="${rates.hydrogen?.out ?? 0}" /></div>
           </div>
-          <div class="field">
-            <label>Weekly call target</label>
-            <input id="usage-weekly" type="number" min="50" class="input" value="${u.weeklyLimit}" />
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px">
+            <div class="field" style="margin:0"><label>Daily call target</label><input id="usage-daily" type="number" min="10" class="input" value="${u.dailyLimit}" /></div>
+            <div class="field" style="margin:0"><label>Weekly call target</label><input id="usage-weekly" type="number" min="50" class="input" value="${u.weeklyLimit}" /></div>
           </div>
-          <div style="display:flex;gap:8px">
-            <button class="btn btn-primary" style="flex:1" onclick="SettingsUI.saveUsageLimits()">Save Targets</button>
-            <button class="btn btn-secondary" onclick="SettingsUI.resetUsageCounters()">Reset Counts</button>
+          <div style="display:flex;gap:8px;margin-top:12px">
+            <button class="btn btn-primary" style="flex:1" onclick="SettingsUI.saveUsageLimits()">Save Rates &amp; Targets</button>
+            <button class="btn btn-secondary" onclick="SettingsUI.resetUsageCounters()">Reset Meter</button>
           </div>
         </div>
       </div>
@@ -454,19 +522,42 @@ const SettingsUI = {
   },
 
   saveUsageLimits() {
-    Store.state.usage.dailyLimit = Math.max(10, Number(document.getElementById('usage-daily')?.value) || 100);
-    Store.state.usage.weeklyLimit = Math.max(50, Number(document.getElementById('usage-weekly')?.value) || 500);
+    const u = Store.state.usage;
+    u.dailyLimit = Math.max(10, Number(document.getElementById('usage-daily')?.value) || 100);
+    u.weeklyLimit = Math.max(50, Number(document.getElementById('usage-weekly')?.value) || 500);
+    if (!u.ratesInr) u.ratesInr = { argon: { in: 110, out: 680 } };
+    u.ratesInr.carbon = {
+      in: Math.max(0, Number(document.getElementById('rate-carbon-in')?.value) || 0),
+      out: Math.max(0, Number(document.getElementById('rate-carbon-out')?.value) || 0)
+    };
+    u.ratesInr.neon = {
+      in: Math.max(0, Number(document.getElementById('rate-neon-in')?.value) || 0),
+      out: Math.max(0, Number(document.getElementById('rate-neon-out')?.value) || 0)
+    };
+    u.ratesInr.hydrogen = {
+      in: Math.max(0, Number(document.getElementById('rate-hydrogen-in')?.value) || 0),
+      out: Math.max(0, Number(document.getElementById('rate-hydrogen-out')?.value) || 0)
+    };
     Store.save();
     this.render('usage');
-    App.toast('Usage targets updated');
+    App.toast('✓ दर आणि Usage Targets सेव्ह झाले!');
   },
 
   resetUsageCounters() {
-    Store.state.usage.todayCount = 0;
-    Store.state.usage.weekCount = 0;
+    if (!confirm('आजचा व एकूण Usage/Cost मीटर रीसेट करायचा का?')) return;
+    const u = Store.state.usage;
+    u.todayCount = 0;
+    u.weekCount = 0;
+    u.todayInputTokens = 0;
+    u.todayOutputTokens = 0;
+    u.todayCostInr = 0;
+    u.totalInputTokens = 0;
+    u.totalOutputTokens = 0;
+    u.totalCostInr = 0;
+    u.byModel = {};
     Store.save();
     this.render('usage');
-    App.toast('Counters reset');
+    App.toast('Usage & Cost मीटर रीसेट झाला.');
   },
 
   /* ---------- 3. NOTIFICATIONS ---------- */
@@ -903,9 +994,25 @@ const SettingsUI = {
   /* ---------- 7. GEMINI NOTEBOOK SETTINGS ---------- */
   _renderNotebookSettings() {
     const nbLang = Store.state.settings.notebook.defaultLang || 'Marathi';
+    const costModel = Store.state.settings.notebook.costSaverModel || 'hydrogen';
     return `
       ${this._topBar('Gemini Notebook')}
       <div class="page-scroll">
+        <div class="card">
+          <div style="font-size:15px;font-weight:600;margin-bottom:6px">⚡ स्मार्ट कॉस्ट-सेव्हिंग मॉडेल स्विचिंग</div>
+          <div style="font-size:12.5px;color:var(--text-secondary);margin-bottom:12px;line-height:1.45">
+            मुख्य चॅटमध्ये जरी तुम्ही <strong>Gemini 4 Carbon</strong> वापरत असलात, तरी Notebooks मध्ये मोठ्या PDF व नोट्स वाचताना Paid API चे पैसे वाचवण्यासाठी कोणते मॉडेल वापरायचे ते इथून निवडा:
+          </div>
+          <div class="field">
+            <label>Notebooks Background Model</label>
+            <select id="nb-cost-model-select" class="select" onchange="SettingsUI.saveNotebookCostModel(this.value)">
+              <option value="hydrogen" ${costModel === 'hydrogen' ? 'selected' : ''}>Gemini 4 Hydrogen — Free / Low Cost (शिफारस)</option>
+              <option value="neon" ${costModel === 'neon' ? 'selected' : ''}>Gemini 4 Neon — Fast &amp; Low Cost</option>
+              <option value="main" ${costModel === 'main' ? 'selected' : ''}>Same as Main Chat Model (मुख्य चॅटप्रमाणेच)</option>
+            </select>
+          </div>
+        </div>
+
         <div class="card">
           <div class="field">
             <label>Default Studio output language</label>
@@ -916,12 +1023,23 @@ const SettingsUI = {
             </select>
           </div>
           <div style="font-size:12.5px;color:var(--text-secondary);margin-bottom:14px">
-            Applies to Study Guides, FAQs, Briefing Docs, and Audio Overviews generated inside Notebooks.
+            Applies to Study Guides, FAQs, Timeline, Briefing Docs, and Audio Overviews generated inside Notebooks.
           </div>
-          <button class="btn btn-secondary btn-block" onclick="SettingsUI.exportNotebooksJson()">Export All Notebooks (JSON)</button>
+          <div style="display:flex;flex-direction:column;gap:8px">
+            <a class="btn btn-primary btn-block" href="https://notebooklm.google.com/" target="_blank" rel="noopener noreferrer" style="text-decoration:none;text-align:center">Open Official Google NotebookLM ↗</a>
+            <button class="btn btn-secondary btn-block" onclick="SettingsUI.exportNotebooksJson()">Export All Notebooks (JSON)</button>
+          </div>
         </div>
       </div>
     `;
+  },
+
+  saveNotebookCostModel(val) {
+    if (!Store.state.settings.notebook) Store.state.settings.notebook = { defaultLang: 'Marathi' };
+    Store.state.settings.notebook.costSaverModel = val || 'hydrogen';
+    Store.save();
+    const label = val === 'main' ? 'Main Chat Model' : (MODEL_PRESETS[val]?.label || val);
+    App.toast(`✓ Notebooks मॉडेल सेट झालं: ${label}`);
   },
 
   saveNotebookLang(val) {
@@ -1025,13 +1143,14 @@ const SettingsUI = {
         </div>
 
         <div class="card">
-          <div style="font-size:15px;font-weight:600;margin-bottom:6px">Full Backup &amp; Restore</div>
-          <div style="font-size:13px;color:var(--text-secondary);margin-bottom:12px">
-            Export all chats, memory, instructions, gems, notebooks, and scheduled tasks into one JSON file. (API keys excluded by default for safety.)
+          <div style="font-size:15px;font-weight:600;margin-bottom:6px">🔒 One-Click Encrypted Backup &amp; Restore</div>
+          <div style="font-size:13px;color:var(--text-secondary);margin-bottom:12px;line-height:1.45">
+            तुमची सर्व चॅट्स, Notebooks (सोर्स मजकुरासह), हिशोब, Offline Vault आणि सेटिंग्ज पासवर्डने लॉक केलेल्या (AES-256) सुरक्षित JSON फाईलमध्ये सेव्ह करा आणि कोणत्याही नवीन फोनवर एका क्लिकवर रिस्टोअर करा.
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <button class="btn btn-primary btn-sm" onclick="SettingsUI.exportFullBackup()">Export Backup JSON</button>
-            <button class="btn btn-secondary btn-sm" onclick="SettingsUI.triggerJsonImport('full')">Restore Backup JSON</button>
+            <button class="btn btn-primary btn-sm" onclick="ProTools.openEncryptedBackupModal()">🔒 Export Full Backup</button>
+            <button class="btn btn-secondary btn-sm" onclick="SettingsUI.triggerJsonImport('full')">🔓 Restore Backup</button>
+            <button class="btn btn-secondary btn-sm" onclick="SettingsUI.exportFullBackup()">Plain JSON</button>
           </div>
         </div>
 
@@ -1077,6 +1196,13 @@ const SettingsUI = {
   triggerJsonImport(mode) {
     this._jsonImportMode = mode;
     document.getElementById('input-json-import')?.click();
+  },
+
+  toggleAutoPersona() {
+    Store.state.settings.autoPersonaEnabled = !(Store.state.settings.autoPersonaEnabled !== false);
+    Store.save();
+    this.render('main');
+    App.toast(Store.state.settings.autoPersonaEnabled ? '✓ Smart Auto-Persona ON' : 'Smart Auto-Persona OFF');
   },
 
   toggleHaptics() {
@@ -1359,8 +1485,12 @@ const SettingsUI = {
           return;
         }
 
-        // Branch 2: JSON file (Cherry Full Backup, Cherry Chats, ChatGPT, or Google Takeout MyActivity.json)
+        // Branch 2: JSON file (Cherry Encrypted Backup, Cherry Full Backup, ChatGPT, or Google Takeout)
         const parsed = JSON.parse(rawStr);
+        if (parsed && parsed.cherryEncryptedBackup === true && typeof ProTools !== 'undefined' && ProTools.promptDecryptAndRestore) {
+          ProTools.promptDecryptAndRestore(parsed);
+          return;
+        }
         if (this._jsonImportMode === 'full' && parsed.settings && Array.isArray(parsed.chats)) {
           const keepPrimary = Store.state.api.primaryKey;
           const keepSecondary = Store.state.api.secondaryKey;

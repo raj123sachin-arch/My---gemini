@@ -685,14 +685,34 @@ const ChatUI = {
           </button>
         </div>`;
 
+    const personaHtml = (!isStreamingThis && m.autoPersona && m.autoPersona.label)
+      ? `<span class="auto-persona-pill">${MD.escapeHtml(m.autoPersona.icon || '✨')} ${MD.escapeHtml(m.autoPersona.label)}</span>`
+      : '';
+    let usageStripHtml = '';
+    if (!isStreamingThis && m.usage && (m.usage.inputTokens || m.usage.outputTokens)) {
+      const u = m.usage;
+      const fmtTok = (n) => Number(n || 0).toLocaleString();
+      const costStr = u.isFree
+        ? '₹0.00 (Free)'
+        : `${u.estimated ? '~' : ''}₹${u.costInr < 0.01 ? u.costInr.toFixed(4) : u.costInr.toFixed(2)}`;
+      usageStripHtml = `
+        <div class="ai-usage-strip" title="Input/Output tokens &amp; estimated cost in INR (click to open Usage Meter)" onclick="App.navigate('settings','usage')">
+          <span>🪙 ${fmtTok(u.inputTokens)} in &bull; ${fmtTok(u.outputTokens)} out</span>
+          <span class="ai-usage-cost ${u.isFree ? 'free' : ''}">${costStr}</span>
+          <span>(${MD.escapeHtml(u.shortLabel || m.modelLabel || 'Gemini')})</span>
+        </div>`;
+    }
+
     return `
       <div class="msg-row-ai">
         <div class="ai-meta">
           ${this._sparkleSvgHtml(isStreamingThis)}
           <span>${MD.escapeHtml(m.modelLabel || 'Cherry')}${isStreamingThis ? ' • streaming' : ''}</span>
+          ${personaHtml}
         </div>
         ${thoughtBlockHtml}
         <div class="ai-body" id="stream-body-${msgId}">${bodyContent}</div>
+        ${usageStripHtml}
         ${actionsHtml}
       </div>
     `;
@@ -1385,6 +1405,15 @@ ${prevText}` }] }],
       </div>
 
       <div class="sheet-list">
+        <button class="sheet-row" onclick="App.closeAllSheets();ConnectorsUI.insertMention('@Council')">
+          <div class="sheet-row-left">
+            <i data-lucide="scale" style="color:#c58af9"></i>
+            <div>
+              <div class="sheet-row-title">AI Council Mode (@Council)</div>
+              <div class="sheet-row-sub">३ तज्ज्ञांमध्ये चर्चा (Optimist, Critic &amp; Final Judge) करून संतुलित निर्णय घ्या</div>
+            </div>
+          </div>
+        </button>
         <button class="sheet-row" onclick="ProTools.openVoiceMemoModal()">
           <div class="sheet-row-left">
             <i data-lucide="mic-vocal" style="color:#ff6961"></i>
@@ -2333,6 +2362,13 @@ USER MESSAGE: ${userText}`;
 {"type":"bar","title":"Chart Title","labels":["A","B","C"],"datasets":[{"label":"Metric","data":[10,25,18]}]}
 Supported types: "bar", "line", "pie", "doughnut". Keep labels concise and numbers numeric.\n\n`;
         }
+        let detectedPersona = null;
+        if (!chat.gemId && !opts.isLiveVoice && Store.state.settings.autoPersonaEnabled !== false && typeof ProTools !== 'undefined' && ProTools.detectAutoPersona) {
+          detectedPersona = ProTools.detectAutoPersona(text || '');
+          if (detectedPersona) {
+            extraSystem += `SMART AUTO-PERSONA (${detectedPersona.label}):\n${detectedPersona.prompt}\n\n`;
+          }
+        }
         if (opts.isLiveVoice) {
           extraSystem += 'VOICE CONVERSATION MODE: Reply naturally and concisely (2-5 crisp sentences unless user asks for full detail), matching the user language.\n\n';
         }
@@ -2348,6 +2384,7 @@ Supported types: "bar", "line", "pie", "doughnut". Keep labels concise and numbe
           role: 'model',
           text: '',
           modelLabel: activeLabel,
+          autoPersona: detectedPersona ? { id: detectedPersona.id, icon: detectedPersona.icon, label: detectedPersona.label } : null,
           ts: Date.now()
         };
         chat.messages.push(aiMsg);
@@ -2393,7 +2430,24 @@ Supported types: "bar", "line", "pie", "doughnut". Keep labels concise and numbe
         };
 
         let reply = '';
-        if (toolPlan.mode === 'code_execution') {
+        let councilUsage = null;
+        GeminiAPI.lastUsage = null;
+        if (toolPlan.mode === 'council' && typeof ProTools !== 'undefined' && ProTools.runCouncilDebate) {
+          const cleanQuestion = String(text || '').replace(/(^|\s)@(?:Council|Debate|Panel)\b/gi, '').trim();
+          const cRes = await ProTools.runCouncilDebate({
+            question: cleanQuestion || text,
+            history,
+            userParts,
+            extraSystem,
+            onStatus: setRunningPill,
+            onChunk,
+            signal: this.abortController.signal
+          });
+          reply = cRes.text;
+          councilUsage = cRes.usage || null;
+          aiMsg.toolsUsed = ['@Council (3-Expert Debate)'];
+          aiMsg.modelLabel = `${activeLabel} • Council`;
+        } else if (toolPlan.mode === 'code_execution') {
           setRunningPill('🐍 Python Code Execution चालवत आहे...');
           const codeSys = extraSystem + 'CODE EXECUTION MODE: Write and execute Python code using the built-in code_execution tool to compute exact math, statistics, and CSV/table analysis. Verify every number via Python output instead of estimating in your head.\n\n';
           let plotImg = null;
@@ -2459,6 +2513,8 @@ Supported types: "bar", "line", "pie", "doughnut". Keep labels concise and numbe
 
         if (pendingTimer) { clearTimeout(pendingTimer); pendingTimer = null; }
         aiMsg.text = reply;
+        if (councilUsage) aiMsg.usage = councilUsage;
+        else if (GeminiAPI.lastUsage) aiMsg.usage = { ...GeminiAPI.lastUsage };
         if (typeof opts.onStream === 'function') opts.onStream(reply);
         App.notify('Gemini Response Ready', reply.slice(0, 90), 'responses');
         this._lastReplyText = reply;

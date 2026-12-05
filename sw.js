@@ -1,5 +1,5 @@
-/* Cherry AI Service Worker v34 — Network-First + Android Web Share Target */
-const CACHE_NAME = 'cherry-ai-cache-v34';
+/* Cherry AI Service Worker v35 — Network-First + Android Web Share Target */
+const CACHE_NAME = 'cherry-ai-cache-v35';
 const SHARE_CACHE = 'cherry-share-inbox-v1';
 const PRECACHE_ASSETS = [
   './',

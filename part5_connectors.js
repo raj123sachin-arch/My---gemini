@@ -85,6 +85,18 @@ const CONNECTOR_DEFS = [
     logoSvg: `<svg viewBox="0 0 24 24" width="22" height="22"><rect x="3" y="3" width="18" height="18" rx="4" fill="#1b2848" stroke="#8AB4F8" stroke-width="1.4"/><path d="M7 16c0-4.2 2.4-7 5-7s5 2.8 5 7" fill="none" stroke="#A8C7FA" stroke-width="1.8" stroke-linecap="round"/><path d="M9.5 16c0-2.5 1.1-4.2 2.5-4.2s2.5 1.7 2.5 4.2" fill="none" stroke="#81C995" stroke-width="1.6" stroke-linecap="round"/><circle cx="12" cy="16" r="1.3" fill="#FDD663"/></svg>`
   },
   {
+    id: 'council',
+    handle: '@Council',
+    aliases: ['@Debate', '@Panel'],
+    name: 'AI Council (3-Expert Debate)',
+    group: 'google',
+    desc: 'महत्त्वाच्या निर्णयांसाठी ३ तज्ज्ञांची चर्चा (Optimist, Critic आणि Final Judge) करून संतुलित अंतिम निर्णय मिळवा.',
+    needs: 'none',
+    badge: 'Built-in',
+    color: '#c58af9',
+    logoSvg: `<svg viewBox="0 0 24 24" width="22" height="22"><rect x="2.5" y="3.5" width="19" height="17" rx="4" fill="#231636" stroke="#C58AF9" stroke-width="1.5"/><path d="M12 6.5v11M7.5 10.5l4.5-2 4.5 2M6.5 14.5l1.5-4 1.5 4zM14.5 14.5l1.5-4 1.5 4z" fill="none" stroke="#C58AF9" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+  },
+  {
     id: 'youtube',
     handle: '@YouTube',
     name: 'YouTube',
@@ -271,6 +283,7 @@ function createDefaultConnectorsState() {
       hisob: true,
       earth: true,
       notebooklm: true,
+      council: true,
       youtube: false,
       maps: true,
       gmail: false,
@@ -1488,6 +1501,10 @@ const ConnectorsEngine = {
     const raw = String(userText || '');
     const mentions = this.parseMentions(raw);
 
+    // 0. Explicit @Council 3-Expert Debate Mode (highest priority)
+    if (mentions.includes('council')) {
+      return { mode: 'council', declarations: [], forced: ['council'] };
+    }
     // 1. Explicit Built-in Paid Gemini Tool @Mentions (highest priority)
     if (mentions.includes('imagegen')) {
       if (!ConnectorsStore.isEnabled('imagegen')) App.toast('@ImageGen सध्या OFF आहे — तरीही इमेज बनवत आहे.');
@@ -1506,7 +1523,7 @@ const ConnectorsEngine = {
     }
 
     // 2. Explicit Function-Calling @Mentions
-    const builtInIds = new Set(['search', 'coderun', 'webreader', 'imagegen']);
+    const builtInIds = new Set(['search', 'coderun', 'webreader', 'imagegen', 'council']);
     const fnMentions = mentions.filter((id) => !builtInIds.has(id) && this._declarationsMap[id]);
     if (fnMentions.length > 0) {
       const disabledNames = fnMentions
@@ -1789,7 +1806,7 @@ const ConnectorsEngine = {
       try {
         const keys = GeminiAPI.getOrderedKeys();
         if (keys.length > 0) {
-          const model = GeminiAPI.resolveModel();
+          const model = GeminiAPI.resolveModel(GeminiAPI.resolveNotebookPreset());
           const pdfParts = [];
           for (const pf of pdfQueue) {
             pdfParts.push({ text: `[NOTEBOOK: ${pf.nbTitle} | PDF: ${pf.name}]` });

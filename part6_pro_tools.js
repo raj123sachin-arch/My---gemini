@@ -237,6 +237,68 @@ const ProTools = {
         display: inline-block; padding: 1px 6px; border-radius: 6px; margin-right: 4px;
         background: rgba(138,180,248,0.2); color: var(--accent, #8ab4f8); font-weight: 700; font-size: 11px;
       }
+      /* v35: Live Usage Strip, Auto-Persona Badge, Instant Table Chart/CSV, Official NotebookLM Pill */
+      .ai-usage-strip {
+        display: inline-flex; align-items: center; gap: 7px; flex-wrap: wrap;
+        margin: 8px 0 4px; padding: 3px 9px; border-radius: 999px;
+        background: rgba(255,255,255,0.045); border: 1px solid rgba(255,255,255,0.09);
+        font-size: 11px; color: var(--text-secondary); cursor: pointer;
+      }
+      [data-theme="light"] .ai-usage-strip {
+        background: rgba(0,0,0,0.04); border-color: rgba(0,0,0,0.09);
+      }
+      .ai-usage-cost { font-weight: 700; color: var(--accent, #8ab4f8); }
+      .ai-usage-cost.free { color: #81c995; }
+
+      .auto-persona-pill {
+        display: inline-flex; align-items: center; gap: 4px; margin-left: 6px;
+        padding: 2px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 600;
+        background: rgba(197, 138, 249, 0.14); color: #c58af9;
+        border: 1px solid rgba(197, 138, 249, 0.3);
+      }
+      [data-theme="light"] .auto-persona-pill { color: #6a1b9a; }
+
+      .nb-official-btn {
+        display: inline-flex; align-items: center; gap: 4px;
+        padding: 5px 10px; border-radius: 999px; text-decoration: none;
+        font-size: 11px; font-weight: 600; white-space: nowrap;
+        background: linear-gradient(135deg, rgba(66,133,244,0.22), rgba(138,180,248,0.16));
+        color: #a8c7fa; border: 1px solid rgba(138,180,248,0.42);
+      }
+      [data-theme="light"] .nb-official-btn { color: #1a73e8; background: rgba(26,115,232,0.1); border-color: rgba(26,115,232,0.35); }
+      .nb-costsaver-bar {
+        display: flex; align-items: center; justify-content: space-between; gap: 8px;
+        padding: 6px 14px; font-size: 11.5px; color: var(--text-secondary);
+        background: rgba(129, 201, 149, 0.09); border-bottom: 1px solid rgba(129, 201, 149, 0.22);
+      }
+      .nb-costsaver-bar button {
+        background: rgba(129, 201, 149, 0.18); color: #81c995; border: 1px solid rgba(129, 201, 149, 0.38);
+        border-radius: 999px; padding: 2px 9px; font-size: 11px; font-weight: 600; cursor: pointer;
+      }
+      [data-theme="light"] .nb-costsaver-bar button { color: #137333; }
+
+      .cherry-table-wrap {
+        margin: 10px 0; border-radius: 12px; overflow: hidden;
+        border: 1px solid var(--border-subtle, rgba(255,255,255,0.12));
+        background: rgba(255,255,255,0.02);
+      }
+      .cherry-table-bar {
+        display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+        padding: 7px 10px; background: rgba(138,180,248,0.08);
+        border-bottom: 1px solid var(--border-subtle, rgba(255,255,255,0.1));
+        font-size: 12px; font-weight: 600;
+      }
+      .cherry-table-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+      .cherry-table-scroll { overflow-x: auto; }
+      .cherry-table-scroll table { margin: 0 !important; border: none !important; width: 100%; }
+      .cherry-table-chart-slot { padding: 0 10px; }
+      .cherry-inline-tbl-chart {
+        margin: 10px 0; padding: 10px; border-radius: 12px;
+        background: rgba(255,255,255,0.03); border: 1px solid rgba(138,180,248,0.25);
+      }
+      .cherry-inline-tbl-chart-head {
+        display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; margin-bottom: 8px;
+      }
     `;
     document.head.appendChild(style);
   },
@@ -1209,5 +1271,436 @@ RULES:
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     App.toast('✓ Markdown (.md) डाऊनलोड झाले.');
+  },
+
+  /* ==========================================================================
+     6. SMART AUTO-PERSONA DETECTION
+     ========================================================================== */
+  detectAutoPersona(rawText = '') {
+    const t = String(rawText || '').trim();
+    if (t.length < 4) return null;
+    const low = t.toLowerCase();
+
+    const personas = [
+      {
+        id: 'agri',
+        icon: '🌾',
+        label: 'शेती व बागकाम तज्ज्ञ',
+        re: /(\b(adenium|npk|fertilizer|compost|hydroponic|aquaponic|pesticide|fungicide|fungus|soil|ph|ec|tds|perlite|pumice|cinder|graft|pruning|crop|soybean|cotton|waterlily|lotus|cactus|succulent|anthurium|orchid|mesemb)\b|शेती|पीक|खत|फवारणी|माती|रोप|बुरशी|अडेनियम|कंपोस्ट|काळजी|मुळं|पानं|फुलं|कीड|सेंद्रिय|बागकाम)/i,
+        prompt: 'Respond as a practical senior Agricultural & Horticulture Scientist. Explain root causes clearly (soil/media, water chemistry, nutrition, climate), give concrete measurable dosages/ratios, and warn about common mistakes.'
+      },
+      {
+        id: 'coding',
+        icon: '💻',
+        label: 'सिनिअर सॉफ्टवेअर इंजिनिअर',
+        re: /(\b(javascript|python|html|css|react|node|npm|github|apk|android|capacitor|json|api|sql|regex|bug|error|debug|function|async|await|localstorage|indexeddb|pwa|arduino|esp32|mosfet|resistor|circuit)\b|कोड|कोडिंग|प्रोग्राम|बग|एरर|गिटहब|ॲप\s*बनव|सर्किट)/i,
+        prompt: 'Respond as a Senior Software & Electronics Engineer. Give clean, bug-free, production-ready steps or code, verify edge cases, and explain practical trade-offs briefly without fluff.'
+      },
+      {
+        id: 'legal',
+        icon: '⚖️',
+        label: 'कायदा व अर्ज मार्गदर्शक',
+        re: /(\b(rti|gst|affidavit|notice|agreement|contract|stamp\s*duty|property|registry|legal|court|complaint|application\s*form|fir|tax|itr|pan|aadhaar)\b|अर्ज|नोटीस|करार|कायदा|सातबारा|७\/१२|फेरफार|नोंदणी|तक्रार|शपथपत्र|सरकारी\s*फॉर्म|मालमत्ता|तहसील|नगरपालिका|बँक\s*अर्ज)/i,
+        prompt: 'Respond as a clear Indian Legal & Official Documentation Guide. Provide exact formal wording, required documents checklist, step-by-step filing guidance, and clearly note when consulting an advocate/official is advisable.'
+      },
+      {
+        id: 'study',
+        icon: '📚',
+        label: 'स्टडी कोच / शिक्षक',
+        re: /(\b(explain|difference\s+between|definition|grammar|tense|preposition|vocabulary|synonym|exam|quiz|theorem|formula|physics|chemistry|biology|history|geography)\b|समजावून\s*सांग|फरक\s*काय|व्याख्या|उदाहरण\s*दे|व्याकरण|इंग्रजी\s*शिक|स्पर्धा\s*परीक्षा|नोट्स\s*दे|अभ्यास)/i,
+        prompt: 'Respond as an engaging, crystal-clear Teacher. Break the concept into simple everyday analogies, structured steps, and crisp takeaways so it sticks easily.'
+      },
+      {
+        id: 'finance',
+        icon: '💼',
+        label: 'व्यवसाय व आर्थिक सल्लागार',
+        re: /(\b(profit|loss|margin|pricing|business\s*plan|budget|roi|emi|loan|interest|investment|sip|mutual\s*fund|invoice|quotation|inventory|turnover)\b|व्यवसाय|व्यापार|नफा|तोटा|भांडवल|गुंतवणूक|कर्ज|व्याज|बजेट|किंमत|मार्जिन|हिशोब|बाजारभाव)/i,
+        prompt: 'Respond as a pragmatic Business & Finance Advisor. Focus on unit economics, realistic margins, cash flow, hidden costs, and concrete numbers/tables instead of vague theory.'
+      }
+    ];
+
+    for (const p of personas) {
+      if (p.re.test(t) || p.re.test(low)) return p;
+    }
+    return null;
+  },
+
+  /* ==========================================================================
+     7. AI COUNCIL MODE (@Council — 3-Expert Debate: Optimist, Critic, Judge)
+     ========================================================================== */
+  async runCouncilDebate({ question, history = [], userParts = [], extraSystem = '', onStatus = null, onChunk = null, signal = null }) {
+    const q = String(question || '').trim();
+    if (!q) {
+      return { text: 'कृपया `@Council` पुढे तुमचा प्रश्न किंवा निर्णय लिहा (उदा. `@Council मी नवीन व्यवसाय सुरू करू का?`).', usage: null };
+    }
+
+    const totalUsage = {
+      model: GeminiAPI.resolveModel(),
+      shortLabel: GeminiAPI.resolvePreset().shortLabel,
+      inputTokens: 0,
+      outputTokens: 0,
+      thoughtTokens: 0,
+      totalTokens: 0,
+      costInr: 0,
+      isFree: true,
+      estimated: false
+    };
+    const accumUsage = () => {
+      const u = GeminiAPI.lastUsage;
+      if (!u) return;
+      totalUsage.inputTokens += u.inputTokens || 0;
+      totalUsage.outputTokens += u.outputTokens || 0;
+      totalUsage.thoughtTokens += u.thoughtTokens || 0;
+      totalUsage.totalTokens += u.totalTokens || 0;
+      totalUsage.costInr = Number((totalUsage.costInr + (u.costInr || 0)).toFixed(6));
+      if (!u.isFree) totalUsage.isFree = false;
+      if (u.estimated) totalUsage.estimated = true;
+    };
+
+    const nonTextParts = (userParts || []).filter((p) => !p.text);
+    const makeContents = (promptText) => [{ role: 'user', parts: [...nonTextParts, { text: promptText }] }];
+    const langRule = 'Respond in the exact same language as the user question (if Marathi/Marathish -> natural Devanagari Marathi; if English -> clear English). Keep points crisp, concrete, and non-repetitive.';
+
+    // Round 1: Optimist
+    if (onStatus) onStatus('🟢 AI Council (1/3): Optimist तज्ज्ञ फायदे व संधी तपासत आहे...');
+    const optText = await GeminiAPI.generateContent({
+      contents: makeContents(`User Question/Decision:\n${q}\n\nPresent the strongest case IN FAVOR: key opportunities, upside potential, practical advantages, and how to make it succeed (4-6 sharp bullet points).`),
+      systemInstruction: `${extraSystem}\nYou are Expert #1 on the AI Council: THE OPTIMIST (Opportunity & Growth Strategist). ${langRule}`
+    });
+    accumUsage();
+    let draft = `## ⚖️ AI Council — 3-Expert Debate\n\n### 🟢 1. Optimist (संधी व फायदे)\n${optText}\n\n---\n\n*🔴 Critic धोके आणि त्रुटी तपासत आहे...*`;
+    if (onChunk) onChunk(draft);
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+
+    // Round 2: Critic
+    if (onStatus) onStatus('🔴 AI Council (2/3): Critic तज्ज्ञ धोके, खर्च व त्रुटी शोधत आहे...');
+    const critText = await GeminiAPI.generateContent({
+      contents: makeContents(`User Question/Decision:\n${q}\n\nOptimist's Arguments:\n${optText}\n\nNow stress-test this ruthlessly as THE CRITIC: expose hidden risks, realistic costs, blind spots, failure modes, and flaws in the Optimist's case (4-6 sharp bullet points).`),
+      systemInstruction: `${extraSystem}\nYou are Expert #2 on the AI Council: THE CRITIC (Red-Team Risk Analyst). Be candid, realistic, and never sycophantic. ${langRule}`
+    });
+    accumUsage();
+    draft = `## ⚖️ AI Council — 3-Expert Debate\n\n### 🟢 1. Optimist (संधी व फायदे)\n${optText}\n\n---\n\n### 🔴 2. Critic (धोके, मर्यादा व त्रुटी)\n${critText}\n\n---\n\n*⚖️ Final Judge अंतिम संतुलित निर्णय देत आहे...*`;
+    if (onChunk) onChunk(draft);
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+
+    // Round 3: Final Judge
+    if (onStatus) onStatus('⚖️ AI Council (3/3): Final Judge अंतिम संतुलित निर्णय तयार करत आहे...');
+    const judgeText = await GeminiAPI.generateContent({
+      contents: makeContents(`User Question/Decision:\n${q}\n\n--- OPTIMIST ---\n${optText}\n\n--- CRITIC ---\n${critText}\n\nDeliver the FINAL BALANCED VERDICT: weigh both sides objectively, declare a clear recommendation (Go / Go with Conditions / Wait / Avoid), and give 3 concrete next action steps.`),
+      systemInstruction: `${extraSystem}\nYou are Expert #3 on the AI Council: THE FINAL JUDGE. Synthesize both views into one decisive, practical, balanced verdict. ${langRule}`
+    });
+    accumUsage();
+
+    const finalText = `## ⚖️ AI Council — 3-Expert Debate\n\n### 🟢 1. Optimist (संधी व फायदे)\n${optText}\n\n---\n\n### 🔴 2. Critic (धोके, मर्यादा व त्रुटी)\n${critText}\n\n---\n\n### ⚖️ 3. Final Judge (अंतिम संतुलित निर्णय)\n${judgeText}`;
+    if (onChunk) onChunk(finalText);
+    return { text: finalText, usage: totalUsage };
+  },
+
+  /* ==========================================================================
+     8. INSTANT CHART & EXCEL (.CSV) EXPORTER FOR MARKDOWN TABLES
+     ========================================================================== */
+  _parseNumericCell(rawStr) {
+    let s = String(rawStr || '').trim();
+    if (!s) return NaN;
+    // Convert Devanagari digits ०-९ to 0-9
+    const devMap = { '०': '0', '१': '1', '२': '2', '३': '3', '४': '4', '५': '5', '६': '6', '७': '7', '८': '8', '९': '9' };
+    s = s.replace(/[०-९]/g, (d) => devMap[d] || d);
+    // Strip currency symbols, commas, percent, spaces
+    const cleaned = s.replace(/[₹$€£,%+]/g, '').replace(/,/g, '').trim();
+    const m = cleaned.match(/^-?\d+(?:\.\d+)?/);
+    if (!m) return NaN;
+    return Number(m[0]);
+  },
+
+  _extractTableData(tableId) {
+    const tbl = document.getElementById(tableId);
+    if (!tbl) return null;
+    const headers = Array.from(tbl.querySelectorAll('thead th')).map((th) => (th.innerText || '').trim());
+    const rows = Array.from(tbl.querySelectorAll('tbody tr')).map((tr) =>
+      Array.from(tr.querySelectorAll('td')).map((td) => (td.innerText || '').trim())
+    ).filter((r) => r.length > 0);
+    if (headers.length === 0 || rows.length === 0) return null;
+    return { headers, rows };
+  },
+
+  plotTableChart(tableId, chartType = 'bar') {
+    const data = this._extractTableData(tableId);
+    const slot = document.getElementById(`slot-${tableId}`);
+    if (!data || !slot) return App.toast('तक्त्याचा डेटा सापडला नाही.');
+
+    // Find numeric columns (columns where >= 50% of rows parse as valid numbers)
+    const numericCols = [];
+    for (let c = 0; c < data.headers.length; c++) {
+      let validCount = 0;
+      for (const r of data.rows) {
+        if (!isNaN(this._parseNumericCell(r[c]))) validCount++;
+      }
+      if (validCount >= Math.max(1, Math.ceil(data.rows.length * 0.5))) {
+        numericCols.push(c);
+      }
+    }
+
+    if (numericCols.length === 0) {
+      return App.toast('या तक्त्यात ग्राफ बनवण्यासाठी आकडेवारी (संख्या) सापडली नाही.');
+    }
+
+    // Label column: first non-numeric column, or col 0
+    let labelCol = 0;
+    for (let c = 0; c < data.headers.length; c++) {
+      if (!numericCols.includes(c)) { labelCol = c; break; }
+    }
+    const valueCols = numericCols.filter((c) => c !== labelCol);
+    const activeCols = valueCols.length > 0 ? valueCols : numericCols;
+
+    const labels = data.rows.map((r, i) => (r[labelCol] || `Row ${i + 1}`).slice(0, 24));
+    const datasets = activeCols.slice(0, 4).map((colIdx) => ({
+      label: data.headers[colIdx] || `Col ${colIdx + 1}`,
+      data: data.rows.map((r) => {
+        const v = this._parseNumericCell(r[colIdx]);
+        return isNaN(v) ? 0 : v;
+      })
+    }));
+
+    const spec = {
+      type: chartType,
+      title: `${data.headers[labelCol] || 'Data'} Chart`,
+      labels,
+      datasets
+    };
+    const chartId = `tblch_${tableId}_${chartType}`;
+    const payloadB64 = btoa(unescape(encodeURIComponent(JSON.stringify(spec))));
+
+    slot.innerHTML = `
+      <div class="cherry-inline-tbl-chart">
+        <div class="cherry-inline-tbl-chart-head">
+          <div style="display:flex;gap:5px;flex-wrap:wrap">
+            ${['bar', 'line', 'pie'].map((tp) => `
+              <button type="button" class="ai-action-btn" style="${tp === chartType ? 'background:var(--accent);color:#000;font-weight:700' : ''}" onclick="ProTools.plotTableChart('${tableId}', '${tp}')">${tp.toUpperCase()}</button>
+            `).join('')}
+          </div>
+          <div style="display:flex;gap:5px">
+            <button type="button" class="ai-action-btn" onclick="ChartEngine.download('${chartId}')">PNG ↓</button>
+            <button type="button" class="ai-action-btn" onclick="document.getElementById('slot-${tableId}').innerHTML=''">✕</button>
+          </div>
+        </div>
+        <div class="cherry-chart-box" style="margin:0;border:none;background:transparent" data-chart-id="${chartId}" data-chart-b64="${payloadB64}">
+          <div class="cherry-chart-body" style="height:220px">
+            <canvas id="${chartId}" class="cherry-chart-canvas"></canvas>
+          </div>
+        </div>
+      </div>
+    `;
+    if (typeof ChartEngine !== 'undefined' && ChartEngine.renderAll) {
+      ChartEngine.renderAll(slot);
+    }
+  },
+
+  exportTableCsv(tableId) {
+    const data = this._extractTableData(tableId);
+    if (!data) return App.toast('तक्ता सापडला नाही.');
+    const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const csvLines = [
+      data.headers.map(esc).join(','),
+      ...data.rows.map((r) => r.map(esc).join(','))
+    ];
+    // UTF-8 BOM (\uFEFF) ensures Marathi Devanagari displays properly in Microsoft Excel
+    const csv = '\uFEFF' + csvLines.join('\r\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `cherry-table-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    App.toast('✓ Excel (.csv) फाईल डाऊनलोड झाली!');
+  },
+
+  /* ==========================================================================
+     9. ONE-CLICK ENCRYPTED BACKUP & RESTORE (AES-GCM 256-bit + PBKDF2)
+     ========================================================================== */
+  _bufToB64(buf) {
+    const bytes = new Uint8Array(buf);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin);
+  },
+
+  _b64ToBuf(b64) {
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return bytes;
+  },
+
+  async _deriveAesKey(password, saltBytes) {
+    const enc = new TextEncoder();
+    const baseKey = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveKey']);
+    return crypto.subtle.deriveKey(
+      { name: 'PBKDF2', salt: saltBytes, iterations: 120000, hash: 'SHA-256' },
+      baseKey,
+      { name: 'AES-GCM', length: 256 },
+      false,
+      ['encrypt', 'decrypt']
+    );
+  },
+
+  async _aesEncryptJson(payloadObj, password) {
+    if (!window.crypto || !crypto.subtle) {
+      throw new Error('या ब्राउझरमध्ये Web Crypto encryption उपलब्ध नाही (HTTPS आवश्यक).');
+    }
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const key = await this._deriveAesKey(password, salt);
+    const plainBytes = new TextEncoder().encode(JSON.stringify(payloadObj));
+    const cipherBuf = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, plainBytes);
+    return {
+      cherryEncryptedBackup: true,
+      version: 2,
+      alg: 'AES-GCM-256-PBKDF2',
+      createdAt: new Date().toISOString(),
+      salt: this._bufToB64(salt),
+      iv: this._bufToB64(iv),
+      cipherText: this._bufToB64(cipherBuf)
+    };
+  },
+
+  async _aesDecryptJson(pkg, password) {
+    if (!window.crypto || !crypto.subtle) {
+      throw new Error('या ब्राउझरमध्ये Web Crypto decryption उपलब्ध नाही.');
+    }
+    const salt = this._b64ToBuf(pkg.salt);
+    const iv = this._b64ToBuf(pkg.iv);
+    const cipherBytes = this._b64ToBuf(pkg.cipherText);
+    const key = await this._deriveAesKey(password, salt);
+    const plainBuf = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, cipherBytes);
+    const text = new TextDecoder().decode(plainBuf);
+    return JSON.parse(text);
+  },
+
+  openEncryptedBackupModal() {
+    App.openModal('🔒 Export Encrypted Full Backup', `
+      <div style="font-size:12.5px;color:var(--text-secondary);margin-bottom:12px;line-height:1.45">
+        सर्व चॅट्स, Notebooks (टेक्स्ट सोर्सेसह), हिशोब, Offline Vault आणि सेटिंग्ज एका पासवर्ड-सुरक्षित (AES-256) फाईलमध्ये डाऊनलोड करा. नवीन फोनवर हाच पासवर्ड टाकून सर्व डेटा परत मिळेल.
+      </div>
+      <div class="field">
+        <label>Backup Password (किमान ४ अक्षरे/अंक)</label>
+        <input id="enc-bak-pass" type="password" class="input" placeholder="तुमचा गुप्त पासवर्ड टाका..." />
+      </div>
+      <div class="field">
+        <label>Confirm Password (पुन्हा टाका)</label>
+        <input id="enc-bak-pass2" type="password" class="input" placeholder="पासवर्ड पुन्हा टाका..." />
+      </div>
+      <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;margin-bottom:12px;cursor:pointer">
+        <input id="enc-bak-keys" type="checkbox" style="width:16px;height:16px;accent-color:var(--accent)" />
+        <span>माझ्या API Keys सुद्धा एन्क्रिप्टेड बॅकअपमध्ये सेव्ह करा</span>
+      </label>
+      <button type="button" class="btn btn-primary btn-block" onclick="ProTools.runEncryptedExport()">🔒 Encrypt &amp; Download Backup</button>
+    `);
+    setTimeout(() => document.getElementById('enc-bak-pass')?.focus(), 60);
+  },
+
+  async runEncryptedExport() {
+    const p1 = (document.getElementById('enc-bak-pass')?.value || '').trim();
+    const p2 = (document.getElementById('enc-bak-pass2')?.value || '').trim();
+    const includeKeys = Boolean(document.getElementById('enc-bak-keys')?.checked);
+    if (p1.length < 4) return App.toast('पासवर्ड किमान ४ अक्षरांचा असावा.');
+    if (p1 !== p2) return App.toast('दोन्ही पासवर्ड सारखे नाहीत — पुन्हा तपासा.');
+
+    try {
+      const stateCopy = JSON.parse(JSON.stringify(Store.state));
+      if (!includeKeys && stateCopy.api) {
+        stateCopy.api.primaryKey = '';
+        stateCopy.api.secondaryKey = '';
+        stateCopy.api.openRouterKey = '';
+      }
+
+      // Include Offline Vault & Notebook text sources from IndexedDB (skip huge raw binaries > 2MB per item)
+      const vaultItems = await MediaDB.getAll('vault').catch(() => []);
+      const rawBlobs = await MediaDB.getAll('blobs').catch(() => []);
+      const safeBlobs = rawBlobs.filter((b) => {
+        if (b && b.text && !b.base64) return true;
+        if (b && b.base64 && b.base64.length < 1500000) return true;
+        return false;
+      });
+
+      const bundle = {
+        cherryFullBundle: true,
+        exportedAt: new Date().toISOString(),
+        state: stateCopy,
+        vault: vaultItems,
+        blobs: safeBlobs
+      };
+
+      const encryptedPkg = await this._aesEncryptJson(bundle, p1);
+      SettingsUI._downloadJson(encryptedPkg, `cherry-ai-encrypted-backup-${new Date().toISOString().slice(0, 10)}.json`);
+      App.closeModal();
+      App.toast(`🔒 Encrypted Backup तयार! (${stateCopy.chats.length} चॅट्स, ${stateCopy.notebooks.length} नोटबुक्स, ${vaultItems.length} Vault नोंदी)`, 4500);
+    } catch (err) {
+      App.toast(`Backup एरर: ${err.message}`, 4500);
+    }
+  },
+
+  _pendingEncryptedPkg: null,
+
+  promptDecryptAndRestore(pkg) {
+    this._pendingEncryptedPkg = pkg;
+    App.openModal('🔓 Restore Encrypted Backup', `
+      <div style="font-size:12.5px;color:var(--text-secondary);margin-bottom:12px;line-height:1.45">
+        ही फाईल पासवर्डने सुरक्षित (AES-256 Encrypted) आहे. डेटा रिस्टोअर करण्यासाठी बॅकअप घेताना ठेवलेला पासवर्ड टाका:
+      </div>
+      <div class="field">
+        <label>Backup Password</label>
+        <input id="dec-bak-pass" type="password" class="input" placeholder="तुमचा बॅकअप पासवर्ड टाका..." onkeydown="if(event.key==='Enter')ProTools.confirmDecryptAndRestore()" />
+      </div>
+      <button type="button" class="btn btn-primary btn-block" onclick="ProTools.confirmDecryptAndRestore()">🔓 Unlock &amp; Restore Workspace</button>
+    `);
+    setTimeout(() => document.getElementById('dec-bak-pass')?.focus(), 60);
+  },
+
+  async confirmDecryptAndRestore() {
+    const pkg = this._pendingEncryptedPkg;
+    const pass = (document.getElementById('dec-bak-pass')?.value || '').trim();
+    if (!pkg || !pass) return App.toast('आधी पासवर्ड टाका.');
+
+    try {
+      const decrypted = await this._aesDecryptJson(pkg, pass);
+      const restoredState = decrypted.cherryFullBundle ? decrypted.state : decrypted;
+      if (!restoredState || !restoredState.settings || !Array.isArray(restoredState.chats)) {
+        throw new Error('अवैध बॅकअप डेटा.');
+      }
+
+      const keepPrimary = Store.state.api.primaryKey;
+      const keepSecondary = Store.state.api.secondaryKey;
+      const keepOR = Store.state.api.openRouterKey;
+
+      Store.state = { ...createDefaultState(), ...restoredState };
+      if (!Store.state.api.primaryKey) Store.state.api.primaryKey = keepPrimary;
+      if (!Store.state.api.secondaryKey) Store.state.api.secondaryKey = keepSecondary;
+      if (!Store.state.api.openRouterKey) Store.state.api.openRouterKey = keepOR;
+      Store.save();
+
+      if (Array.isArray(decrypted.vault)) {
+        for (const v of decrypted.vault) {
+          if (v && v.id) await MediaDB.put('vault', v).catch(() => {});
+        }
+      }
+      if (Array.isArray(decrypted.blobs)) {
+        for (const b of decrypted.blobs) {
+          if (b && b.id) await MediaDB.put('blobs', b).catch(() => {});
+        }
+      }
+
+      this._pendingEncryptedPkg = null;
+      await this._loadVaultIndex();
+      App.closeModal();
+      App.applyTheme();
+      App.renderProfileBadge();
+      ChatUI.renderSidebarChats();
+      KnowledgeUI.renderSidebarNotebooks();
+      SettingsUI.render('activity');
+      App.toast('✓ Encrypted Backup मधून संपूर्ण डेटा यशस्वीरीत्या रिस्टोअर झाला!', 4500);
+    } catch (err) {
+      App.toast('❌ पासवर्ड चुकीचा आहे किंवा फाईल खराब झाली आहे.', 4200);
+    }
   }
 };

@@ -715,6 +715,7 @@ Return ONLY a valid JSON array of objects with exact keys "speaker" ("Host 1" or
     try {
       const rawReply = await GeminiAPI.generateContent({
         contents: [{ role: 'user', parts: [...srcParts, { text: prompt }] }],
+        presetOverride: GeminiAPI.resolveNotebookPreset(),
         systemInstruction: 'Output ONLY valid JSON array with {"speaker","text"} items grounded strictly in the provided sources. Never wrap in markdown code fences.'
       });
 
@@ -996,12 +997,15 @@ Return ONLY a valid JSON array of objects with exact keys "speaker" ("Host 1" or
             <button class="icon-btn" onclick="App.openSidebar()"><i data-lucide="menu"></i></button>
             <span class="top-bar-title">Notebooks</span>
           </div>
+          <div class="top-bar-right">
+            <a class="nb-official-btn" href="https://notebooklm.google.com/" target="_blank" rel="noopener noreferrer">Open Official Google NotebookLM ↗</a>
+          </div>
         </header>
         <div class="page-scroll" style="text-align:center;padding-top:48px">
           <p style="color:var(--text-secondary)">Create a notebook to chat strictly from your PDFs, notes, web links &amp; YouTube videos.</p>
           <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:14px">
             <button class="btn btn-primary" onclick="KnowledgeUI.openNewNotebookModal()">+ New Notebook</button>
-            <a class="btn btn-secondary" href="https://notebooklm.google.com/" target="_blank" rel="noopener noreferrer" style="text-decoration:none">Official NotebookLM ↗</a>
+            <a class="btn btn-secondary" href="https://notebooklm.google.com/" target="_blank" rel="noopener noreferrer" style="text-decoration:none">Open Official Google NotebookLM ↗</a>
           </div>
         </div>`;
       App.refreshIcons();
@@ -1013,21 +1017,30 @@ Return ONLY a valid JSON array of objects with exact keys "speaker" ("Host 1" or
     else if (this.nbTab === 'chat') bodyHtml = this._renderNbChat(nb);
     else bodyHtml = this._renderNbStudio(nb);
 
+    const nbCostPref = Store.state.settings?.notebook?.costSaverModel || 'hydrogen';
+    const nbModelObj = GeminiAPI.resolvePreset(nbCostPref === 'main' ? null : nbCostPref);
+    const nbModelLabel = nbCostPref === 'main' ? `${nbModelObj.shortLabel} (Main)` : `${nbModelObj.shortLabel} (${nbModelObj.tier === 'Free' ? 'Free' : 'Low Cost'})`;
+
     pane.innerHTML = `
       <header class="top-bar">
         <div class="top-bar-left">
           <button class="icon-btn" onclick="App.openSidebar()"><i data-lucide="menu"></i></button>
-          <span class="top-bar-title">${MD.escapeHtml(nb.title)}</span>
+          <span class="top-bar-title" style="max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${MD.escapeHtml(nb.title)}</span>
         </div>
-        <div class="top-bar-right" style="display:flex;align-items:center;gap:4px">
-          <a class="icon-btn" href="https://notebooklm.google.com/" target="_blank" rel="noopener noreferrer" title="Open Official Google NotebookLM">
-            <i data-lucide="external-link" style="color:var(--accent)"></i>
+        <div class="top-bar-right" style="display:flex;align-items:center;gap:6px">
+          <a class="nb-official-btn" href="https://notebooklm.google.com/" target="_blank" rel="noopener noreferrer" title="Open Official Google NotebookLM">
+            Open Official Google NotebookLM ↗
           </a>
           <button class="icon-btn" title="Delete notebook" onclick="KnowledgeUI.deleteNotebook('${nb.id}')">
             <i data-lucide="trash-2" style="color:var(--danger)"></i>
           </button>
         </div>
       </header>
+
+      <div class="nb-costsaver-bar">
+        <span>⚡ Cost-Saver Model: <strong>${MD.escapeHtml(nbModelLabel)}</strong></span>
+        <button type="button" onclick="App.navigate('settings','notebook_settings')">Change</button>
+      </div>
 
       ${this._renderNbAudioSection(nb)}
 
@@ -1506,6 +1519,7 @@ Return ONLY a valid JSON array of objects with exact keys "speaker" ("Host 1" or
           return `<div class="msg-row-ai">
                <div class="ai-meta"><span class="sparkle-dot" style="width:10px;height:10px"></span><span>Notebook Grounded • [1] [2] Citations</span></div>
                <div class="ai-body">${MD.render(m.text)}${citeHtml}</div>
+               ${m.usage ? `<div class="ai-usage-strip" onclick="App.navigate('settings','usage')"><span>🪙 ${(m.usage.inputTokens || 0).toLocaleString()} in &bull; ${(m.usage.outputTokens || 0).toLocaleString()} out</span><span class="ai-usage-cost ${m.usage.isFree ? 'free' : ''}">${m.usage.isFree ? '₹0.00 (Free)' : '~₹' + (m.usage.costInr < 0.01 ? m.usage.costInr.toFixed(4) : m.usage.costInr.toFixed(2))}</span><span>(${MD.escapeHtml(m.usage.shortLabel || '')})</span></div>` : ''}
                <div class="ai-actions">
                  <button class="ai-action-btn tts-btn" onclick="Voice.speak(decodeURIComponent('${encodeURIComponent(m.text)}'), 'nb_${i}', this)"><i data-lucide="volume-2"></i><span>Read</span></button>
                  <button class="ai-action-btn" onclick="ChatUI.copyMsg('${encodeURIComponent(m.text)}')"><i data-lucide="copy"></i><span>Copy</span></button>
@@ -1576,8 +1590,10 @@ RULES:
 1. Answer ONLY using verifiable facts explicitly present in the attached numbered sources ([1], [2], etc.). NEVER use outside knowledge or guess.
 2. Place inline numeric source citations like [1], [2], or [1][2] right after every factual claim or sentence.
 3. If the answer is NOT found in the selected sources, clearly state in the user's language that the selected sources do not contain this information.`;
-      const reply = await GeminiAPI.generateContent({ contents, systemInstruction: sys });
-      nb.messages.push({ role: 'model', text: reply, citations, ts: Date.now() });
+      GeminiAPI.lastUsage = null;
+      const nbPreset = GeminiAPI.resolveNotebookPreset();
+      const reply = await GeminiAPI.generateContent({ contents, systemInstruction: sys, presetOverride: nbPreset });
+      nb.messages.push({ role: 'model', text: reply, citations, usage: GeminiAPI.lastUsage ? { ...GeminiAPI.lastUsage } : null, ts: Date.now() });
     } catch (err) {
       nb.messages.push({ role: 'model', text: `**Error:** ${err.message}`, ts: Date.now() });
     } finally {
@@ -1679,6 +1695,7 @@ RULES:
     try {
       const reply = await GeminiAPI.generateContent({
         contents: [{ role: 'user', parts: [...srcParts, { text: prompts[type] }] }],
+        presetOverride: GeminiAPI.resolveNotebookPreset(),
         systemInstruction: 'Stay strictly grounded in the attached sources.'
       });
       if (!nb.studio) nb.studio = {};

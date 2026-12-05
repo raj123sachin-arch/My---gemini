@@ -144,8 +144,10 @@ function createDefaultState() {
         directAudio: true,
         liveAutoLoop: true
       },
+      autoPersonaEnabled: true,
       notebook: {
-        defaultLang: 'Marathi'
+        defaultLang: 'Marathi',
+        costSaverModel: 'hydrogen'
       },
       cloudSync: {
         enabled: false,
@@ -170,6 +172,7 @@ function createDefaultState() {
           hisob: true,
           earth: true,
           notebooklm: true,
+          council: true,
           youtube: false,
           maps: true,
           gmail: false,
@@ -197,7 +200,20 @@ function createDefaultState() {
       weekStart: today,
       weekCount: 0,
       weeklyLimit: 500,
-      totalCount: 0
+      totalCount: 0,
+      todayInputTokens: 0,
+      todayOutputTokens: 0,
+      todayCostInr: 0,
+      totalInputTokens: 0,
+      totalOutputTokens: 0,
+      totalCostInr: 0,
+      byModel: {},
+      ratesInr: {
+        carbon: { in: 215, out: 1280 },
+        argon: { in: 110, out: 680 },
+        neon: { in: 45, out: 215 },
+        hydrogen: { in: 0, out: 0 }
+      }
     },
     chats: [], // { id, title, pinned, unread, updatedAt, gemId, mode, messages: [] }
     activeChatId: null,
@@ -325,6 +341,20 @@ const Store = {
     if (legacyPresetMap[this.state.settings.tasks.defaultModel]) {
       this.state.settings.tasks.defaultModel = legacyPresetMap[this.state.settings.tasks.defaultModel];
     }
+    if (typeof this.state.settings.autoPersonaEnabled === 'undefined') {
+      this.state.settings.autoPersonaEnabled = true;
+    }
+    if (!this.state.settings.notebook) this.state.settings.notebook = { defaultLang: 'Marathi', costSaverModel: 'hydrogen' };
+    if (!this.state.settings.notebook.costSaverModel) this.state.settings.notebook.costSaverModel = 'hydrogen';
+    if (!this.state.usage.ratesInr) {
+      this.state.usage.ratesInr = {
+        carbon: { in: 215, out: 1280 },
+        argon: { in: 110, out: 680 },
+        neon: { in: 45, out: 215 },
+        hydrogen: { in: 0, out: 0 }
+      };
+    }
+    if (!this.state.usage.byModel) this.state.usage.byModel = {};
     this.rolloverUsageDates();
   },
   save() {
@@ -343,6 +373,9 @@ const Store = {
     if (this.state.usage.todayDate !== today) {
       this.state.usage.todayDate = today;
       this.state.usage.todayCount = 0;
+      this.state.usage.todayInputTokens = 0;
+      this.state.usage.todayOutputTokens = 0;
+      this.state.usage.todayCostInr = 0;
     }
     const weekStart = new Date(this.state.usage.weekStart || today);
     const diffDays = (Date.now() - weekStart.getTime()) / (1000 * 60 * 60 * 24);
@@ -351,12 +384,73 @@ const Store = {
       this.state.usage.weekCount = 0;
     }
   },
-  trackUsage() {
+  getModelPresetKey(modelName = '') {
+    const low = String(modelName || '').toLowerCase();
+    if (low.includes('carbon') || low.includes('pro') || low.includes('ultra')) return 'carbon';
+    if (low.includes('argon')) return 'argon';
+    if (low.includes('hydrogen') || low.includes('lite') || low.includes('free')) return 'hydrogen';
+    if (low.includes('neon') || low.includes('flash')) return 'neon';
+    return Store.state.api?.modelPreset || 'neon';
+  },
+  getModelRatesInr(modelName = '') {
+    const key = this.getModelPresetKey(modelName);
+    const defaults = {
+      carbon: { in: 215, out: 1280 },
+      argon: { in: 110, out: 680 },
+      neon: { in: 45, out: 215 },
+      hydrogen: { in: 0, out: 0 }
+    };
+    const r = this.state.usage?.ratesInr?.[key] || defaults[key] || defaults.neon;
+    return { key, in: Number(r.in) || 0, out: Number(r.out) || 0 };
+  },
+  trackUsage(meta = null) {
     this.rolloverUsageDates();
-    this.state.usage.todayCount += 1;
-    this.state.usage.weekCount += 1;
-    this.state.usage.totalCount += 1;
+    const u = this.state.usage;
+    u.todayCount = (u.todayCount || 0) + 1;
+    u.weekCount = (u.weekCount || 0) + 1;
+    u.totalCount = (u.totalCount || 0) + 1;
+
+    let summary = null;
+    if (meta && typeof meta === 'object') {
+      const model = String(meta.model || GeminiAPI.resolveModel());
+      const inTok = Math.max(0, Math.round(Number(meta.inputTokens) || 0));
+      const outTok = Math.max(0, Math.round(Number(meta.outputTokens) || 0));
+      const thoughtTok = Math.max(0, Math.round(Number(meta.thoughtTokens) || 0));
+      const rate = this.getModelRatesInr(model);
+      const costInr = ((inTok / 1000000) * rate.in) + (((outTok + thoughtTok) / 1000000) * rate.out);
+
+      u.todayInputTokens = (u.todayInputTokens || 0) + inTok;
+      u.todayOutputTokens = (u.todayOutputTokens || 0) + outTok + thoughtTok;
+      u.todayCostInr = Number(((u.todayCostInr || 0) + costInr).toFixed(6));
+      u.totalInputTokens = (u.totalInputTokens || 0) + inTok;
+      u.totalOutputTokens = (u.totalOutputTokens || 0) + outTok + thoughtTok;
+      u.totalCostInr = Number(((u.totalCostInr || 0) + costInr).toFixed(6));
+
+      if (!u.byModel) u.byModel = {};
+      if (!u.byModel[rate.key]) {
+        u.byModel[rate.key] = { calls: 0, inTokens: 0, outTokens: 0, costInr: 0 };
+      }
+      u.byModel[rate.key].calls += 1;
+      u.byModel[rate.key].inTokens += inTok;
+      u.byModel[rate.key].outTokens += outTok + thoughtTok;
+      u.byModel[rate.key].costInr = Number((u.byModel[rate.key].costInr + costInr).toFixed(6));
+
+      const presetObj = MODEL_PRESETS[rate.key];
+      summary = {
+        model,
+        presetKey: rate.key,
+        shortLabel: presetObj ? presetObj.shortLabel : model,
+        inputTokens: inTok,
+        outputTokens: outTok + thoughtTok,
+        thoughtTokens: thoughtTok,
+        totalTokens: inTok + outTok + thoughtTok,
+        costInr,
+        isFree: rate.in === 0 && rate.out === 0,
+        estimated: Boolean(meta.estimated)
+      };
+    }
     this.save();
+    return summary;
   },
   uid(prefix = 'id') {
     return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
@@ -721,8 +815,50 @@ const GeminiAPI = {
     return this.resolvePreset(presetOverride).model;
   },
 
+  lastUsage: null,
+
   resolveLiveModel() {
     return (Store.state.api.liveModel || 'gemini-3.8-live').trim();
+  },
+
+  resolveNotebookPreset() {
+    const pref = Store.state.settings?.notebook?.costSaverModel || 'hydrogen';
+    if (pref === 'main') return null;
+    if (MODEL_PRESETS[pref] && !MODEL_PRESETS[pref].isLiveOnly) return pref;
+    return 'hydrogen';
+  },
+
+  _estimateInputTokens(contents, systemStr = '') {
+    let chars = String(systemStr || '').length;
+    try {
+      for (const c of (contents || [])) {
+        for (const p of (c.parts || [])) {
+          if (typeof p.text === 'string') chars += p.text.length;
+          else if (p.inlineData) chars += 1200;
+          else if (p.fileData) chars += 2400;
+        }
+      }
+    } catch (_) {}
+    return Math.max(12, Math.ceil(chars / 4));
+  },
+
+  _recordUsageFromApi(model, usageMeta, contents, systemStr, outText, thoughtText = '') {
+    const hasReal = usageMeta && (Number(usageMeta.promptTokenCount) > 0 || Number(usageMeta.candidatesTokenCount) > 0);
+    const inputTokens = hasReal ? Number(usageMeta.promptTokenCount || 0) : this._estimateInputTokens(contents, systemStr);
+    const outputTokens = hasReal
+      ? Number(usageMeta.candidatesTokenCount || 0)
+      : Math.max(4, Math.ceil(String(outText || '').length / 4));
+    const thoughtTokens = hasReal
+      ? Number(usageMeta.thoughtsTokenCount || 0)
+      : Math.ceil(String(thoughtText || '').length / 4);
+    this.lastUsage = Store.trackUsage({
+      model,
+      inputTokens,
+      outputTokens,
+      thoughtTokens,
+      estimated: !hasReal
+    });
+    return this.lastUsage;
   },
 
   getThinkingLevelForModel(model) {
@@ -968,15 +1104,17 @@ const GeminiAPI = {
             });
             const retryData = await retryRes.json();
             if (retryRes.ok) {
-              Store.trackUsage();
-              return this._extractText(retryData);
+              const outTxt = this._extractText(retryData);
+              this._recordUsageFromApi(model, retryData?.usageMetadata, contents, fullSystem, outTxt);
+              return outTxt;
             }
           }
           throw new Error(msg);
         }
 
-        Store.trackUsage();
-        return this._extractText(data);
+        const outTxt = this._extractText(data);
+        this._recordUsageFromApi(model, data?.usageMetadata, contents, fullSystem, outTxt);
+        return outTxt;
       } catch (err) {
         lastErr = err;
         if (i + 1 < keys.length) continue;
@@ -1185,12 +1323,14 @@ const GeminiAPI = {
         let buffer = '';
         let fullText = '';
         let fullThought = '';
+        let streamUsageMeta = null;
         const seenUrls = new Set();
         const sources = [];
 
         const processEventJson = (jsonStr) => {
           try {
             const data = JSON.parse(jsonStr);
+            if (data?.usageMetadata) streamUsageMeta = data.usageMetadata;
             const cand = data?.candidates?.[0];
             if (!cand) return;
             const parts = cand?.content?.parts || [];
@@ -1277,7 +1417,7 @@ const GeminiAPI = {
         } catch (streamErr) {
           if (streamErr?.name === 'AbortError') {
             if (fullText.trim()) {
-              Store.trackUsage();
+              this._recordUsageFromApi(model, streamUsageMeta, contents, fullSystem, fullText, fullThought);
               return fullText.trim();
             }
             throw streamErr;
@@ -1290,7 +1430,7 @@ const GeminiAPI = {
           finalOut += `\n\n---\n**🌐 Sources:**\n${sources.join('\n')}`;
           if (onChunk) onChunk(finalOut);
         }
-        Store.trackUsage();
+        this._recordUsageFromApi(model, streamUsageMeta, contents, fullSystem, finalOut, fullThought);
         return finalOut;
       } catch (err) {
         if (err?.name === 'AbortError') throw err;
@@ -1657,7 +1797,10 @@ const MD = {
               `<div class="cherry-chart-box" data-chart-id="${chartId}" data-chart-b64="${payloadB64}">
                 <div class="cherry-chart-head">
                   <span class="cherry-chart-title">📊 ${titleText}</span>
-                  <button type="button" class="ai-action-btn" onclick="ChartEngine.download('${chartId}')">PNG ↓</button>
+                  <div style="display:flex;gap:6px">
+                    <button type="button" class="ai-action-btn" onclick="ChartEngine.downloadCsv('${chartId}')">Excel (.csv)</button>
+                    <button type="button" class="ai-action-btn" onclick="ChartEngine.download('${chartId}')">PNG ↓</button>
+                  </div>
                 </div>
                 <div class="cherry-chart-body">
                   <canvas id="${chartId}" class="cherry-chart-canvas"></canvas>
@@ -1697,10 +1840,18 @@ const MD = {
     let inOl = false;
     let inTable = false;
 
+    let curTableId = '';
+    const closeTable = () => {
+      if (inTable) {
+        html += `</tbody></table></div><div class="cherry-table-chart-slot" id="slot-${curTableId}"></div></div>`;
+        inTable = false;
+        curTableId = '';
+      }
+    };
     const closeLists = () => {
       if (inUl) { html += '</ul>'; inUl = false; }
       if (inOl) { html += '</ol>'; inOl = false; }
-      if (inTable) { html += '</tbody></table>'; inTable = false; }
+      closeTable();
     };
 
     for (let i = 0; i < lines.length; i++) {
@@ -1718,14 +1869,14 @@ const MD = {
         if (cells.every((c) => /^[-:]+$/.test(c))) continue;
         if (!inTable) {
           inTable = true;
-          html += `<table><thead><tr>${cells.map((c) => `<th>${c}</th>`).join('')}</tr></thead><tbody>`;
+          curTableId = 'tbl_' + Math.random().toString(36).slice(2, 9);
+          html += `<div class="cherry-table-wrap" data-table-id="${curTableId}"><div class="cherry-table-bar"><span>📊 Data Table</span><div class="cherry-table-actions"><button type="button" class="ai-action-btn" onclick="ProTools.plotTableChart('${curTableId}', 'bar')">📊 Graph</button><button type="button" class="ai-action-btn" onclick="ProTools.exportTableCsv('${curTableId}')">📥 Download Excel (.csv)</button></div></div><div class="cherry-table-scroll"><table id="${curTableId}"><thead><tr>${cells.map((c) => `<th>${c}</th>`).join('')}</tr></thead><tbody>`;
         } else {
           html += `<tr>${cells.map((c) => `<td>${c}</td>`).join('')}</tr>`;
         }
         continue;
       } else if (inTable) {
-        html += '</tbody></table>';
-        inTable = false;
+        closeTable();
       }
 
       if (/^###\s+(.+)/.test(line)) {
@@ -1881,6 +2032,31 @@ const ChartEngine = {
     a.download = `cherry-chart-${Date.now()}.png`;
     a.click();
     App.toast('✓ चार्ट PNG डाऊनलोड झाला!');
+  },
+
+  downloadCsv(cid) {
+    const box = document.querySelector(`.cherry-chart-box[data-chart-id="${cid}"]`);
+    if (!box || !box.dataset.chartB64) return App.toast('चार्ट डेटा सापडला नाही.');
+    try {
+      const spec = JSON.parse(decodeURIComponent(escape(atob(box.dataset.chartB64))));
+      const labels = spec.labels || [];
+      const datasets = spec.datasets || [];
+      const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+      const header = ['Label', ...datasets.map((d, i) => d.label || `Series ${i + 1}`)].map(esc).join(',');
+      const rows = labels.map((lbl, r) => [lbl, ...datasets.map((d) => d.data?.[r] ?? '')].map(esc).join(','));
+      const csv = '﻿' + [header, ...rows].join('
+');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `cherry-chart-${Date.now()}.csv`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      App.toast('✓ Excel (.csv) डाऊनलोड झाले!');
+    } catch (_) {
+      App.toast('CSV तयार करता आले नाही.');
+    }
   }
 };
 
