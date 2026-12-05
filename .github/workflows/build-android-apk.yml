@@ -29,6 +29,115 @@ jobs:
       - name: Prepare web assets into www/
         run: npm run prepare:www
 
+      - name: Inject Native Android TTS Bridge Shim into www/index.html
+        run: |
+          node << 'EOF'
+          const fs = require('fs');
+          const idxPath = 'www/index.html';
+          let html = fs.readFileSync(idxPath, 'utf8');
+          const ttsShim = [
+            '<script>',
+            '(function(){',
+            '  if (!window.AndroidTTS) return;',
+            '  function NativeUtterance(text) {',
+            '    this.text = String(text || "");',
+            '    this.lang = "mr-IN";',
+            '    this.voice = null;',
+            '    this.rate = 1;',
+            '    this.pitch = 1;',
+            '    this.volume = 1;',
+            '    this.onstart = null;',
+            '    this.onend = null;',
+            '    this.onerror = null;',
+            '  }',
+            '  window.SpeechSynthesisUtterance = NativeUtterance;',
+            '  var activeMap = {};',
+            '  var seq = 0;',
+            '  var synth = {',
+            '    speaking: false,',
+            '    pending: false,',
+            '    paused: false,',
+            '    onvoiceschanged: null,',
+            '    getVoices: function() {',
+            '      try {',
+            '        var raw = window.AndroidTTS.getVoicesJson();',
+            '        var arr = JSON.parse(raw || "[]");',
+            '        return Array.isArray(arr) ? arr : [];',
+            '      } catch (e) { return []; }',
+            '    },',
+            '    speak: function(utter) {',
+            '      if (!utter) return;',
+            '      var txt = String(utter.text || "").trim();',
+            '      if (!txt) {',
+            '        if (typeof utter.onend === "function") setTimeout(utter.onend, 0);',
+            '        return;',
+            '      }',
+            '      var id = "u_" + (++seq);',
+            '      activeMap[id] = utter;',
+            '      this.speaking = true;',
+            '      this.paused = false;',
+            '      try {',
+            '        if (typeof utter.onstart === "function") utter.onstart();',
+            '        var vName = (utter.voice && utter.voice.name) ? String(utter.voice.name) : "";',
+            '        var lang = String(utter.lang || (utter.voice && utter.voice.lang) || "mr-IN");',
+            '        var rate = Number(utter.rate) || 1.0;',
+            '        var pitch = Number(utter.pitch) || 1.0;',
+            '        window.AndroidTTS.speak(txt, lang, vName, rate, pitch, id);',
+            '      } catch (e) {',
+            '        delete activeMap[id];',
+            '        this.speaking = false;',
+            '        if (typeof utter.onerror === "function") utter.onerror(e);',
+            '      }',
+            '    },',
+            '    cancel: function() {',
+            '      activeMap = {};',
+            '      this.speaking = false;',
+            '      this.paused = false;',
+            '      try { window.AndroidTTS.stop(); } catch (e) {}',
+            '    },',
+            '    pause: function() {',
+            '      activeMap = {};',
+            '      this.speaking = false;',
+            '      this.paused = false;',
+            '      try { window.AndroidTTS.stop(); } catch (e) {}',
+            '    },',
+            '    resume: function() {',
+            '      this.paused = false;',
+            '    }',
+            '  };',
+            '  try {',
+            '    Object.defineProperty(window, "speechSynthesis", { value: synth, configurable: true, writable: true });',
+            '  } catch (e) {',
+            '    window.speechSynthesis = synth;',
+            '  }',
+            '  window.__androidTtsOnReady = function() {',
+            '    if (typeof synth.onvoiceschanged === "function") {',
+            '      try { synth.onvoiceschanged(); } catch (e) {}',
+            '    }',
+            '  };',
+            '  window.__androidTtsEvent = function(ev, id) {',
+            '    var u = activeMap[id];',
+            '    if (!u) return;',
+            '    delete activeMap[id];',
+            '    if (Object.keys(activeMap).length === 0) synth.speaking = false;',
+            '    if (ev === "end" && typeof u.onend === "function") {',
+            '      try { u.onend(); } catch (e) {}',
+            '    } else if (ev === "error" && typeof u.onerror === "function") {',
+            '      try { u.onerror({ error: "tts_error" }); } catch (e) {}',
+            '    }',
+            '  };',
+            '})();',
+            '</script>'
+          ].join('\n');
+          if (html.includes('<script src="./core.js"></script>')) {
+            html = html.replace('<script src="./core.js"></script>', ttsShim + '\n  <script src="./core.js"></script>');
+          } else {
+            html = html.replace('</body>', ttsShim + '\n</body>');
+          }
+          fs.writeFileSync(idxPath, html, 'utf8');
+          console.log('Native Android TTS Bridge shim injected into www/index.html');
+          EOF
+
       - name: Initialize & Sync Capacitor Android Platform
         run: |
           if [ ! -d "android" ]; then
@@ -121,7 +230,7 @@ jobs:
           console.log('Custom Lavanya AI icon applied successfully!');
           EOF
 
-      - name: Configure Native Permissions, Intents & Share Menu in AndroidManifest.xml
+      - name: Configure Native Permissions, TTS Service Query & Share Menu in AndroidManifest.xml
         run: |
           node << 'EOF'
           const fs = require('fs');
@@ -144,6 +253,7 @@ jobs:
           if (!xml.includes('<queries>')) {
             const queriesBlock = [
               '    <queries>',
+              '        <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>',
               '        <intent><action android:name="android.intent.action.DIAL" /><data android:scheme="tel" /></intent>',
               '        <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="https" /></intent>',
               '        <intent><action android:name="android.intent.action.SENDTO" /><data android:scheme="smsto" /></intent>',
@@ -153,6 +263,8 @@ jobs:
               ''
             ].join('\n');
             xml = xml.replace('</manifest>', queriesBlock + '</manifest>');
+          } else if (!xml.includes('android.intent.action.TTS_SERVICE')) {
+            xml = xml.replace('<queries>', '<queries>\n        <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>');
           }
           if (!xml.includes('android.intent.action.SEND')) {
             const shareIntent = [
@@ -171,10 +283,10 @@ jobs:
             xml = xml.replace('</activity>', shareIntent + '        </activity>');
           }
           fs.writeFileSync(mp, xml, 'utf8');
-          console.log('AndroidManifest.xml patched!');
+          console.log('AndroidManifest.xml patched with TTS_SERVICE query!');
           EOF
 
-      - name: Patch MainActivity for External Intents & 3-Layer Step-by-Step Back Button
+      - name: Patch MainActivity for Native Android TTS, External Intents & 3-Layer Back Button
         run: |
           node << 'EOF'
           const fs = require('fs');
@@ -187,19 +299,33 @@ jobs:
               'import android.content.Intent;',
               'import android.net.Uri;',
               'import android.os.Bundle;',
+              'import android.speech.tts.TextToSpeech;',
+              'import android.speech.tts.UtteranceProgressListener;',
+              'import android.speech.tts.Voice;',
+              'import android.webkit.JavascriptInterface;',
               'import android.webkit.WebResourceRequest;',
               'import android.webkit.WebView;',
               'import android.widget.Toast;',
               'import androidx.activity.OnBackPressedCallback;',
               'import com.getcapacitor.BridgeActivity;',
               'import com.getcapacitor.BridgeWebViewClient;',
+              'import java.util.Locale;',
+              'import java.util.Set;',
+              'import org.json.JSONArray;',
+              'import org.json.JSONObject;',
               '',
               'public class MainActivity extends BridgeActivity {',
               '    private long lastBackPressTime = 0;',
+              '    private TextToSpeech nativeTts = null;',
+              '    private volatile boolean ttsReady = false;',
               '',
               '    @Override',
               '    public void onCreate(Bundle savedInstanceState) {',
               '        super.onCreate(savedInstanceState);',
+              '        initNativeTts();',
+              '        if (this.bridge != null && this.bridge.getWebView() != null) {',
+              '            this.bridge.getWebView().addJavascriptInterface(new AndroidTTSBridge(), "AndroidTTS");',
+              '        }',
               '        handleShareIntent(getIntent());',
               '',
               '        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {',
@@ -264,6 +390,141 @@ jobs:
               '        });',
               '    }',
               '',
+              '    private void initNativeTts() {',
+              '        try {',
+              '            nativeTts = new TextToSpeech(getApplicationContext(), status -> {',
+              '                if (status == TextToSpeech.SUCCESS) {',
+              '                    ttsReady = true;',
+              '                    if (nativeTts != null) {',
+              '                        nativeTts.setOnUtteranceProgressListener(new UtteranceProgressListener() {',
+              '                            @Override',
+              '                            public void onStart(String utteranceId) {}',
+              '',
+              '                            @Override',
+              '                            public void onDone(String utteranceId) {',
+              '                                emitTtsEvent("end", utteranceId);',
+              '                            }',
+              '',
+              '                            @Override',
+              '                            public void onError(String utteranceId) {',
+              '                                emitTtsEvent("error", utteranceId);',
+              '                            }',
+              '',
+              '                            @Override',
+              '                            public void onError(String utteranceId, int errorCode) {',
+              '                                emitTtsEvent("error", utteranceId);',
+              '                            }',
+              '                        });',
+              '                    }',
+              '                    runOnUiThread(() -> {',
+              '                        if (MainActivity.this.bridge != null && MainActivity.this.bridge.getWebView() != null) {',
+              '                            MainActivity.this.bridge.getWebView().evaluateJavascript("window.__androidTtsOnReady && window.__androidTtsOnReady();", null);',
+              '                        }',
+              '                    });',
+              '                }',
+              '            });',
+              '        } catch (Exception ignored) {}',
+              '    }',
+              '',
+              '    private void emitTtsEvent(final String ev, final String utteranceId) {',
+              '        final String safeId = utteranceId != null ? utteranceId.replaceAll("[^a-zA-Z0-9_]", "") : "";',
+              '        runOnUiThread(() -> {',
+              '            if (MainActivity.this.bridge != null && MainActivity.this.bridge.getWebView() != null) {',
+              '                MainActivity.this.bridge.getWebView().evaluateJavascript("window.__androidTtsEvent && window.__androidTtsEvent(\x27" + ev + "\x27,\x27" + safeId + "\x27);", null);',
+              '            }',
+              '        });',
+              '    }',
+              '',
+              '    private class AndroidTTSBridge {',
+              '        @JavascriptInterface',
+              '        public boolean isReady() {',
+              '            return ttsReady && nativeTts != null;',
+              '        }',
+              '',
+              '        @JavascriptInterface',
+              '        public String getVoicesJson() {',
+              '            JSONArray arr = new JSONArray();',
+              '            if (!ttsReady || nativeTts == null) return "[]";',
+              '            try {',
+              '                Set<Voice> voices = nativeTts.getVoices();',
+              '                if (voices != null) {',
+              '                    for (Voice v : voices) {',
+              '                        if (v == null || v.getLocale() == null) continue;',
+              '                        String langTag = v.getLocale().toLanguageTag();',
+              '                        String low = langTag.toLowerCase();',
+              '                        if (!(low.startsWith("mr") || low.startsWith("hi") || low.startsWith("en"))) continue;',
+              '                        JSONObject o = new JSONObject();',
+              '                        o.put("name", v.getName());',
+              '                        o.put("lang", langTag);',
+              '                        o.put("localService", !v.isNetworkConnectionRequired());',
+              '                        arr.put(o);',
+              '                        if (arr.length() >= 60) break;',
+              '                    }',
+              '                }',
+              '            } catch (Exception ignored) {}',
+              '            return arr.toString();',
+              '        }',
+              '',
+              '        @JavascriptInterface',
+              '        public void speak(String text, String lang, String voiceName, float rate, float pitch, String utterId) {',
+              '            if (!ttsReady || nativeTts == null || text == null || text.trim().isEmpty()) {',
+              '                emitTtsEvent("error", utterId);',
+              '                return;',
+              '            }',
+              '            try {',
+              '                float r = Math.max(0.5f, Math.min(2.5f, rate > 0 ? rate : 1.0f));',
+              '                float p = Math.max(0.5f, Math.min(2.0f, pitch > 0 ? pitch : 1.0f));',
+              '                nativeTts.setSpeechRate(r);',
+              '                nativeTts.setPitch(p);',
+              '                boolean voiceSet = false;',
+              '                if (voiceName != null && !voiceName.trim().isEmpty()) {',
+              '                    Set<Voice> voices = nativeTts.getVoices();',
+              '                    if (voices != null) {',
+              '                        for (Voice v : voices) {',
+              '                            if (v != null && voiceName.equals(v.getName())) {',
+              '                                nativeTts.setVoice(v);',
+              '                                voiceSet = true;',
+              '                                break;',
+              '                            }',
+              '                        }',
+              '                    }',
+              '                }',
+              '                if (!voiceSet) {',
+              '                    String tag = (lang != null && !lang.trim().isEmpty()) ? lang.replace(\x27_\x27, \x27-\x27) : "mr-IN";',
+              '                    int res = nativeTts.setLanguage(Locale.forLanguageTag(tag));',
+              '                    if ((res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) && tag.toLowerCase().startsWith("mr")) {',
+              '                        res = nativeTts.setLanguage(Locale.forLanguageTag("hi-IN"));',
+              '                    }',
+              '                    if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {',
+              '                        nativeTts.setLanguage(Locale.US);',
+              '                    }',
+              '                }',
+              '                nativeTts.speak(text, TextToSpeech.QUEUE_FLUSH, null, utterId);',
+              '            } catch (Exception e) {',
+              '                emitTtsEvent("error", utterId);',
+              '            }',
+              '        }',
+              '',
+              '        @JavascriptInterface',
+              '        public void stop() {',
+              '            if (nativeTts != null) {',
+              '                try { nativeTts.stop(); } catch (Exception ignored) {}',
+              '            }',
+              '        }',
+              '    }',
+              '',
+              '    @Override',
+              '    public void onDestroy() {',
+              '        if (nativeTts != null) {',
+              '            try {',
+              '                nativeTts.stop();',
+              '                nativeTts.shutdown();',
+              '            } catch (Exception ignored) {}',
+              '            nativeTts = null;',
+              '        }',
+              '        super.onDestroy();',
+              '    }',
+              '',
               '    @Override',
               '    protected void onNewIntent(Intent intent) {',
               '        super.onNewIntent(intent);',
@@ -321,7 +582,7 @@ jobs:
               '}'
             ].join('\n');
             fs.writeFileSync(actFile, javaCode, 'utf8');
-            console.log('MainActivity.java updated with 3-layer step-by-step Back support!');
+            console.log('MainActivity.java updated with Native Android TTS + 3-layer Back support!');
           }
           EOF
 
