@@ -87,6 +87,66 @@ jobs:
             console.log(`Bundled ${fontMatches.length} KaTeX offline fonts.`);
           }
 
+          // Bundle real DM Sans geometric font (.woff2) OFFLINE into www/vendor/fonts/ so APK never falls back to narrow Roboto!
+          let dmCount = 0;
+          let dmCssOut = '';
+          const chromeUA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36';
+          try {
+            const gfUrl = 'https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&display=swap';
+            const gfCss = execSync(`curl -fsSL --retry 3 --max-time 20 -A "${chromeUA}" "${gfUrl}"`, { encoding: 'utf8' });
+            const woffUrls = [...new Set((gfCss.match(/https:\/\/fonts\.gstatic\.com\/[^)'"]+\.woff2/g) || []))];
+            let localCss = gfCss;
+            for (let wi = 0; wi < woffUrls.length; wi++) {
+              const u = woffUrls[wi];
+              const fname = `dm-sans-${wi}.woff2`;
+              const fDest = path.join(fontsDir, fname);
+              try {
+                execSync(`curl -fsSL --retry 2 --max-time 15 "${u}" -o "${fDest}"`, { stdio: 'ignore' });
+                if (fs.existsSync(fDest) && fs.statSync(fDest).size > 2000) {
+                  localCss = localCss.split(u).join('./fonts/' + fname);
+                  dmCount++;
+                }
+              } catch (_) {}
+            }
+            if (dmCount > 0) dmCssOut = localCss;
+          } catch (e) {
+            console.log('Google Fonts DM Sans fetch skipped, trying jsDelivr @fontsource fallback...');
+          }
+
+          if (dmCount === 0) {
+            // Bulletproof fallback: jsDelivr @fontsource/dm-sans static woff2 weights (400, 500, 600, 700)
+            const weights = [400, 500, 600, 700];
+            const rules = [];
+            for (const w of weights) {
+              const fname = `dm-sans-latin-${w}-normal.woff2`;
+              const fDest = path.join(fontsDir, fname);
+              const fUrl = `https://cdn.jsdelivr.net/npm/@fontsource/dm-sans/files/${fname}`;
+              try {
+                execSync(`curl -fsSL --retry 2 --max-time 15 "${fUrl}" -o "${fDest}"`, { stdio: 'ignore' });
+                if (fs.existsSync(fDest) && fs.statSync(fDest).size > 2000) {
+                  rules.push(`@font-face { font-family: 'DM Sans'; font-style: normal; font-weight: ${w}; font-display: swap; src: url('./fonts/${fname}') format('woff2'); }`);
+                  dmCount++;
+                }
+              } catch (_) {}
+            }
+            if (dmCount > 0) dmCssOut = rules.join('\n') + '\n';
+          }
+
+          if (dmCount > 0 && dmCssOut) {
+            fs.writeFileSync(path.join(vendorDir, 'dm-sans.css'), dmCssOut, 'utf8');
+            // Remove dead proprietary Google Sans CDN link so startup doesn't waste time on it
+            html = html.replace(/<link[^>]*family=Google\+Sans(?:&|:)[^>]*>\s*/gi, '');
+            if (!html.includes('./vendor/dm-sans.css')) {
+              html = html.replace(
+                '<link rel="stylesheet" href="./style.css" />',
+                '<link rel="stylesheet" href="./vendor/dm-sans.css" />\n  <link rel="stylesheet" href="./style.css" />'
+              );
+            }
+            console.log(`Bundled ${dmCount} offline DM Sans .woff2 font file(s) into www/vendor/fonts/!`);
+          } else {
+            console.warn('WARNING: Could not bundle offline DM Sans fonts during build.');
+          }
+
           fs.writeFileSync(idxPath, html, 'utf8');
           console.log(`Bundled ${bundled}/${assets.length} offline vendor libraries into www/vendor/!`);
           EOF
