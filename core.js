@@ -4149,10 +4149,10 @@ const App = {
            GEMINI-STYLE MINIMALIST HOME SCREEN & AMBIENT GLOW (v11)
            ============================================================== */
         #view-chat.is-home {
-          background: radial-gradient(125% 58% at 50% 106%, rgba(26, 54, 138, 0.44) 0%, rgba(12, 22, 58, 0.22) 45%, #000000 76%) !important;
+          background: radial-gradient(138% 66% at 50% 108%, rgba(36, 86, 218, 0.72) 0%, rgba(20, 48, 132, 0.38) 42%, rgba(8, 18, 52, 0.14) 68%, #000000 84%) !important;
         }
         [data-theme="light"] #view-chat.is-home {
-          background: radial-gradient(125% 55% at 50% 106%, rgba(26, 115, 232, 0.14) 0%, rgba(26, 115, 232, 0.04) 45%, #ffffff 78%) !important;
+          background: radial-gradient(135% 60% at 50% 106%, rgba(26, 115, 232, 0.20) 0%, rgba(26, 115, 232, 0.06) 45%, #ffffff 80%) !important;
         }
         #view-chat.is-home .top-bar {
           background: transparent !important;
@@ -4190,8 +4190,8 @@ const App = {
           filter: drop-shadow(0 0 14px rgba(96, 165, 250, 0.38));
         }
         .gem-greeting {
-          font-size: 27px; font-weight: 400; letter-spacing: -0.35px;
-          line-height: 1.3; color: #e8eaed; margin: 0; max-width: 340px;
+          font-size: 30px; font-weight: 400; letter-spacing: -0.3px;
+          line-height: 1.28; color: #eceff1; margin: 0; max-width: 360px;
         }
         /* Stage 1 Polish (v43): KaTeX Math, Highlight.js Code Colors, Drafts Switcher & Scroll Containment */
         .msg-row-ai, .msg-row-user {
@@ -4284,9 +4284,9 @@ const App = {
         }
         .gem-sugg-row {
           display: flex; align-items: center; gap: 16px; width: 100%;
-          padding: 11px 12px; border-radius: 14px; border: none;
-          background: transparent; color: #e8eaed; font-size: 15.5px; font-weight: 450;
-          text-align: left; cursor: pointer; transition: background 0.15s ease;
+          padding: 12px 12px; border-radius: 14px; border: none;
+          background: transparent; color: #E3E3E3; font-size: 16px; font-weight: 400;
+          letter-spacing: 0.008em; text-align: left; cursor: pointer; transition: background 0.15s ease;
         }
         .gem-sugg-row:active, .gem-sugg-row:hover {
           background: rgba(255, 255, 255, 0.06);
@@ -4298,30 +4298,33 @@ const App = {
           width: 22px; height: 22px; display: inline-flex; align-items: center;
           justify-content: center; color: #c4c7c5; flex-shrink: 0;
         }
+        .gem-sugg-icon svg { stroke-width: 1.5px !important; }
         [data-theme="light"] .gem-sugg-icon { color: #5f6368; }
         .gem-mode-tabs {
           display: flex; align-items: center; justify-content: center;
-          gap: 10px; margin-bottom: 12px;
+          gap: 12px; margin-bottom: 14px;
         }
         .gem-mode-tab {
-          padding: 6px 18px; border-radius: 999px; font-size: 14px; font-weight: 500;
-          border: 1px solid transparent; background: transparent;
-          color: #9aa0a6; cursor: pointer; transition: all 0.18s ease;
+          padding: 7px 21px; border-radius: 999px; font-size: 15.5px; font-weight: 500;
+          letter-spacing: 0.01em; border: 1px solid transparent; background: transparent;
+          color: #a8adb5; cursor: pointer; transition: all 0.18s ease;
         }
         .gem-mode-tab.active {
-          color: #f1f3f4; background: rgba(255, 255, 255, 0.08);
-          border-color: rgba(255, 255, 255, 0.15);
+          color: #f8f9fa; background: rgba(255, 255, 255, 0.11);
+          border-color: rgba(255, 255, 255, 0.18);
         }
         [data-theme="light"] .gem-mode-tab { color: #5f6368; }
         [data-theme="light"] .gem-mode-tab.active {
-          color: #1f1f1f; background: rgba(0, 0, 0, 0.07);
-          border-color: rgba(0, 0, 0, 0.14);
+          color: #1f1f1f; background: rgba(0, 0, 0, 0.08);
+          border-color: rgba(0, 0, 0, 0.16);
         }
         #view-chat .prompt-capsule {
-          border-radius: 28px !important;
+          min-height: 60px !important;
+          align-items: center !important;
+          border-radius: 32px !important;
           background: rgba(28, 29, 34, 0.92) !important;
-          border: 1px solid rgba(255, 255, 255, 0.08) !important;
-          padding: 7px 8px 7px 12px !important;
+          border: 1px solid rgba(255, 255, 255, 0.10) !important;
+          padding: 8px 10px 8px 12px !important;
         }
         [data-theme="light"] #view-chat .prompt-capsule {
           background: #f0f4f9 !important;

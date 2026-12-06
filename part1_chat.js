@@ -540,7 +540,7 @@ const ChatUI = {
     pane.innerHTML = `
       <header class="top-bar">
         <div class="top-bar-left">
-          <button class="icon-btn" title="Menu" onclick="App.openSidebar()"><i data-lucide="menu"></i></button>
+          <button class="icon-btn" title="Menu" onclick="App.openSidebar()"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="9.5" x2="20" y2="9.5"/><line x1="4" y1="14.5" x2="20" y2="14.5"/></svg></button>
           <button class="model-pill" onclick="${isOR ? 'App.openOpenRouterModal()' : 'ChatUI.openModelSelector()'}">
             <span>${MD.escapeHtml(pillTitle)}</span>
             <span class="model-sub">${MD.escapeHtml(pillSub)}</span>
@@ -574,7 +574,7 @@ const ChatUI = {
         <div id="magic-enhance-slot"></div>
         ${homeTabsHtml}
         <div class="prompt-capsule">
-          <button class="icon-btn sm" title="Add tools & files" onclick="ChatUI.openToolsSheet()"><i data-lucide="plus"></i></button>
+          <button class="icon-btn prompt-plus-btn" title="Add tools & files" onclick="ChatUI.openToolsSheet()"><i data-lucide="plus"></i></button>
           <textarea id="chat-input" class="prompt-textarea" rows="1" lang="mr" autocomplete="on" autocorrect="on" autocapitalize="sentences" spellcheck="true" enterkeyhint="enter" placeholder="${this.activeToolMode === 'images' ? 'Describe your image...' : 'Ask Lavanya'}" oninput="ChatUI.autoGrow(this)" onkeydown="ChatUI.handleKeydown(event)"></textarea>
           <button type="button" class="icon-btn sm magic-enhance-btn" id="btn-magic-enhance" title="Magic Prompt Enhancer (✨)" onclick="ProTools.enhancePrompt()"><i data-lucide="sparkles"></i></button>
           <button class="icon-btn sm mic-btn ${this.isRecording ? 'recording' : ''}" id="btn-mic" title="Voice input" onclick="ChatUI.toggleVoiceInput()"><i data-lucide="mic"></i></button>
@@ -1010,34 +1010,34 @@ ${prevText}` }] }],
     if (hr >= 5 && hr < 12) {
       slot = 'morning';
       pool = [
-        'शुभ प्रभात! आजची सुरुवात कशाने?',
         'Good morning! What’s the plan?',
-        'सकाळची सुरुवात — आज काय शोधायचंय?',
-        'Fresh morning, fresh ideas'
+        'Fresh morning, fresh ideas',
+        'Ready to start the day?',
+        'What should we explore today?'
       ];
     } else if (hr >= 12 && hr < 17) {
       slot = 'afternoon';
       pool = [
         'Ready when you are',
-        'दुपारची वेळ — काय काम काढायचंय?',
         'Where should we start?',
-        'बोल, आज काय करायचंय?'
+        'What’s on your mind today?',
+        'Let’s dive into something new'
       ];
     } else if (hr >= 17 && hr < 21) {
       slot = 'evening';
       pool = [
-        'संध्याकाळच्या वेळी काय नवीन सुचलंय?',
         'Evening thoughts? Let’s dive in',
-        'तयार आहे, विचार काय विचारायचंय!',
-        'What’s on your mind this evening?'
+        'What’s on your mind this evening?',
+        'Ready whenever you are',
+        'Let’s explore something new'
       ];
     } else {
       slot = 'night';
       pool = [
-        'निवांत वेळेत काही नवीन सुचलंय का?',
+        'Quiet hours, sharp thinking',
         'Late-night ideas? Let’s explore',
-        'रात्रीच्या शांततेत काय विचार चालू आहेत?',
-        'Quiet hours, sharp thinking'
+        'What’s on your mind tonight?',
+        'Ready when you are'
       ];
     }
 

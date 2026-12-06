@@ -136,7 +136,7 @@ button {
 .icon-btn:hover, .icon-btn:active { background: var(--bg-card-hover); }
 .icon-btn.sm { width: 32px; height: 32px; }
 .icon-btn svg { width: 20px; height: 20px; stroke-width: 1.55; }
-.sidebar .icon-btn svg { width: 21px; height: 21px; stroke-width: 1.45; }
+.sidebar .icon-btn svg { width: 21px; height: 21px; stroke-width: 1.5px !important; }
 .icon-btn.sm svg { width: 16px; height: 16px; }
 
 /* ===== SIDEBAR ===== */
@@ -280,7 +280,7 @@ button {
 .nav-item.active { background: rgba(255, 255, 255, 0.08); color: var(--text-primary); font-weight: 500; }
 [data-theme="light"] .nav-item.active { background: rgba(0, 0, 0, 0.06); color: var(--text-primary); }
 .nav-item[data-view="chat"].active { background: transparent; color: var(--text-primary); font-weight: 400; }
-.nav-item svg { width: 21px; height: 21px; flex-shrink: 0; stroke-width: 1.4; }
+.nav-item svg { width: 21px; height: 21px; flex-shrink: 0; stroke-width: 1.5px !important; }
 .nav-item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
 
 .sidebar-section { margin-top: 22px; }
@@ -377,7 +377,7 @@ button {
 }
 
 .profile-meta { min-width: 0; flex: 1; }
-.profile-name { font-size: 17px; font-weight: 500; letter-spacing: 0.006em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.profile-name { font-size: 17px; font-weight: 400; letter-spacing: 0.006em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .profile-sub { font-size: 13px; letter-spacing: 0.015em; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ===== TOP BAR ===== */
@@ -423,7 +423,7 @@ button {
   padding: 6px 8px;
   border-radius: 10px;
   font-size: 16.5px;
-  font-weight: 500;
+  font-weight: 400;
   color: var(--text-primary);
   max-width: 100%;
   min-width: 0;
@@ -704,7 +704,7 @@ button {
   width: 100%;
   max-width: 820px;
   margin: 0 auto;
-  padding: 6px 12px calc(10px + env(safe-area-inset-bottom));
+  padding: 8px 18px calc(14px + env(safe-area-inset-bottom));
   background: var(--bg-pure);
   flex-shrink: 0;
 }
@@ -783,18 +783,32 @@ button {
   border: none;
   outline: none;
   resize: none;
-  padding: 9px 6px;
-  max-height: 132px;
-  min-height: 40px;
-  font-size: 15px;
+  padding: 10px 8px;
+  max-height: 140px;
+  min-height: 46px;
+  font-size: 18.5px;
+  font-weight: 400;
   line-height: 1.4;
   color: var(--text-primary);
 }
-.prompt-textarea::placeholder { color: var(--text-secondary); }
+.prompt-textarea::placeholder {
+  color: var(--text-secondary);
+  font-size: 18.5px;
+  font-weight: 400;
+}
+.prompt-plus-btn {
+  width: 40px !important;
+  height: 40px !important;
+}
+.prompt-plus-btn svg {
+  width: 22px !important;
+  height: 22px !important;
+  stroke-width: 1.75px !important;
+}
 
 .prompt-send-btn {
-  width: 38px;
-  height: 38px;
+  width: 42px;
+  height: 42px;
   border-radius: 50%;
   background: var(--accent-solid);
   color: #fff;
