@@ -1550,15 +1550,9 @@ const ConnectorsEngine = {
       return { mode: 'search', declarations: [], forced: [] };
     }
 
-    const searchOn = ConnectorsStore.isEnabled('search');
-    if (!searchOn) {
-      return {
-        mode: 'functions',
-        declarations: activeFnIds.flatMap((id) => this._getDeclsForId(id)),
-        forced: []
-      };
-    }
-
+    // Only attach function declarations when the user's message actually matches a connector intent!
+    // (Previously, turning Google Search OFF dumped ALL tool schemas onto plain messages like "Hi",
+    // burning 3,200+ input tokens and disabling live SSE streaming.)
     const matchedIds = activeFnIds.filter((id) => this._intentPatterns[id]?.test(raw));
     if (matchedIds.length > 0) {
       return {
