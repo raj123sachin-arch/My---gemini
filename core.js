@@ -3212,6 +3212,8 @@ const App = {
       if (typeof StudioUI !== 'undefined') StudioUI.init();
       if (typeof ProTools !== 'undefined') ProTools.init();
 
+      this._ensureGeometricFont();
+      this._applyGeminiSidebarLayout();
       this.renderSearchPill();
       this.navigate('chat', null, { fromBack: true });
       this.initBackNavigation();
@@ -3237,6 +3239,82 @@ const App = {
       }
       console.error('App init error:', err?.message || 'init failed');
     }
+  },
+
+  _ensureGeometricFont() {
+    try {
+      // APK bundles ./vendor/dm-sans.css offline; on web/PWA add Google Fonts DM Sans link if missing
+      const hasLocal = document.querySelector('link[href*="dm-sans.css"]');
+      const hasOnline = document.querySelector('link[href*="family=DM+Sans"]');
+      if (!hasLocal && !hasOnline) {
+        const lk = document.createElement('link');
+        lk.rel = 'stylesheet';
+        lk.href = 'https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&display=swap';
+        document.head.appendChild(lk);
+      }
+    } catch (_) {}
+  },
+
+  _applyGeminiSidebarLayout() {
+    try {
+      const nav = document.querySelector('.sidebar-nav');
+      if (!nav || nav.dataset.geminiLayoutApplied === '1') return;
+      nav.dataset.geminiLayoutApplied = '1';
+
+      const items = Array.from(nav.querySelectorAll(':scope > .nav-item'));
+      if (items.length <= 5) return;
+
+      const primaryOrder = ['chat', 'library', 'images', 'scheduled', 'students'];
+      const primaryEls = [];
+      const extraEls = [];
+
+      for (const key of primaryOrder) {
+        const match = items.find((el) => {
+          const dv = (el.dataset.view || '').toLowerCase();
+          const oc = (el.getAttribute('onclick') || '').toLowerCase();
+          const txt = (el.textContent || '').trim().toLowerCase();
+          if (dv === key) return true;
+          if (key === 'chat' && (oc.includes('newchat') || txt === 'new chat')) return true;
+          if (txt === key) return true;
+          return false;
+        });
+        if (match && !primaryEls.includes(match)) primaryEls.push(match);
+      }
+
+      for (const el of items) {
+        if (!primaryEls.includes(el)) extraEls.push(el);
+      }
+
+      if (extraEls.length === 0) return;
+
+      nav.innerHTML = '';
+      for (const el of primaryEls) nav.appendChild(el);
+
+      const moreBtn = document.createElement('button');
+      moreBtn.type = 'button';
+      moreBtn.id = 'btn-sidebar-more';
+      moreBtn.className = 'nav-item sidebar-more-btn';
+      moreBtn.setAttribute('aria-expanded', 'false');
+      moreBtn.innerHTML = '<i data-lucide="more-horizontal"></i><span>More</span>';
+
+      const moreGroup = document.createElement('div');
+      moreGroup.id = 'sidebar-more-group';
+      moreGroup.className = 'sidebar-more-group hidden';
+      for (const el of extraEls) moreGroup.appendChild(el);
+
+      moreBtn.addEventListener('click', () => {
+        const willOpen = moreGroup.classList.contains('hidden');
+        moreGroup.classList.toggle('hidden', !willOpen);
+        moreBtn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+        moreBtn.innerHTML = willOpen
+          ? '<i data-lucide="chevron-up"></i><span>Less</span>'
+          : '<i data-lucide="more-horizontal"></i><span>More</span>';
+        this.refreshIcons();
+      });
+
+      nav.appendChild(moreBtn);
+      nav.appendChild(moreGroup);
+    } catch (_) {}
   },
 
   initBackNavigation() {
