@@ -200,6 +200,21 @@ jobs:
           console.log('Native Android TTS Bridge shim injected into www/index.html');
           EOF
 
+      - name: Ensure Native IME Support (captureInput=false) in capacitor.config.json
+        run: |
+          node << 'EOF'
+          const fs = require('fs');
+          if (fs.existsSync('capacitor.config.json')) {
+            const cfg = JSON.parse(fs.readFileSync('capacitor.config.json', 'utf8'));
+            cfg.android = cfg.android || {};
+            // captureInput:true breaks Marathi/Indic IME transliteration keyboards (Desh Keyboard, Gboard)
+            cfg.android.captureInput = false;
+            fs.writeFileSync('capacitor.config.json', JSON.stringify(cfg, null, 2) + '
+', 'utf8');
+            console.log('Set android.captureInput = false for native Marathi IME support!');
+          }
+          EOF
+
       - name: Initialize & Sync Capacitor Android Platform
         run: |
           if [ ! -d "android" ]; then
