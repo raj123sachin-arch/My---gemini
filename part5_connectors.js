@@ -1572,7 +1572,7 @@ const ConnectorsEngine = {
   },
 
   /* ---------- Dual-Engine @WebReader (Gemini url_context + Zero-CORS r.jina.ai Fallback) ---------- */
-  async runWebReader({ urls = [], userText = '', history = [], systemInstruction = '', onChunk = null, onStatus = null, signal = null }) {
+  async runWebReader({ urls = [], userText = '', history = [], systemInstruction = '', onChunk = null, onThought = null, onStatus = null, signal = null }) {
     const targetUrls = (urls && urls.length > 0) ? urls : this.extractUrls(userText);
     const cleanPrompt = String(userText || '').replace(/(^|\s)@(?:WebReader|Read|URL)\b/gi, '').trim();
     const cards = targetUrls.slice(0, 3).map((u) => {
@@ -1608,6 +1608,7 @@ const ConnectorsEngine = {
         systemInstruction: readerSystem,
         builtInTools: [{ url_context: {} }],
         onChunk,
+        onThought,
         signal
       });
       const cantAccess = /(cannot\s+access|unable\s+to\s+(?:access|browse|open|fetch)|do\s+not\s+have\s+access\s+to\s+(?:external|the)\s+(?:urls|websites|links)|वेबसाईट\s+उघडता\s+आली\s+नाही)/i.test(reply);
@@ -1646,6 +1647,7 @@ const ConnectorsEngine = {
       systemInstruction: readerSystem,
       useSearch: false,
       onChunk,
+      onThought,
       signal
     });
     return { text: reply2, toolCards: cards, toolsUsed: ['@WebReader (r.jina.ai)'] };
@@ -3283,7 +3285,7 @@ Return the latest available dates, APMC market names, variety (if available), Mi
   },
 
   /* ---------- Multi-Turn Gemini Function Calling Loop ---------- */
-  async runGeminiWithTools({ contents, systemInstruction = '', declarations = [], onStatus = null, signal = null }) {
+  async runGeminiWithTools({ contents, systemInstruction = '', declarations = [], onStatus = null, onThought = null, signal = null }) {
     const keys = GeminiAPI.getOrderedKeys();
     if (keys.length === 0) throw new Error('NO_API_KEY');
 
@@ -3296,6 +3298,8 @@ Return the latest available dates, APMC market names, variety (if available), Mi
     const workingContents = JSON.parse(JSON.stringify(contents || []));
     const collectedCards = [];
     const toolsUsed = [];
+    const collectedThoughts = [];
+    let lastUsageMeta = null;
 
     const callModelOnce = async () => {
       const payload = {
@@ -3333,8 +3337,16 @@ Return the latest available dates, APMC market names, variety (if available), Mi
 
     for (let round = 0; round < 3; round++) {
       const data = await callModelOnce();
+      if (data?.usageMetadata) lastUsageMeta = data.usageMetadata;
       const cand = data?.candidates?.[0];
       const parts = cand?.content?.parts || [];
+      const roundThoughts = parts
+        .filter((p) => p && p.thought && typeof p.text === 'string' && p.text.trim())
+        .map((p) => p.text.trim());
+      if (roundThoughts.length > 0) {
+        collectedThoughts.push(...roundThoughts);
+        if (typeof onThought === 'function') onThought(collectedThoughts.join('\n\n'));
+      }
       const fnCalls = parts.filter((p) => p.functionCall);
 
       if (fnCalls.length === 0) {
@@ -3343,7 +3355,11 @@ Return the latest available dates, APMC market names, variety (if available), Mi
           .map((p) => p.text)
           .join('\n')
           .trim() || 'No response text returned.';
-        return { text, toolCards: collectedCards, toolsUsed: [...new Set(toolsUsed)] };
+        const thoughtText = collectedThoughts.join('\n\n').trim();
+        if (typeof GeminiAPI !== 'undefined' && GeminiAPI._recordUsageFromApi) {
+          GeminiAPI._recordUsageFromApi(model, lastUsageMeta, workingContents, fullSystem, text, thoughtText);
+        }
+        return { text, thoughtText, toolCards: collectedCards, toolsUsed: [...new Set(toolsUsed)] };
       }
 
       workingContents.push({ role: 'model', parts });
@@ -3375,6 +3391,7 @@ Return the latest available dates, APMC market names, variety (if available), Mi
 
     return {
       text: 'टूल कॉल्स पूर्ण झाले, पण अंतिम उत्तर तयार होऊ शकले नाही.',
+      thoughtText: collectedThoughts.join('\n\n').trim(),
       toolCards: collectedCards,
       toolsUsed: [...new Set(toolsUsed)]
     };

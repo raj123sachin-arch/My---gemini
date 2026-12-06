@@ -577,7 +577,7 @@ const ChatUI = {
         ${homeTabsHtml}
         <div class="prompt-capsule">
           <button class="icon-btn sm" title="Add tools & files" onclick="ChatUI.openToolsSheet()"><i data-lucide="plus"></i></button>
-          <textarea id="chat-input" class="prompt-textarea" rows="1" placeholder="${this.activeToolMode === 'images' ? 'Describe your image...' : 'Ask Lavanya'}" oninput="ChatUI.autoGrow(this)" onkeydown="ChatUI.handleKeydown(event)"></textarea>
+          <textarea id="chat-input" class="prompt-textarea" rows="1" lang="mr" autocomplete="on" autocorrect="on" autocapitalize="sentences" spellcheck="true" enterkeyhint="enter" placeholder="${this.activeToolMode === 'images' ? 'Describe your image...' : 'Ask Lavanya'}" oninput="ChatUI.autoGrow(this)" onkeydown="ChatUI.handleKeydown(event)"></textarea>
           <button type="button" class="icon-btn sm magic-enhance-btn" id="btn-magic-enhance" title="Magic Prompt Enhancer (✨)" onclick="ProTools.enhancePrompt()"><i data-lucide="sparkles"></i></button>
           <button class="icon-btn sm mic-btn ${this.isRecording ? 'recording' : ''}" id="btn-mic" title="Voice input" onclick="ChatUI.toggleVoiceInput()"><i data-lucide="mic"></i></button>
           <button class="prompt-send-btn ${primaryBtnClass}" id="btn-send" data-mode="${primaryBtnMode}" title="${primaryBtnTitle}" onclick="ChatUI.handlePrimaryAction()">
@@ -588,8 +588,85 @@ const ChatUI = {
     `;
 
     App.refreshIcons();
+    this._attachFeedScrollWatcher();
+    if (!isHome) {
+      this._applyPostRenderScroll();
+    }
+  },
+
+  _userScrolledUp: false,
+  _scrollTimers: [],
+  _lastSentUserMsgId: null,
+  _lastScrollLockTs: 0,
+  _vvBound: false,
+
+  _clearScrollTimers() {
+    if (Array.isArray(this._scrollTimers)) {
+      for (const t of this._scrollTimers) clearTimeout(t);
+    }
+    this._scrollTimers = [];
+  },
+
+  _attachFeedScrollWatcher() {
     const feed = document.getElementById('chat-feed');
-    if (feed && !isHome) feed.scrollTop = feed.scrollHeight;
+    if (!feed) return;
+    let pointerActive = false;
+    const markPointer = () => { pointerActive = true; };
+    feed.addEventListener('touchstart', markPointer, { passive: true });
+    feed.addEventListener('wheel', markPointer, { passive: true });
+    feed.addEventListener('scroll', () => {
+      const distFromBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight;
+      if (distFromBottom <= 80) {
+        this._userScrolledUp = false;
+      } else if (pointerActive && (Date.now() - (this._lastScrollLockTs || 0) > 450)) {
+        this._userScrolledUp = true;
+      }
+    }, { passive: true });
+
+    if (!this._vvBound && typeof window !== 'undefined' && window.visualViewport) {
+      this._vvBound = true;
+      window.visualViewport.addEventListener('resize', () => {
+        if (!this._userScrolledUp && (this.isGenerating || (Date.now() - (this._lastScrollLockTs || 0) < 900))) {
+          this._scrollFeedNow(this._lastSentUserMsgId, false);
+        }
+      });
+    }
+  },
+
+  _scrollFeedNow(anchorUserMsgId = null, preferUserTopIfTall = false) {
+    const feed = document.getElementById('chat-feed');
+    if (!feed) return;
+    if (preferUserTopIfTall && anchorUserMsgId) {
+      const userEl = document.getElementById(`msg-row-${anchorUserMsgId}`);
+      if (userEl) {
+        const userTop = Math.max(0, userEl.offsetTop - 10);
+        const remainingH = feed.scrollHeight - userTop;
+        if (remainingH > feed.clientHeight - 24) {
+          feed.scrollTop = userTop;
+          return;
+        }
+      }
+    }
+    feed.scrollTop = feed.scrollHeight;
+  },
+
+  _applyPostRenderScroll(opts = {}) {
+    this._clearScrollTimers();
+    const anchorId = opts.anchorUserMsgId || this._lastSentUserMsgId || null;
+    const preferTop = Boolean(opts.preferUserTopIfTall);
+    if (this._userScrolledUp && !opts.force) return;
+    this._lastScrollLockTs = Date.now();
+    this._scrollFeedNow(anchorId, preferTop);
+    requestAnimationFrame(() => {
+      if (!this._userScrolledUp || opts.force) this._scrollFeedNow(anchorId, preferTop);
+    });
+    // Re-anchor across Android soft-keyboard dismiss & SVG/image layout reflow
+    this._scrollTimers.push(setTimeout(() => {
+      if (!this._userScrolledUp || opts.force) this._scrollFeedNow(anchorId, preferTop);
+    }, 120));
+    this._scrollTimers.push(setTimeout(() => {
+      if (!this._userScrolledUp || opts.force) this._scrollFeedNow(anchorId, preferTop);
+    }, 340));
   },
 
   _renderMessage(m, idx) {
@@ -621,8 +698,9 @@ const ChatUI = {
         `;
       }
 
+      const uId = m.id || `u_${idx}`;
       return `
-        <div class="msg-row-user">
+        <div class="msg-row-user" id="msg-row-${uId}">
           ${atts}
           ${m.text ? `<div class="user-bubble editable" title="Tap to Copy or Edit" onclick="ChatUI.openUserMsgMenu(${idx}, this, event)" oncontextmenu="ChatUI.openUserMsgMenu(${idx}, this, event)">${MD.escapeHtml(m.text)}</div>` : ''}
         </div>
@@ -652,18 +730,21 @@ const ChatUI = {
       ? ConnectorsEngine.renderToolCardsHtml(m.toolCards)
       : '';
 
+    const thoughtTokCount = Number(m.usage?.thoughtTokens || 0);
     const thoughtBlockHtml = (m.thoughtText && m.thoughtText.trim())
       ? `<details class="thinking-accordion" id="stream-thought-box-${msgId}" ${isStreamingThis && !m.text ? 'open' : ''}>
            <summary>
              <span class="thinking-sum-left">
                <i data-lucide="sparkles" style="width:14px;height:14px;color:#8ab4f8"></i>
-               <span>${isStreamingThis && !m.text ? 'Thinking...' : 'Show thinking'}</span>
+               <span>${isStreamingThis && !m.text ? 'विचार सुरू... (Thinking...)' : 'विचार प्रक्रिया पहा (Show thinking)'}</span>
              </span>
              <i data-lucide="chevron-down" class="thinking-chevron"></i>
            </summary>
            <div class="thinking-body" id="stream-thought-body-${msgId}">${MD.render(m.thoughtText)}</div>
          </details>`
-      : `<div id="stream-thought-slot-${msgId}"></div>`;
+      : (!isStreamingThis && thoughtTokCount > 0
+          ? `<div class="thinking-note-pill" title="मॉडेलने अंतर्गत विचार केला पण या API प्रतिसादात विचार सारांश पाठवला नाही">💭 अंतर्गत विचार: ${thoughtTokCount.toLocaleString()} tokens (सारांश उपलब्ध नाही)</div>`
+          : `<div id="stream-thought-slot-${msgId}"></div>`);
 
     const hasCouncilGroup = Boolean(m.councilGroup && typeof ProTools !== 'undefined' && ProTools.renderCouncilGroupHtml);
     const bodyContent = hasCouncilGroup
@@ -883,7 +964,7 @@ ${prevText}` }] }],
           <summary>
             <span class="thinking-sum-left">
               <i data-lucide="sparkles" style="width:14px;height:14px;color:#8ab4f8"></i>
-              <span>Thinking...</span>
+              <span>विचार सुरू... (Thinking...)</span>
             </span>
             <i data-lucide="chevron-down" class="thinking-chevron"></i>
           </summary>
@@ -895,6 +976,9 @@ ${prevText}` }] }],
     if (bodyEl) {
       bodyEl.innerHTML = MD.render(thoughtText);
       bodyEl.scrollTop = bodyEl.scrollHeight;
+      if (!this._userScrolledUp) {
+        this._scrollFeedNow(this._lastSentUserMsgId, false);
+      }
     }
   },
 
@@ -1286,6 +1370,8 @@ ${prevText}` }] }],
   },
 
   handleKeydown(e) {
+    // Never interrupt Android Marathi/Indic IME composition (Desh Keyboard, Gboard transliteration)
+    if (e.isComposing || e.keyCode === 229) return;
     if (e.key === 'Enter' && !e.shiftKey && window.innerWidth >= 768) {
       e.preventDefault();
       this.sendMessage();
@@ -2431,8 +2517,15 @@ USER MESSAGE: ${userText}`;
       }
     }
 
+    if (inp) {
+      inp.value = '';
+      inp.blur();
+    }
+    const userMsgId = Store.uid('m');
+    this._lastSentUserMsgId = userMsgId;
+    this._userScrolledUp = false;
     chat.messages.push({
-      id: Store.uid('m'),
+      id: userMsgId,
       role: 'user',
       text,
       attachments: msgAttMeta,
@@ -2444,6 +2537,7 @@ USER MESSAGE: ${userText}`;
     if (!this.isTempChat) Store.save();
     this.renderSidebarChats();
     this.render();
+    this._applyPostRenderScroll({ anchorUserMsgId: userMsgId, force: true });
 
     try {
       const isOREarly = Store.state.api.provider === 'openrouter';
@@ -2576,10 +2670,10 @@ Supported types: "bar", "line", "pie", "doughnut". Keep labels concise and numbe
           lastPaint = Date.now();
           const bodyEl = document.getElementById(`stream-body-${aiMsg.id}`);
           if (!bodyEl) return;
-          const feed = document.getElementById('chat-feed');
-          const nearBottom = !feed || (feed.scrollHeight - feed.scrollTop - feed.clientHeight < 140);
           bodyEl.innerHTML = `${this._renderStreamingHtml(aiMsg.text)}<span class="stream-cursor"></span>`;
-          if (feed && nearBottom) feed.scrollTop = feed.scrollHeight;
+          if (!this._userScrolledUp) {
+            this._scrollFeedNow(userMsgId, true);
+          }
           if (typeof opts.onStream === 'function') opts.onStream(aiMsg.text);
         };
         const onThought = (partialThought) => {
@@ -2668,6 +2762,7 @@ Supported types: "bar", "line", "pie", "doughnut". Keep labels concise and numbe
             history,
             systemInstruction: extraSystem,
             onChunk,
+            onThought,
             onStatus: setRunningPill,
             signal: this.abortController.signal
           });
@@ -2680,9 +2775,11 @@ Supported types: "bar", "line", "pie", "doughnut". Keep labels concise and numbe
             systemInstruction: extraSystem,
             declarations: toolPlan.declarations,
             signal: this.abortController.signal,
+            onThought,
             onStatus: setRunningPill
           });
           reply = toolRes.text;
+          if (toolRes.thoughtText && !aiMsg.thoughtText) aiMsg.thoughtText = toolRes.thoughtText;
           if (toolRes.toolCards?.length) aiMsg.toolCards = toolRes.toolCards;
           if (toolRes.toolsUsed?.length) aiMsg.toolsUsed = toolRes.toolsUsed;
         } else {
@@ -2774,6 +2871,9 @@ Supported types: "bar", "line", "pie", "doughnut". Keep labels concise and numbe
       if (!this.isTempChat) Store.save();
       this.renderSidebarChats();
       this.render();
+      if (!this._userScrolledUp) {
+        this._applyPostRenderScroll({ anchorUserMsgId: userMsgId, preferUserTopIfTall: true, force: true });
+      }
     }
     const out = this._lastReplyText || '';
     this._lastReplyText = '';

@@ -1374,7 +1374,7 @@ const GeminiAPI = {
       const incT = opts.noIncludeThoughts ? false : true;
       if (isG4 || isG3) {
         cfg.thinkingConfig = {
-          thinkingLevel: this.getThinkingLevelForModel(model),
+          thinkingLevel: opts.forceThinkingLevel || this.getThinkingLevelForModel(model),
           ...(incT ? { includeThoughts: true } : {})
         };
       } else if (model.includes('2.5')) {
@@ -1525,7 +1525,7 @@ const GeminiAPI = {
     return reply;
   },
 
-  async generateContent({ contents, systemInstruction = '', presetOverride = null, temperature = 0.7, useSearch = null, builtInTools = null }) {
+  async generateContent({ contents, systemInstruction = '', presetOverride = null, temperature = 0.7, useSearch = null, builtInTools = null, onThought = null }) {
     if (Store.state.api.provider === 'openrouter') {
       return this.generateViaOpenRouter({ contents, systemInstruction, temperature });
     }
@@ -1598,9 +1598,11 @@ const GeminiAPI = {
               const retryData = await retryRes.json();
               if (retryRes.ok) {
                 const outTxt = this._extractText(retryData);
+                const thTxt = this._extractThoughts(retryData);
+                if (thTxt && typeof onThought === 'function') onThought(thTxt);
                 this.lastModelLabel = presetObj.shortLabel;
                 this.lastWasFallback = mIdx > 0;
-                this._recordUsageFromApi(model, retryData?.usageMetadata, contents, fullSystem, outTxt);
+                this._recordUsageFromApi(model, retryData?.usageMetadata, contents, fullSystem, outTxt, thTxt);
                 return outTxt;
               }
             }
@@ -1610,9 +1612,11 @@ const GeminiAPI = {
           }
 
           const outTxt = this._extractText(data);
+          const thTxt = this._extractThoughts(data);
+          if (thTxt && typeof onThought === 'function') onThought(thTxt);
           this.lastModelLabel = presetObj.shortLabel;
           this.lastWasFallback = mIdx > 0;
-          this._recordUsageFromApi(model, data?.usageMetadata, contents, fullSystem, outTxt);
+          this._recordUsageFromApi(model, data?.usageMetadata, contents, fullSystem, outTxt, thTxt);
           return outTxt;
         } catch (err) {
           lastErr = err;
@@ -1629,7 +1633,7 @@ const GeminiAPI = {
     throw lastErr || new Error('API request failed');
   },
 
-  async streamViaOpenRouter({ contents, systemInstruction = '', temperature = 0.7, onChunk = null, signal = null }) {
+  async streamViaOpenRouter({ contents, systemInstruction = '', temperature = 0.7, onChunk = null, onThought = null, signal = null }) {
     const key = (Store.state.api.openRouterKey || '').trim();
     if (!key) {
       App.toast('OpenRouter API Key सेट नाही — वरच्या ⚡ OpenRouter बटणावर टॅप कर.');
@@ -1701,6 +1705,7 @@ const GeminiAPI = {
     const decoder = new TextDecoder('utf-8');
     let buffer = '';
     let fullText = '';
+    let fullThought = '';
 
     try {
       while (true) {
@@ -1716,7 +1721,13 @@ const GeminiAPI = {
           if (!payloadStr || payloadStr === '[DONE]') continue;
           try {
             const parsed = JSON.parse(payloadStr);
-            const delta = parsed?.choices?.[0]?.delta?.content;
+            const deltaObj = parsed?.choices?.[0]?.delta || {};
+            const rDelta = deltaObj.reasoning || deltaObj.reasoning_content || '';
+            if (typeof rDelta === 'string' && rDelta.length > 0) {
+              fullThought += rDelta;
+              if (onThought) onThought(fullThought);
+            }
+            const delta = deltaObj.content;
             if (typeof delta === 'string' && delta.length > 0) {
               fullText += delta;
               if (onChunk) onChunk(fullText);
@@ -1741,7 +1752,7 @@ const GeminiAPI = {
 
   async streamGenerateContent({ contents, systemInstruction = '', presetOverride = null, temperature = 0.7, useSearch = null, builtInTools = null, onChunk = null, onThought = null, onInlineImage = null, signal = null }) {
     if (Store.state.api.provider === 'openrouter') {
-      return this.streamViaOpenRouter({ contents, systemInstruction, temperature, onChunk, signal });
+      return this.streamViaOpenRouter({ contents, systemInstruction, temperature, onChunk, onThought, signal });
     }
 
     const keys = this.getOrderedKeys();
@@ -1807,10 +1818,12 @@ const GeminiAPI = {
 
             const hasExplicitBuiltIn = Array.isArray(builtInTools) && builtInTools.length > 0;
             const lowMsg = msg.toLowerCase();
-            if (res.status === 400 && (lowMsg.includes('includethought') || lowMsg.includes('thinking') || (!hasExplicitBuiltIn && (lowMsg.includes('tool') || lowMsg.includes('search'))))) {
+            const isXhighErr = lowMsg.includes('xhigh') || (lowMsg.includes('thinkinglevel') && this.getThinkingLevelForModel(model) === 'XHIGH');
+            if (res.status === 400 && (isXhighErr || lowMsg.includes('includethought') || lowMsg.includes('thinking') || (!hasExplicitBuiltIn && (lowMsg.includes('tool') || lowMsg.includes('search'))))) {
               const retryPayload = buildPayload({
+                forceThinkingLevel: isXhighErr ? 'HIGH' : null,
                 noIncludeThoughts: lowMsg.includes('includethought'),
-                noThinking: lowMsg.includes('thinking') && !lowMsg.includes('includethought'),
+                noThinking: !isXhighErr && lowMsg.includes('thinking') && !lowMsg.includes('includethought'),
                 noTools: !hasExplicitBuiltIn && (lowMsg.includes('tool') || lowMsg.includes('search'))
               });
               res = await fetch(url, {
@@ -1819,6 +1832,16 @@ const GeminiAPI = {
                 body: JSON.stringify(retryPayload),
                 signal
               });
+              if (!res.ok && isXhighErr) {
+                // Second retry only if HIGH still fails
+                const retryPayload2 = buildPayload({ noThinking: true });
+                res = await fetch(url, {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify(retryPayload2),
+                  signal
+                });
+              }
               if (!res.ok) {
                 let msg2 = `HTTP ${res.status}`;
                 try { const d2 = await res.json(); msg2 = d2?.error?.message || msg2; } catch (_) {}
@@ -1834,7 +1857,7 @@ const GeminiAPI = {
           }
 
         if (!res.body) {
-          const fallback = await this.generateContent({ contents, systemInstruction, presetOverride, temperature, useSearch, builtInTools });
+          const fallback = await this.generateContent({ contents, systemInstruction, presetOverride, temperature, useSearch, builtInTools, onThought });
           if (onChunk) onChunk(fallback);
           return fallback;
         }
@@ -1969,6 +1992,15 @@ const GeminiAPI = {
       if (!allowModelFallback) break;
     }
     throw lastErr || new Error('API request failed');
+  },
+
+  _extractThoughts(data) {
+    const parts = data?.candidates?.[0]?.content?.parts || [];
+    return parts
+      .filter((p) => p && p.thought && typeof p.text === 'string' && p.text.trim())
+      .map((p) => p.text)
+      .join('\n\n')
+      .trim();
   },
 
   _extractText(data) {
@@ -2200,14 +2232,17 @@ const GeminiAPI = {
     userParts.push({ text: prompt });
 
     const nativeModels = [
-      'gemini-3-flash-image-preview',
       'gemini-2.5-flash-image',
-      'gemini-2.5-flash-image-preview',
-      'gemini-2.0-flash-preview-image-generation',
+      'gemini-3-flash-image-preview',
       'gemini-2.0-flash-exp-image-generation'
+    ];
+    const imagenModels = [
+      'imagen-4.0-fast-generate-001',
+      'imagen-4.0-generate-001'
     ];
 
     let lastErr = null;
+    let quotaOrBillingErr = null;
     for (let i = 0; i < keys.length; i++) {
       const { slot, key } = keys[i];
       let hitRateLimit = false;
@@ -2222,7 +2257,7 @@ const GeminiAPI = {
               generationConfig: { responseModalities: ['TEXT', 'IMAGE'] }
             })
           });
-          const data = await res.json();
+          const data = await res.json().catch(() => ({}));
           if (res.ok) {
             const parts = data?.candidates?.[0]?.content?.parts || [];
             const imgPart = parts.find((p) => p.inlineData && p.inlineData.data);
@@ -2236,12 +2271,14 @@ const GeminiAPI = {
             }
           } else {
             const msg = data?.error?.message || `HTTP ${res.status}`;
-            if (res.status === 429) {
+            const low = msg.toLowerCase();
+            if (res.status === 429 || low.includes('quota') || low.includes('billing') || low.includes('billed')) {
               hitRateLimit = true;
-              lastErr = new Error(msg);
+              quotaOrBillingErr = new Error(msg);
+              lastErr = quotaOrBillingErr;
               break;
             }
-            lastErr = new Error(msg);
+            if (!quotaOrBillingErr) lastErr = new Error(msg);
           }
         }
 
@@ -2250,39 +2287,46 @@ const GeminiAPI = {
           continue;
         }
 
-        // Fallback to Imagen 3 predict endpoint when no reference photo is attached
-        if (!refImage) {
-          const imagenUrl = `https://generativelanguage.googleapis.com/v1beta/models/imagen-3.0-generate-002:predict?key=${encodeURIComponent(key)}`;
-          const res2 = await fetch(imagenUrl, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              instances: [{ prompt }],
-              parameters: { sampleCount: 1 }
-            })
-          });
-          const data2 = await res2.json();
-          if (res2.ok && data2?.predictions?.[0]?.bytesBase64Encoded) {
-            Store.trackUsage();
-            const mime = data2.predictions[0].mimeType || 'image/png';
-            return {
-              mimeType: mime,
-              dataUrl: `data:${mime};base64,${data2.predictions[0].bytesBase64Encoded}`,
-              caption: prompt
-            };
+        // Fallback to Imagen 4 predict endpoint only when no reference photo & not already blocked by quota
+        if (!refImage && !hitRateLimit) {
+          for (const imModel of imagenModels) {
+            const imagenUrl = `https://generativelanguage.googleapis.com/v1beta/models/${imModel}:predict?key=${encodeURIComponent(key)}`;
+            const res2 = await fetch(imagenUrl, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                instances: [{ prompt }],
+                parameters: { sampleCount: 1 }
+              })
+            });
+            const data2 = await res2.json().catch(() => ({}));
+            if (res2.ok && data2?.predictions?.[0]?.bytesBase64Encoded) {
+              Store.trackUsage();
+              const mime = data2.predictions[0].mimeType || 'image/png';
+              return {
+                mimeType: mime,
+                dataUrl: `data:${mime};base64,${data2.predictions[0].bytesBase64Encoded}`,
+                caption: prompt
+              };
+            }
+            const errMsg = data2?.error?.message || `HTTP ${res2.status}`;
+            const low2 = errMsg.toLowerCase();
+            if (res2.status === 429 || low2.includes('quota') || low2.includes('billing') || low2.includes('billed')) {
+              quotaOrBillingErr = new Error(errMsg);
+              lastErr = quotaOrBillingErr;
+              break;
+            }
+            if (!quotaOrBillingErr && res2.status !== 404) lastErr = new Error(errMsg);
           }
-          const errMsg = data2?.error?.message || lastErr?.message || `HTTP ${res2.status}`;
-          if (res2.status === 429 && i + 1 < keys.length) {
-            App.toast(`${slot} key limit reached — trying Backup key...`);
-            continue;
-          }
-          lastErr = new Error(errMsg);
         }
       } catch (err) {
-        lastErr = err;
+        if (!quotaOrBillingErr) lastErr = err;
       }
     }
-    throw lastErr || new Error('Image generation failed. Check if your API key has image generation enabled.');
+    if (quotaOrBillingErr) {
+      throw new Error('फ्री Gemini API Key वर इमेज जनरेशनसाठी मोफत कोटा उपलब्ध नाही (Google AI Studio वर इमेज मॉडेल्ससाठी Billing / Paid Tier आवश्यक असते).');
+    }
+    throw lastErr || new Error('इमेज तयार होऊ शकली नाही — सध्याच्या Free API Key वर इमेज मॉडेल समर्थित नाही किंवा Billing आवश्यक आहे.');
   },
 
   _contentsToOpenAIMessages(contents, systemInstruction = '') {
@@ -2618,21 +2662,38 @@ const MD = {
       return `${pre}@@INLINEMATH_${mIdx}@@`;
     });
 
-    text = this.escapeHtml(text);
+    text = this.escapeHtml(text.replace(/\r\n?/g, '\n'));
 
-    // Inline formatting
-    text = text.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer" style="color:#8ab4f8;text-decoration:underline">$1</a>');
-    text = text.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-    text = text.replace(/\*([^*]+)\*/g, '<em>$1</em>');
+    // Safe single-line inline formatter (NEVER matches across newlines or eats '* ' bullets!)
+    const formatInline = (s) => {
+      if (!s) return '';
+      let out = s;
+      // Links
+      out = out.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer" style="color:#8ab4f8;text-decoration:underline">$1</a>');
+      // Bold (**text**) — single-line only
+      out = out.replace(/\*\*([^\n*]+(?:\*(?!\*)[^\n*]*)*)\*\*/g, '<strong>$1</strong>');
+      // Italic (*text*) — only when flanked by non-space, single-line only, never bullet stars
+      out = out.replace(/(^|[\s(>])\*([^\s*](?:[^*\n]*[^\s*])?)\*(?=[\s.,;:!?)]|$)/g, '$1<em>$2</em>');
+      // Strikethrough (~~text~~)
+      out = out.replace(/~~([^\n~]+)~~/g, '<del>$1</del>');
+      return out;
+    };
 
-    // Line-by-line block parser
+    // Line-by-line block parser (parses block structure FIRST, then inline formatting per line!)
     const lines = text.split('\n');
     let html = '';
     let inUl = false;
     let inOl = false;
     let inTable = false;
+    let paraLines = [];
 
     let curTableId = '';
+    const flushPara = () => {
+      if (paraLines.length > 0) {
+        html += `<p>${paraLines.map((pl) => formatInline(pl)).join('<br>')}</p>`;
+        paraLines = [];
+      }
+    };
     const closeTable = () => {
       if (inTable) {
         html += `</tbody></table></div><div class="cherry-table-chart-slot" id="slot-${curTableId}"></div></div>`;
@@ -2641,6 +2702,7 @@ const MD = {
       }
     };
     const closeLists = () => {
+      flushPara();
       if (inUl) { html += '</ul>'; inUl = false; }
       if (inOl) { html += '</ol>'; inOl = false; }
       closeTable();
@@ -2648,60 +2710,70 @@ const MD = {
 
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
-      if (/^@@CODEBLOCK_(\d+)@@$/.test(line.trim())) {
+      const trimmed = line.trim();
+      if (/^@@CODEBLOCK_(\d+)@@$/.test(trimmed)) {
         closeLists();
-        const idx = Number(line.trim().match(/\d+/)[0]);
+        const idx = Number(trimmed.match(/\d+/)[0]);
         html += codeBlocks[idx];
         continue;
       }
-      if (/^@@MATHBLOCK_(\d+)@@$/.test(line.trim())) {
+      if (/^@@MATHBLOCK_(\d+)@@$/.test(trimmed)) {
         closeLists();
-        const idx = Number(line.trim().match(/\d+/)[0]);
+        const idx = Number(trimmed.match(/\d+/)[0]);
         html += mathBlocks[idx];
         continue;
       }
-      if (/^\|(.+)\|$/.test(line.trim())) {
+      if (/^\|(.+)\|$/.test(trimmed)) {
+        flushPara();
         if (inUl) { html += '</ul>'; inUl = false; }
         if (inOl) { html += '</ol>'; inOl = false; }
-        const cells = line.trim().slice(1, -1).split('|').map((c) => c.trim());
+        const cells = trimmed.slice(1, -1).split('|').map((c) => c.trim());
         if (cells.every((c) => /^[-:]+$/.test(c))) continue;
         if (!inTable) {
           inTable = true;
           curTableId = 'tbl_' + Math.random().toString(36).slice(2, 9);
-          html += `<div class="cherry-table-wrap" data-table-id="${curTableId}"><div class="cherry-table-bar"><span>📊 Data Table</span><div class="cherry-table-actions"><button type="button" class="ai-action-btn" onclick="ProTools.plotTableChart('${curTableId}', 'bar')">📊 Graph</button><button type="button" class="ai-action-btn" onclick="ProTools.exportTableCsv('${curTableId}')">📥 Download Excel (.csv)</button></div></div><div class="cherry-table-scroll"><table id="${curTableId}"><thead><tr>${cells.map((c) => `<th>${c}</th>`).join('')}</tr></thead><tbody>`;
+          html += `<div class="cherry-table-wrap" data-table-id="${curTableId}"><div class="cherry-table-bar"><span>📊 Data Table</span><div class="cherry-table-actions"><button type="button" class="ai-action-btn" onclick="ProTools.plotTableChart('${curTableId}', 'bar')">📊 Graph</button><button type="button" class="ai-action-btn" onclick="ProTools.exportTableCsv('${curTableId}')">📥 Download Excel (.csv)</button></div></div><div class="cherry-table-scroll"><table id="${curTableId}"><thead><tr>${cells.map((c) => `<th>${formatInline(c)}</th>`).join('')}</tr></thead><tbody>`;
         } else {
-          html += `<tr>${cells.map((c) => `<td>${c}</td>`).join('')}</tr>`;
+          html += `<tr>${cells.map((c) => `<td>${formatInline(c)}</td>`).join('')}</tr>`;
         }
         continue;
       } else if (inTable) {
         closeTable();
       }
 
-      if (/^###\s+(.+)/.test(line)) {
+      if (/^---+$|^\*\*\*+$/.test(trimmed)) {
         closeLists();
-        html += `<h3>${line.replace(/^###\s+/, '')}</h3>`;
-      } else if (/^##\s+(.+)/.test(line)) {
+        html += '<hr style="border:none;border-top:1px solid var(--border-subtle);margin:14px 0" />';
+      } else if (/^####\s+(.+)/.test(trimmed)) {
         closeLists();
-        html += `<h2>${line.replace(/^##\s+/, '')}</h2>`;
-      } else if (/^#\s+(.+)/.test(line)) {
+        html += `<h4>${formatInline(trimmed.replace(/^####\s+/, ''))}</h4>`;
+      } else if (/^###\s+(.+)/.test(trimmed)) {
         closeLists();
-        html += `<h1>${line.replace(/^#\s+/, '')}</h1>`;
-      } else if (/^&gt;\s?(.+)/.test(line)) {
+        html += `<h3>${formatInline(trimmed.replace(/^###\s+/, ''))}</h3>`;
+      } else if (/^##\s+(.+)/.test(trimmed)) {
         closeLists();
-        html += `<blockquote>${line.replace(/^&gt;\s?/, '')}</blockquote>`;
-      } else if (/^[-*]\s+(.+)/.test(line)) {
+        html += `<h2>${formatInline(trimmed.replace(/^##\s+/, ''))}</h2>`;
+      } else if (/^#\s+(.+)/.test(trimmed)) {
+        closeLists();
+        html += `<h1>${formatInline(trimmed.replace(/^#\s+/, ''))}</h1>`;
+      } else if (/^&gt;\s?(.*)/.test(trimmed)) {
+        closeLists();
+        html += `<blockquote>${formatInline(trimmed.replace(/^&gt;\s?/, ''))}</blockquote>`;
+      } else if (/^\s*[-*•]\s+(.+)/.test(line)) {
+        flushPara();
         if (inOl) { html += '</ol>'; inOl = false; }
         if (!inUl) { html += '<ul>'; inUl = true; }
-        html += `<li>${line.replace(/^[-*]\s+/, '')}</li>`;
-      } else if (/^\d+\.\s+(.+)/.test(line)) {
+        html += `<li>${formatInline(line.replace(/^\s*[-*•]\s+/, ''))}</li>`;
+      } else if (/^\s*(?:\d+|[०-९]+)[.)]\s+(.+)/.test(line)) {
+        flushPara();
         if (inUl) { html += '</ul>'; inUl = false; }
         if (!inOl) { html += '<ol>'; inOl = true; }
-        html += `<li>${line.replace(/^\d+\.\s+/, '')}</li>`;
-      } else if (line.trim() === '') {
+        html += `<li>${formatInline(line.replace(/^\s*(?:\d+|[०-९]+)[.)]\s+/, ''))}</li>`;
+      } else if (trimmed === '') {
         closeLists();
       } else {
-        closeLists();
-        html += `<p>${line}</p>`;
+        if (inUl || inOl || inTable) closeLists();
+        paraLines.push(trimmed);
       }
     }
     closeLists();
