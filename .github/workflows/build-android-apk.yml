@@ -209,8 +209,7 @@ jobs:
             cfg.android = cfg.android || {};
             // captureInput:true breaks Marathi/Indic IME transliteration keyboards (Desh Keyboard, Gboard)
             cfg.android.captureInput = false;
-            fs.writeFileSync('capacitor.config.json', JSON.stringify(cfg, null, 2) + '
-', 'utf8');
+            fs.writeFileSync('capacitor.config.json', JSON.stringify(cfg, null, 2) + '\n', 'utf8');
             console.log('Set android.captureInput = false for native Marathi IME support!');
           }
           EOF
