@@ -20,6 +20,298 @@ const ChatUI = {
   cameraStream: null,
   cameraFacing: 'environment',
   activeToolMode: null, // null | 'images' | 'guided' | 'canvas'
+  _imgStudioCategory: 'All',
+  _imgStudioStyleId: null,
+  _imgStudioAspect: '1:1',
+  _imgStudioFormat: 'PNG',
+  _imgStudioGenerating: false,
+  _imgStudioResult: null, // { dataUrl, mimeType, ext, prompt, styleName, aspectRatio, mediaId }
+  _imgStudioError: null,
+
+  IMAGE_STUDIO_CATEGORIES: ['All', 'Style', 'Imagine', 'Creators', 'Portrait', 'Product'],
+
+  IMAGE_STUDIO_STYLES: [
+    {
+      id: 'sunrise',
+      name: 'Sunrise',
+      cat: 'Imagine',
+      prompt: 'bathed in golden hour sunrise light, warm amber and rose horizon rays, soft morning mist, luminous atmospheric glow, ultra-detailed photography',
+      bg: 'linear-gradient(155deg, #2d1b4e 0%, #9b3b5a 42%, #f58b44 76%, #ffd27d 100%)',
+      svg: '<circle cx="110" cy="112" r="46" fill="#ffe29a" opacity="0.92"/><circle cx="110" cy="112" r="74" fill="#ff9e5e" opacity="0.28"/><path d="M0 132 Q55 114 110 128 T220 124 L220 220 L0 220 Z" fill="#1b1230" opacity="0.88"/><path d="M0 152 Q70 138 140 150 T220 146 L220 220 L0 220 Z" fill="#100a1f"/>'
+    },
+    {
+      id: 'mythic-fighter',
+      name: 'Mythic fighter',
+      cat: 'Imagine',
+      prompt: 'epic mythic warrior hero in ornate ancient armor, glowing runes, dramatic rim lighting, volumetric embers and storm clouds, fantasy concept art masterpiece',
+      bg: 'linear-gradient(145deg, #161822 0%, #3a233c 48%, #c85a32 100%)',
+      svg: '<polygon points="110,24 146,98 110,176 74,98" fill="none" stroke="#ffae6b" stroke-width="2.5" opacity="0.85"/><circle cx="110" cy="84" r="34" fill="#ff7b47" opacity="0.24"/><path d="M52 185 L110 72 L168 185 Z" fill="#231829" stroke="#f59e56" stroke-width="1.5" opacity="0.9"/>'
+    },
+    {
+      id: 'soft-portrait',
+      name: 'Soft portrait',
+      cat: 'Portrait',
+      prompt: 'soft dreamy editorial portrait, gentle diffused window light, creamy shallow depth of field bokeh, natural skin tones, 85mm f/1.4 lens aesthetic',
+      bg: 'linear-gradient(150deg, #3b3038 0%, #7d6268 55%, #d6b6ad 100%)',
+      svg: '<circle cx="155" cy="54" r="36" fill="#ffe8df" opacity="0.24"/><circle cx="62" cy="88" r="24" fill="#ffd9cc" opacity="0.18"/><circle cx="110" cy="86" r="28" fill="#f3d5ca" opacity="0.82"/><path d="M56 196 C56 146 164 146 164 196 Z" fill="#cfa69b" opacity="0.82"/>'
+    },
+    {
+      id: 'clones',
+      name: 'Clones',
+      cat: 'Creators',
+      prompt: 'creative multiple clones composition, same subject duplicated in dynamic synchronized poses across a clean architectural scene, seamless surreal photography',
+      bg: 'linear-gradient(145deg, #162436 0%, #27486b 55%, #5588b5 100%)',
+      svg: '<g opacity="0.42"><circle cx="58" cy="88" r="17" fill="#a8d1ff"/><path d="M32 168 C32 132 84 132 84 168 Z" fill="#a8d1ff"/></g><g opacity="0.68"><circle cx="92" cy="84" r="19" fill="#cce4ff"/><path d="M62 172 C62 132 122 132 122 172 Z" fill="#cce4ff"/></g><g opacity="0.95"><circle cx="132" cy="80" r="21" fill="#ffffff"/><path d="M98 176 C98 132 166 132 166 176 Z" fill="#ffffff"/></g>'
+    },
+    {
+      id: 'kaleidoscope',
+      name: 'Kaleidoscope',
+      cat: 'Style',
+      prompt: 'hypnotic symmetrical kaleidoscope fractal art, intricate stained-glass geometry, iridescent jewel tones, radial mirror reflections, ultra crisp detail',
+      bg: 'linear-gradient(135deg, #1b1138 0%, #5b247a 48%, #1bcedf 100%)',
+      svg: '<g transform="translate(110,104)"><polygon points="0,-68 20,-20 68,0 20,20 0,68 -20,20 -68,0 -20,-20" fill="none" stroke="#7ef9ff" stroke-width="2" opacity="0.85"/><polygon points="0,-48 34,-34 48,0 34,34 0,48 -34,34 -48,0 -34,-34" fill="#ff7ce5" opacity="0.32"/><circle r="18" fill="#ffe66d" opacity="0.8"/></g>'
+    },
+    {
+      id: 'hero-shot',
+      name: 'Hero shot',
+      cat: 'Product',
+      prompt: 'dramatic commercial product hero shot, low-angle monumental perspective, crisp studio rim lighting, subtle volumetric haze, sleek dark pedestal, 8k advertising photography',
+      bg: 'linear-gradient(155deg, #0d1117 0%, #1f2b3e 52%, #3b5984 100%)',
+      svg: '<ellipse cx="110" cy="158" rx="68" ry="16" fill="#6ea8fe" opacity="0.28"/><rect x="76" y="54" width="68" height="96" rx="16" fill="none" stroke="#9ec5fe" stroke-width="2.2"/><line x1="110" y1="22" x2="110" y2="46" stroke="#cfe2ff" stroke-width="2" opacity="0.7"/>'
+    },
+    {
+      id: 'steampunk',
+      name: 'Steampunk',
+      cat: 'Imagine',
+      prompt: 'intricate Victorian steampunk aesthetic, polished brass gears, copper clockwork mechanisms, warm tungsten glow, steam pipes, rich leather and mahogany textures',
+      bg: 'linear-gradient(145deg, #24170e 0%, #5e3819 52%, #c9863c 100%)',
+      svg: '<circle cx="94" cy="96" r="34" fill="none" stroke="#f3be72" stroke-width="5" stroke-dasharray="9 6"/><circle cx="94" cy="96" r="14" fill="none" stroke="#ffd99b" stroke-width="2.5"/><circle cx="144" cy="126" r="22" fill="none" stroke="#e09a48" stroke-width="4" stroke-dasharray="7 5"/>'
+    },
+    {
+      id: 'lineup',
+      name: 'Lineup',
+      cat: 'Creators',
+      prompt: 'clean symmetrical lineup composition, neatly arranged subjects standing side-by-side in balanced spacing, crisp studio backdrop, editorial lookbook photography',
+      bg: 'linear-gradient(150deg, #1f2329 0%, #39414d 55%, #657285 100%)',
+      svg: '<rect x="34" y="64" width="26" height="96" rx="13" fill="#d8dee9" opacity="0.75"/><rect x="74" y="52" width="28" height="108" rx="14" fill="#eceff4" opacity="0.9"/><rect x="116" y="58" width="28" height="102" rx="14" fill="#e5e9f0" opacity="0.85"/><rect x="158" y="68" width="26" height="92" rx="13" fill="#d8dee9" opacity="0.7"/>'
+    },
+    {
+      id: 'surreal',
+      name: 'Surreal',
+      cat: 'Imagine',
+      prompt: 'dreamlike surrealism fine art, impossible floating architecture, gravity-defying clouds and mirrors, poetic Salvador Dali inspired atmosphere, vivid clarity',
+      bg: 'linear-gradient(150deg, #191d3a 0%, #4b3b78 52%, #d98a7c 100%)',
+      svg: '<path d="M40 130 Q110 64 180 130" fill="none" stroke="#ffd6c9" stroke-width="2.2"/><circle cx="110" cy="86" r="24" fill="#ffe5d9" opacity="0.85"/><ellipse cx="110" cy="144" rx="52" ry="12" fill="none" stroke="#c3b1ff" stroke-width="2"/>'
+    },
+    {
+      id: 'colour-block',
+      name: 'Colour block',
+      cat: 'Style',
+      prompt: 'bold modern colour block graphic art, vibrant contrasting geometric planes in cobalt blue, vermilion red, ochre yellow and cream, crisp hard-edge studio lighting',
+      bg: 'linear-gradient(135deg, #e63946 0%, #f4a261 50%, #2a9d8f 100%)',
+      svg: '<rect x="0" y="0" width="110" height="110" fill="#ff595e"/><rect x="110" y="0" width="110" height="110" fill="#ffca3a"/><rect x="0" y="110" width="110" height="110" fill="#1982c4"/><rect x="110" y="110" width="110" height="110" fill="#6a4c93"/>'
+    },
+    {
+      id: 'cinematic',
+      name: 'Cinematic',
+      cat: 'Creators',
+      prompt: 'widescreen cinematic film still, anamorphic lens flare, teal and orange color grading, dramatic atmospheric depth, 35mm Kodak film grain, movie director framing',
+      bg: 'linear-gradient(150deg, #0b1e26 0%, #16424a 52%, #b56537 100%)',
+      svg: '<rect x="16" y="42" width="188" height="112" rx="8" fill="none" stroke="#8ecae6" stroke-width="1.6" opacity="0.65"/><line x1="16" y1="98" x2="204" y2="98" stroke="#ffb703" stroke-width="2" opacity="0.75"/><circle cx="144" cy="98" r="14" fill="#ffd166" opacity="0.75"/>'
+    },
+    {
+      id: 'close-up',
+      name: 'Close-up',
+      cat: 'Portrait',
+      prompt: 'intimate macro close-up photography, razor-sharp focus on fine textures and eyes, soft creamy blurred background, natural catchlight, 100mm macro lens',
+      bg: 'linear-gradient(145deg, #272124 0%, #574549 55%, #9e8185 100%)',
+      svg: '<circle cx="110" cy="98" r="56" fill="none" stroke="#f2d5d8" stroke-width="2" opacity="0.7"/><circle cx="110" cy="98" r="30" fill="#e5b8bd" opacity="0.35"/><circle cx="110" cy="98" r="12" fill="#ffffff" opacity="0.85"/>'
+    },
+    {
+      id: 'zoom-out',
+      name: 'Zoom out',
+      cat: 'Creators',
+      prompt: 'expansive wide-angle zoom-out perspective revealing vast surrounding landscape and environment around the central subject, epic scale, ultra-wide 14mm lens',
+      bg: 'linear-gradient(150deg, #13222e 0%, #2b5068 55%, #6da0b8 100%)',
+      svg: '<rect x="30" y="34" width="160" height="130" rx="14" fill="none" stroke="#bce0f5" stroke-width="1.5" opacity="0.45"/><rect x="62" y="60" width="96" height="78" rx="10" fill="none" stroke="#bce0f5" stroke-width="1.8" opacity="0.75"/><rect x="90" y="82" width="40" height="34" rx="6" fill="#e6f4ff" opacity="0.85"/>'
+    },
+    {
+      id: 'cross-stitch',
+      name: 'Cross-stitch',
+      cat: 'Style',
+      prompt: 'handcrafted cross-stitch embroidery textile art on woven Aida linen fabric, tactile colorful cotton thread X-stitches, cozy handmade craft aesthetic',
+      bg: 'linear-gradient(145deg, #2c221e 0%, #5c4438 55%, #a8836c 100%)',
+      svg: '<g stroke="#ffd166" stroke-width="2.5" stroke-linecap="round" opacity="0.85"><line x1="68" y1="68" x2="84" y2="84"/><line x1="84" y1="68" x2="68" y2="84"/><line x1="102" y1="68" x2="118" y2="84"/><line x1="118" y1="68" x2="102" y2="84"/><line x1="136" y1="68" x2="152" y2="84"/><line x1="152" y1="68" x2="136" y2="84"/><line x1="85" y1="102" x2="101" y2="118"/><line x1="101" y1="102" x2="85" y2="118"/><line x1="119" y1="102" x2="135" y2="118"/><line x1="135" y1="102" x2="119" y2="118"/></g>'
+    },
+    {
+      id: 'salon',
+      name: 'Salon',
+      cat: 'Portrait',
+      prompt: 'high-end luxury hair and beauty salon editorial look, glossy styled hair, soft ring-light glow, clean modern salon mirror backdrop, magazine beauty photography',
+      bg: 'linear-gradient(150deg, #2b1e28 0%, #69435c 55%, #c98fb3 100%)',
+      svg: '<rect x="64" y="34" width="92" height="128" rx="46" fill="none" stroke="#ffd6ee" stroke-width="2.4" opacity="0.85"/><circle cx="110" cy="84" r="22" fill="#f7cbe4" opacity="0.78"/><path d="M74 156 C78 122 142 122 146 156 Z" fill="#e5a6cb" opacity="0.78"/>'
+    },
+    {
+      id: 'scale',
+      name: 'Scale',
+      cat: 'Imagine',
+      prompt: 'mind-bending giant vs miniature scale contrast, tiny human silhouette standing before colossal towering objects, dramatic atmospheric perspective, awe-inspiring composition',
+      bg: 'linear-gradient(155deg, #121c24 0%, #29465b 55%, #73a3bf 100%)',
+      svg: '<rect x="116" y="28" width="54" height="146" rx="10" fill="#a8d5f0" opacity="0.32" stroke="#cbeaff" stroke-width="1.8"/><circle cx="64" cy="144" r="6" fill="#ffffff"/><line x1="64" y1="150" x2="64" y2="172" stroke="#ffffff" stroke-width="2.5"/>'
+    },
+    {
+      id: 'gothic-clay',
+      name: 'Gothic clay',
+      cat: 'Style',
+      prompt: 'dark whimsical Gothic stop-motion claymation sculpture, handcrafted polymer clay textures with subtle fingerprints, moody Tim Burton inspired shadows and moonlight',
+      bg: 'linear-gradient(150deg, #121018 0%, #2e2640 55%, #665a85 100%)',
+      svg: '<path d="M76 164 L84 72 L110 42 L136 72 L144 164 Z" fill="#463c5e" stroke="#b9aed8" stroke-width="2"/><circle cx="98" cy="96" r="6" fill="#f5f3ff"/><circle cx="122" cy="96" r="6" fill="#f5f3ff"/>'
+    },
+    {
+      id: 'clean',
+      name: 'Clean',
+      cat: 'Product',
+      prompt: 'ultra-clean minimalist studio aesthetic, soft seamless off-white backdrop, gentle natural shadows, balanced negative space, Apple-style industrial product photography',
+      bg: 'linear-gradient(150deg, #2c3138 0%, #5c6470 55%, #aeb6c2 100%)',
+      svg: '<rect x="64" y="54" width="92" height="92" rx="22" fill="#f8f9fa" opacity="0.9"/><circle cx="110" cy="100" r="22" fill="none" stroke="#8c95a3" stroke-width="2"/>'
+    },
+    {
+      id: 'technicolour',
+      name: 'Technicolour',
+      cat: 'Style',
+      prompt: '1950s classic three-strip Technicolour cinema aesthetic, hyper-saturated emerald greens, ruby reds and sapphire blues, rich vintage Hollywood studio lighting',
+      bg: 'linear-gradient(135deg, #d90429 0%, #ffb703 48%, #0077b6 100%)',
+      svg: '<circle cx="88" cy="96" r="38" fill="#ff2a55" opacity="0.65"/><circle cx="132" cy="96" r="38" fill="#00b4d8" opacity="0.65"/><circle cx="110" cy="74" r="34" fill="#ffd166" opacity="0.65"/>'
+    },
+    {
+      id: 'dynamite',
+      name: 'Dynamite',
+      cat: 'Creators',
+      prompt: 'high-energy explosive action shot, dynamic flying sparks, shockwave dust particles, dramatic freeze-frame motion, intense backlight and bold contrast',
+      bg: 'linear-gradient(145deg, #1f0c09 0%, #7a1c14 50%, #ff7b00 100%)',
+      svg: '<polygon points="110,28 126,76 176,68 138,104 166,148 116,126 84,166 90,114 44,96 92,76" fill="#ffb703" opacity="0.82"/><circle cx="110" cy="98" r="20" fill="#fff3b0"/>'
+    },
+    {
+      id: 'flat-lay',
+      name: 'Flat lay',
+      cat: 'Product',
+      prompt: 'overhead 90-degree flat lay photography, neatly organized curated items arranged in a harmonious grid on a matte textured surface, crisp soft daylight shadows',
+      bg: 'linear-gradient(150deg, #25282c 0%, #484f57 55%, #848e99 100%)',
+      svg: '<rect x="46" y="44" width="54" height="72" rx="10" fill="#e9ecef" opacity="0.88"/><circle cx="144" cy="72" r="26" fill="#ced4da" opacity="0.88"/><rect x="116" y="112" width="58" height="44" rx="10" fill="#dee2e6" opacity="0.82"/>'
+    },
+    {
+      id: 'violet-edge',
+      name: 'Violet edge',
+      cat: 'Portrait',
+      prompt: 'moody dark studio portrait accented with vibrant neon violet and ultraviolet edge rim lighting, deep velvety shadows, sleek cyberpunk fashion vibe',
+      bg: 'linear-gradient(150deg, #0e0a1a 0%, #2c1654 55%, #8b3dff 100%)',
+      svg: '<circle cx="110" cy="84" r="28" fill="#171126" stroke="#c084fc" stroke-width="3"/><path d="M58 176 C58 134 162 134 162 176" fill="#171126" stroke="#a855f7" stroke-width="3"/>'
+    },
+    {
+      id: 'light-beams',
+      name: 'Light beams',
+      cat: 'Portrait',
+      prompt: 'dramatic diagonal volumetric sunbeams and god rays cutting through atmospheric haze, glowing dust motes, chiaroscuro lighting, poetic fine art photography',
+      bg: 'linear-gradient(150deg, #11151c 0%, #2c3645 55%, #9ca9ba 100%)',
+      svg: '<polygon points="40,0 92,0 176,200 112,200" fill="#ffffff" opacity="0.24"/><polygon points="106,0 144,0 214,180 170,180" fill="#e2e8f0" opacity="0.16"/>'
+    },
+    {
+      id: 'oil-painting',
+      name: 'Oil painting',
+      cat: 'Style',
+      prompt: 'classic museum-grade oil painting on canvas, rich expressive impasto brushstrokes, luminous chiaroscuro lighting, warm gallery varnish texture, fine art masterpiece',
+      bg: 'linear-gradient(145deg, #231f18 0%, #5c4b2b 50%, #c49a45 100%)',
+      svg: '<path d="M36 136 C68 88 104 148 140 94 C158 68 176 84 188 110" fill="none" stroke="#f6d379" stroke-width="9" stroke-linecap="round" opacity="0.8"/><path d="M44 158 C82 122 122 164 176 126" fill="none" stroke="#e07a5f" stroke-width="7" stroke-linecap="round" opacity="0.72"/>'
+    },
+    {
+      id: 'enamel-pin',
+      name: 'Enamel pin',
+      cat: 'Product',
+      prompt: 'collectible hard enamel lapel pin badge design, glossy raised gold metal outlines, vibrant smooth enamel color fills, isolated on a clean dark felt display card',
+      bg: 'linear-gradient(150deg, #1b1e24 0%, #373e4a 55%, #697487 100%)',
+      svg: '<polygon points="110,44 156,74 142,136 78,136 64,74" fill="#38bdf8" stroke="#fbbf24" stroke-width="4.5"/><circle cx="110" cy="96" r="18" fill="#fde047" stroke="#fbbf24" stroke-width="2.5"/>'
+    },
+    {
+      id: 'runway',
+      name: 'Runway',
+      cat: 'Portrait',
+      prompt: 'Paris haute couture fashion runway photography, dramatic overhead spotlights, sleek reflective catwalk floor, editorial high-fashion pose, crisp 70-200mm telephoto lens',
+      bg: 'linear-gradient(155deg, #111216 0%, #2d3039 55%, #767c8c 100%)',
+      svg: '<polygon points="84,18 136,18 176,196 44,196" fill="#ffffff" opacity="0.14"/><circle cx="110" cy="74" r="16" fill="#f1f5f9" opacity="0.88"/><path d="M88 158 L100 94 L120 94 L132 158 Z" fill="#e2e8f0" opacity="0.88"/>'
+    },
+    {
+      id: 'monochrome',
+      name: 'Monochrome',
+      cat: 'Portrait',
+      prompt: 'timeless black and white monochrome fine art photography, rich silver gelatin tonal range, deep blacks, luminous highlights, classic Leica M11 aesthetic',
+      bg: 'linear-gradient(150deg, #0d0d0d 0%, #383838 55%, #9e9e9e 100%)',
+      svg: '<circle cx="110" cy="96" r="46" fill="none" stroke="#f5f5f5" stroke-width="2.2" opacity="0.8"/><path d="M110 50 A46 46 0 0 1 110 142 Z" fill="#e5e5e5" opacity="0.65"/>'
+    },
+    {
+      id: 'cyborg',
+      name: 'Cyborg',
+      cat: 'Imagine',
+      prompt: 'sleek futuristic cyborg portrait, intricate brushed titanium mechanical plating, glowing cyan optical HUD lens, micro-circuitry details, sci-fi concept art',
+      bg: 'linear-gradient(145deg, #0b1622 0%, #183a54 55%, #2ec4b6 100%)',
+      svg: '<rect x="68" y="54" width="84" height="92" rx="24" fill="none" stroke="#64dfdf" stroke-width="2.2"/><line x1="68" y1="92" x2="152" y2="92" stroke="#80ffdb" stroke-width="2.5"/><circle cx="128" cy="92" r="9" fill="#80ffdb"/>'
+    },
+    {
+      id: 'sketch',
+      name: 'Sketch',
+      cat: 'Style',
+      prompt: 'expressive hand-drawn graphite pencil and charcoal sketch on textured cream sketchbook paper, fine cross-hatching shading, architectural artist linework',
+      bg: 'linear-gradient(150deg, #2b2927 0%, #5c5751 55%, #b5ada2 100%)',
+      svg: '<path d="M52 136 L110 48 L168 136 Z" fill="none" stroke="#f5f0e6" stroke-width="2" stroke-dasharray="6 3"/><line x1="66" y1="116" x2="154" y2="116" stroke="#f5f0e6" stroke-width="1.5"/><line x1="78" y1="100" x2="142" y2="100" stroke="#f5f0e6" stroke-width="1.5"/>'
+    },
+    {
+      id: 'moody',
+      name: 'Moody',
+      cat: 'Portrait',
+      prompt: 'atmospheric moody low-key photography, deep shadows, muted desaturated slate and amber tones, rain-slicked reflections, introspective emotional cinema feel',
+      bg: 'linear-gradient(155deg, #0c1015 0%, #1e2936 55%, #47586b 100%)',
+      svg: '<circle cx="110" cy="84" r="34" fill="#94a3b8" opacity="0.22"/><path d="M40 156 Q110 118 180 156 L180 200 L40 200 Z" fill="#1e293b" stroke="#64748b" stroke-width="1.5"/>'
+    },
+    {
+      id: 'scrapbook',
+      name: 'Scrapbook',
+      cat: 'Creators',
+      prompt: 'creative mixed-media aesthetic scrapbook collage, Polaroid instant photo frames, torn kraft paper edges, washi tape strips, handwritten doodle stickers',
+      bg: 'linear-gradient(145deg, #2e251f 0%, #6b5647 55%, #b89f8a 100%)',
+      svg: '<rect x="54" y="48" width="76" height="88" rx="6" transform="rotate(-7 92 92)" fill="#f8f5f0" opacity="0.9"/><rect x="86" y="58" width="76" height="88" rx="6" transform="rotate(6 124 102)" fill="#e9e2d6" stroke="#8d7b68" stroke-width="1.5"/>'
+    },
+    {
+      id: 'materials',
+      name: 'Materials',
+      cat: 'Product',
+      prompt: 'tactile industrial material study showcase, brushed anodized aluminum, frosted glass, matte ceramic and natural walnut wood textures, crisp architectural studio light',
+      bg: 'linear-gradient(145deg, #1f2226 0%, #444b54 55%, #8a94a0 100%)',
+      svg: '<circle cx="88" cy="96" r="34" fill="#cbd5e1" opacity="0.82"/><rect x="106" y="72" width="58" height="58" rx="12" fill="#64748b" stroke="#e2e8f0" stroke-width="1.8" opacity="0.88"/>'
+    },
+    {
+      id: 'lifestyle-shot',
+      name: 'Lifestyle shot',
+      cat: 'Product',
+      prompt: 'authentic sunlit lifestyle product photography in a warm modern living space, natural morning sunlight streaming across wooden table, organic lived-in editorial feel',
+      bg: 'linear-gradient(150deg, #29221c 0%, #635141 55%, #b89c82 100%)',
+      svg: '<circle cx="152" cy="52" r="26" fill="#fde68a" opacity="0.35"/><rect x="66" y="78" width="88" height="68" rx="16" fill="#f5ebe0" opacity="0.86"/><line x1="32" y1="148" x2="188" y2="148" stroke="#e6ccb2" stroke-width="2.5"/>'
+    },
+    {
+      id: 'old-cartoon',
+      name: 'Old cartoon',
+      cat: 'Style',
+      prompt: '1930s vintage rubber-hose ink-and-paint cartoon illustration, classic cel-shaded animation style, warm sepia cream paper background, expressive retro charm',
+      bg: 'linear-gradient(145deg, #2b2419 0%, #6e5c40 55%, #cbb58e 100%)',
+      svg: '<circle cx="110" cy="96" r="40" fill="#f4ebd9" stroke="#2b2419" stroke-width="3"/><ellipse cx="98" cy="90" rx="5" ry="10" fill="#2b2419"/><ellipse cx="122" cy="90" rx="5" ry="10" fill="#2b2419"/><path d="M92 112 Q110 126 128 112" fill="none" stroke="#2b2419" stroke-width="3" stroke-linecap="round"/>'
+    },
+    {
+      id: 'film-burn',
+      name: 'Film burn',
+      cat: 'Creators',
+      prompt: 'analog 35mm film photography with authentic warm amber and crimson light leaks, organic film burn edge glow, nostalgic Kodak Portra 400 grain',
+      bg: 'linear-gradient(135deg, #171214 0%, #591c1c 48%, #f77f00 100%)',
+      svg: '<ellipse cx="168" cy="78" rx="44" ry="74" fill="#ff5400" opacity="0.52"/><ellipse cx="182" cy="96" rx="28" ry="56" fill="#ffbd00" opacity="0.65"/><rect x="34" y="46" width="152" height="106" rx="10" fill="none" stroke="#ffd166" stroke-width="1.5" opacity="0.55"/>'
+    }
+  ],
   editingMsgIdx: null,
   homeTab: 'chat', // 'chat' | 'task'
   isTempChat: false,
@@ -347,6 +639,351 @@ const ChatUI = {
     App.refreshIcons();
   },
 
+  setImageStudioCategory(cat) {
+    this._imgStudioCategory = cat || 'All';
+    this.render();
+  },
+
+  selectImageStudioStyle(styleId) {
+    this._imgStudioStyleId = (this._imgStudioStyleId === styleId) ? null : styleId;
+    this.render();
+  },
+
+  clearImageStudioStyle(e = null) {
+    if (e) e.stopPropagation();
+    this._imgStudioStyleId = null;
+    this.render();
+  },
+
+  openImageStudioPhotoSheet() {
+    App.openSheet(`
+      <div class="sheet-list tools-sheet-list">
+        <button class="sheet-row" onclick="ChatUI.triggerPhotos()">
+          <div class="sheet-row-left">
+            <i data-lucide="image"></i>
+            <div class="sheet-row-text">
+              <div class="sheet-row-title">Upload from Gallery</div>
+              <div class="sheet-row-sub">Choose a reference photo to edit</div>
+            </div>
+          </div>
+        </button>
+        <button class="sheet-row" onclick="ChatUI.openLiveCamera()">
+          <div class="sheet-row-left">
+            <i data-lucide="camera"></i>
+            <div class="sheet-row-text">
+              <div class="sheet-row-title">Take Photo</div>
+              <div class="sheet-row-sub">Capture with camera</div>
+            </div>
+          </div>
+        </button>
+      </div>
+    `);
+  },
+
+  openAspectDropdown(e) {
+    if (e) e.stopPropagation();
+    const existing = document.getElementById('img-studio-dropdown');
+    if (existing && existing.dataset.kind === 'aspect') {
+      App.closeAllSheets();
+      return;
+    }
+    App.closeAllSheets();
+    const ratios = [
+      { id: '1:1', desc: 'Square' },
+      { id: '16:9', desc: 'Widescreen' },
+      { id: '9:16', desc: 'Vertical story' },
+      { id: '4:3', desc: 'Classic landscape' },
+      { id: '3:4', desc: 'Portrait frame' }
+    ];
+    const menu = document.createElement('div');
+    menu.id = 'img-studio-dropdown';
+    menu.dataset.kind = 'aspect';
+    menu.className = 'dropdown-menu img-studio-pop';
+    menu.onclick = (ev) => ev.stopPropagation();
+    menu.innerHTML = ratios.map((r) => `
+      <button type="button" class="md-think-opt ${this._imgStudioAspect === r.id ? 'selected' : ''}" onclick="ChatUI.setImageStudioAspect('${r.id}')">
+        <span>${r.id} <span style="color:var(--text-secondary);font-size:12.5px;margin-left:6px">${r.desc}</span></span>
+        ${this._imgStudioAspect === r.id ? '<i data-lucide="check" class="md-check-icon sm"></i>' : ''}
+      </button>
+    `).join('');
+
+    const trigger = document.getElementById('btn-studio-aspect');
+    if (trigger) {
+      const rect = trigger.getBoundingClientRect();
+      menu.style.left = `${Math.max(14, Math.round(rect.left))}px`;
+      menu.style.right = 'auto';
+      menu.style.top = 'auto';
+      menu.style.bottom = `${Math.max(76, Math.round(window.innerHeight - rect.top + 8))}px`;
+    }
+    document.body.appendChild(menu);
+    document.getElementById('sheet-backdrop').classList.remove('hidden');
+    App.refreshIcons();
+  },
+
+  setImageStudioAspect(ratio) {
+    this._imgStudioAspect = ratio;
+    App.closeAllSheets();
+    this.render();
+  },
+
+  openFormatDropdown(e) {
+    if (e) e.stopPropagation();
+    const existing = document.getElementById('img-studio-dropdown');
+    if (existing && existing.dataset.kind === 'format') {
+      App.closeAllSheets();
+      return;
+    }
+    App.closeAllSheets();
+    const formats = [
+      { id: 'PNG', desc: 'Lossless quality' },
+      { id: 'JPEG', desc: 'Compact photo' },
+      { id: 'WebP', desc: 'Modern web' }
+    ];
+    const menu = document.createElement('div');
+    menu.id = 'img-studio-dropdown';
+    menu.dataset.kind = 'format';
+    menu.className = 'dropdown-menu img-studio-pop';
+    menu.onclick = (ev) => ev.stopPropagation();
+    menu.innerHTML = formats.map((f) => `
+      <button type="button" class="md-think-opt ${this._imgStudioFormat === f.id ? 'selected' : ''}" onclick="ChatUI.setImageStudioFormat('${f.id}')">
+        <span>${f.id} <span style="color:var(--text-secondary);font-size:12.5px;margin-left:6px">${f.desc}</span></span>
+        ${this._imgStudioFormat === f.id ? '<i data-lucide="check" class="md-check-icon sm"></i>' : ''}
+      </button>
+    `).join('');
+
+    const trigger = document.getElementById('btn-studio-format');
+    if (trigger) {
+      const rect = trigger.getBoundingClientRect();
+      menu.style.right = `${Math.max(14, Math.round(window.innerWidth - rect.right))}px`;
+      menu.style.left = 'auto';
+      menu.style.top = 'auto';
+      menu.style.bottom = `${Math.max(76, Math.round(window.innerHeight - rect.top + 8))}px`;
+    }
+    document.body.appendChild(menu);
+    document.getElementById('sheet-backdrop').classList.remove('hidden');
+    App.refreshIcons();
+  },
+
+  setImageStudioFormat(fmt) {
+    this._imgStudioFormat = fmt;
+    App.closeAllSheets();
+    this.render();
+  },
+
+  convertImageDataUrl(dataUrl, format = 'PNG') {
+    const fmt = String(format || 'PNG').toUpperCase();
+    const mime = fmt === 'JPEG' ? 'image/jpeg' : (fmt === 'WEBP' ? 'image/webp' : 'image/png');
+    const ext = fmt === 'JPEG' ? 'jpg' : (fmt === 'WEBP' ? 'webp' : 'png');
+    return new Promise((resolve) => {
+      try {
+        const img = new Image();
+        img.onload = () => {
+          try {
+            const canvas = document.createElement('canvas');
+            canvas.width = img.naturalWidth || img.width || 1024;
+            canvas.height = img.naturalHeight || img.height || 1024;
+            const ctx = canvas.getContext('2d');
+            if (mime === 'image/jpeg') {
+              ctx.fillStyle = '#000000';
+              ctx.fillRect(0, 0, canvas.width, canvas.height);
+            }
+            ctx.drawImage(img, 0, 0);
+            const converted = canvas.toDataURL(mime, 0.92);
+            if (converted && converted.startsWith(`data:${mime}`)) {
+              resolve({ dataUrl: converted, mimeType: mime, ext });
+            } else {
+              resolve({ dataUrl, mimeType: 'image/png', ext: 'png' });
+            }
+          } catch (_) {
+            resolve({ dataUrl, mimeType: 'image/png', ext: 'png' });
+          }
+        };
+        img.onerror = () => resolve({ dataUrl, mimeType: 'image/png', ext: 'png' });
+        img.src = dataUrl;
+      } catch (_) {
+        resolve({ dataUrl, mimeType: 'image/png', ext: 'png' });
+      }
+    });
+  },
+
+  async downloadStudioResult() {
+    const res = this._imgStudioResult;
+    if (!res || !res.dataUrl) return;
+    const conv = await this.convertImageDataUrl(res.dataUrl, this._imgStudioFormat);
+    const a = document.createElement('a');
+    a.href = conv.dataUrl;
+    a.download = `lavanya-image-${Date.now()}.${conv.ext}`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    App.toast(`Downloaded as ${this._imgStudioFormat}`);
+  },
+
+  dismissStudioResult() {
+    this._imgStudioResult = null;
+    this._imgStudioError = null;
+    this.render();
+  },
+
+  _renderImageStudioView(pane, topHeaderHtml) {
+    pane.classList.remove('is-home');
+    pane.classList.add('is-image-studio');
+
+    const activeCat = this._imgStudioCategory || 'All';
+    const selectedStyle = (this.IMAGE_STUDIO_STYLES || []).find((s) => s.id === this._imgStudioStyleId) || null;
+    const filteredStyles = activeCat === 'All'
+      ? this.IMAGE_STUDIO_STYLES
+      : this.IMAGE_STUDIO_STYLES.filter((s) => s.cat === activeCat);
+
+    const catPillsHtml = this.IMAGE_STUDIO_CATEGORIES.map((cat) => `
+      <button type="button" class="img-cat-pill ${activeCat === cat ? 'active' : ''}" onclick="ChatUI.setImageStudioCategory('${cat}')">
+        ${MD.escapeHtml(cat)}
+      </button>
+    `).join('');
+
+    const gridCardsHtml = filteredStyles.map((st) => {
+      const isSel = st.id === this._imgStudioStyleId;
+      return `
+        <button type="button" class="img-style-card ${isSel ? 'selected' : ''}" style="background:${st.bg}" onclick="ChatUI.selectImageStudioStyle('${st.id}')">
+          <svg class="img-style-art" viewBox="0 0 220 200" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${st.svg}</svg>
+          <div class="img-style-grad"></div>
+          ${isSel ? `<span class="img-style-check"><i data-lucide="check"></i></span>` : ''}
+          <span class="img-style-label">${MD.escapeHtml(st.name)}</span>
+        </button>
+      `;
+    }).join('');
+
+    const ratioCss = (this._imgStudioAspect || '1:1').replace(':', ' / ');
+    let statusAreaHtml = '';
+    if (this._imgStudioGenerating) {
+      statusAreaHtml = `
+        <div class="img-studio-stage">
+          <div class="img-shimmer-card" style="aspect-ratio:${ratioCss}">
+            <div class="img-shimmer-wave"></div>
+            <div class="img-shimmer-info">
+              <span class="gem-live-dots" aria-hidden="true"><span></span><span></span><span></span></span>
+              <span>Creating your image (${MD.escapeHtml(this._imgStudioAspect)} • ${MD.escapeHtml(this._imgStudioFormat)})...</span>
+            </div>
+          </div>
+        </div>
+      `;
+    } else if (this._imgStudioError) {
+      statusAreaHtml = `
+        <div class="img-studio-stage">
+          <div class="img-studio-err-card">
+            <div class="img-studio-err-head">
+              <span>इमेज तयार होऊ शकली नाही</span>
+              <button type="button" class="icon-btn sm" onclick="ChatUI.dismissStudioResult()"><i data-lucide="x"></i></button>
+            </div>
+            <div class="img-studio-err-msg">${MD.escapeHtml(this._imgStudioError)}</div>
+          </div>
+        </div>
+      `;
+    } else if (this._imgStudioResult && this._imgStudioResult.dataUrl) {
+      const r = this._imgStudioResult;
+      statusAreaHtml = `
+        <div class="img-studio-stage">
+          <div class="img-result-card">
+            <div class="img-result-top">
+              <span>${MD.escapeHtml(r.styleName ? `${r.styleName} • ${r.aspectRatio}` : r.aspectRatio)}</span>
+              <button type="button" class="icon-btn sm" title="Close preview" onclick="ChatUI.dismissStudioResult()"><i data-lucide="x"></i></button>
+            </div>
+            <img class="img-result-img" src="${r.dataUrl}" alt="Generated image" onclick="StudioUI.openLightbox('${r.mediaId || ''}', this.src)">
+            <div class="img-result-actions">
+              <button type="button" class="btn btn-primary btn-sm" onclick="ChatUI.downloadStudioResult()">
+                <i data-lucide="download" style="width:15px;height:15px"></i> Download (${MD.escapeHtml(this._imgStudioFormat)})
+              </button>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="StudioUI.openLightbox('${r.mediaId || ''}', '${r.dataUrl}')">
+                <i data-lucide="maximize-2" style="width:15px;height:15px"></i> Full Preview
+              </button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    const attPreviewsHtml = (this.pendingAttachments || []).length > 0
+      ? `<div class="img-comp-atts">
+          ${this.pendingAttachments.map((a) => `
+            <div class="img-comp-att-chip">
+              ${a.kind === 'image' ? `<img src="${a.dataUrl}" alt="" onclick="ProTools.openPhotoMarkup('${a.id}')">` : ''}
+              <span>${MD.escapeHtml(a.name)}</span>
+              <button type="button" onclick="ChatUI.removeAttachment('${a.id}')">&times;</button>
+            </div>
+          `).join('')}
+        </div>`
+      : '';
+
+    const primaryIsSend = this.pendingAttachments.length > 0 || Boolean(selectedStyle);
+    const primaryBtnClass = this.isGenerating
+      ? (this.abortController ? 'stopping' : 'muted')
+      : (primaryIsSend ? '' : 'live-idle');
+    const primaryBtnIcon = this.isGenerating
+      ? (this.abortController ? 'square' : 'loader-2')
+      : 'arrow-up';
+    const primaryBtnMode = this.isGenerating ? 'stop' : 'send';
+
+    pane.innerHTML = `
+      ${topHeaderHtml}
+      <div class="img-cat-bar">${catPillsHtml}</div>
+      <div id="img-studio-scroll" class="img-studio-scroll">
+        ${statusAreaHtml}
+        <div class="img-studio-grid">${gridCardsHtml}</div>
+      </div>
+      <div class="img-studio-dock">
+        <div class="img-studio-glow" aria-hidden="true"></div>
+        <div class="img-studio-composer">
+          <div class="img-comp-chips">
+            <span class="img-comp-chip">
+              <i data-lucide="image"></i>
+              <span>Images</span>
+              <button type="button" title="Exit Images mode" onclick="ChatUI.clearMode()">&times;</button>
+            </span>
+            ${selectedStyle ? `
+              <span class="img-comp-chip style-chip">
+                <span>${MD.escapeHtml(selectedStyle.name)}</span>
+                <button type="button" title="Remove style" onclick="ChatUI.clearImageStudioStyle(event)">&times;</button>
+              </span>
+            ` : ''}
+          </div>
+          ${attPreviewsHtml}
+          <textarea id="chat-input" class="img-comp-textarea" rows="1" lang="mr" autocomplete="on" autocorrect="on" autocapitalize="sentences" placeholder="Describe your image" oninput="ChatUI.autoGrow(this)" onkeydown="ChatUI.handleKeydown(event)"></textarea>
+          <div class="img-comp-controls">
+            <button type="button" class="icon-btn prompt-plus-btn" title="Upload reference photo" onclick="ChatUI.openImageStudioPhotoSheet()">
+              <i data-lucide="plus"></i>
+            </button>
+            <div class="img-comp-right-btns">
+              <button type="button" class="icon-btn sm mic-btn ${this.isRecording ? 'recording' : ''}" id="btn-mic" title="Voice input" onclick="ChatUI.toggleVoiceInput()">
+                <i data-lucide="mic"></i>
+              </button>
+              <button type="button" class="prompt-send-btn ${primaryBtnClass}" id="btn-send" data-mode="${primaryBtnMode}" title="Generate image" onclick="ChatUI.sendMessage()">
+                <i data-lucide="${primaryBtnIcon}"></i>
+              </button>
+            </div>
+          </div>
+          <div class="img-comp-bottom-pills">
+            <button type="button" id="btn-studio-aspect" class="img-param-pill" onclick="ChatUI.openAspectDropdown(event)">
+              <span class="img-param-left">
+                <i data-lucide="crop"></i>
+                <span>${MD.escapeHtml(this._imgStudioAspect)}</span>
+              </span>
+              <i data-lucide="chevron-down"></i>
+            </button>
+            <button type="button" id="btn-studio-format" class="img-param-pill" onclick="ChatUI.openFormatDropdown(event)">
+              <span class="img-param-left">
+                <i data-lucide="file-image"></i>
+                <span>${MD.escapeHtml(this._imgStudioFormat)}</span>
+              </span>
+              <i data-lucide="chevron-down"></i>
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    App.refreshIcons();
+  },
+
   render() {
     const pane = document.getElementById('view-chat');
     if (!pane) return;
@@ -534,7 +1171,8 @@ const ChatUI = {
       ? `<span class="top-avatar-dot" style="background:${avatarDotColor}"></span>`
       : '';
 
-    pane.innerHTML = `
+    pane.classList.remove('is-image-studio');
+    const topHeaderHtml = `
       <header class="top-bar">
         <div class="top-bar-left">
           <button class="icon-btn" title="Menu" onclick="App.openSidebar()"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="9.5" x2="20" y2="9.5"/><line x1="4" y1="14.5" x2="20" y2="14.5"/></svg></button>
@@ -553,7 +1191,15 @@ const ChatUI = {
             </button>
           </div>
         </div>
-      </header>
+      </header>`;
+
+    if (this.activeToolMode === 'images') {
+      this._renderImageStudioView(pane, topHeaderHtml);
+      return;
+    }
+
+    pane.innerHTML = `
+      ${topHeaderHtml}
 
       <div id="chat-feed" class="chat-feed">${feedHtml}</div>
 
@@ -1347,6 +1993,10 @@ ${prevText}` }] }],
     this.activeToolMode = null;
     this._pendingGemId = null;
     this._pendingStylePrompt = null;
+    this._imgStudioStyleId = null;
+    this._imgStudioResult = null;
+    this._imgStudioError = null;
+    this._imgStudioGenerating = false;
     const chat = this.getActiveChat();
     if (chat) {
       chat.mode = null;
@@ -1798,8 +2448,18 @@ ${prevText}` }] }],
   activateTool(mode) {
     App.closeAllSheets();
     this.activeToolMode = mode;
+    if (mode === 'images') {
+      this._imgStudioCategory = 'All';
+      this._imgStudioError = null;
+      if (typeof App !== 'undefined' && App.currentView !== 'chat') {
+        App.navigate('chat', null, { fromBack: true });
+        return;
+      }
+    }
     this.render();
-    document.getElementById('chat-input')?.focus();
+    if (mode !== 'images') {
+      document.getElementById('chat-input')?.focus();
+    }
   },
 
   toggleMemoryFromSheet(btn) {
@@ -2664,7 +3324,13 @@ USER MESSAGE: ${userText}`;
     this.editingMsgIdx = null;
     const inp = document.getElementById('chat-input');
     const text = (forcedPrompt !== null ? forcedPrompt : (inp?.value || '')).trim();
-    if (!text && this.pendingAttachments.length === 0) return;
+    const hasStudioStyle = this.activeToolMode === 'images' && Boolean(this._imgStudioStyleId);
+    if (!text && this.pendingAttachments.length === 0 && !hasStudioStyle) {
+      if (this.activeToolMode === 'images') {
+        App.toast('Describe your image or pick a style card first.');
+      }
+      return;
+    }
 
     let chat = this.getActiveChat();
     if (!chat) {
@@ -2736,30 +3402,69 @@ USER MESSAGE: ${userText}`;
       // Branch 1: Direct Image Generation Mode OR @ImageGen Connector
       if (this.activeToolMode === 'images' || preToolPlan.mode === 'image_gen') {
         const cleanImgPrompt = String(text || '').replace(/(^|\s)@(?:ImageGen|Image|Img)\b/gi, '').trim();
-        if (!cleanImgPrompt) {
-          throw new Error('इमेज कशी हवी आहे त्याचं वर्णन लिहा — उदा. `@ImageGen सह्याद्रीच्या डोंगरात सूर्योदय, cinematic`');
-        }
+        const styleObj = (this.IMAGE_STUDIO_STYLES || []).find((s) => s.id === this._imgStudioStyleId) || null;
         const refPhoto = attCopies.find((a) => a.kind === 'image' && a.base64) || null;
-        App.toast('🎨 इमेज तयार करत आहे...');
-        const imgRes = await GeminiAPI.generateImage(cleanImgPrompt, refPhoto);
-        const mediaId = Store.uid('img');
-        await MediaDB.put('media', {
-          id: mediaId,
-          name: cleanImgPrompt.slice(0, 44),
-          dataUrl: imgRes.dataUrl,
-          createdAt: Date.now(),
-          source: 'generated'
-        });
-        chat.messages.push({
-          id: Store.uid('m'),
-          role: 'model',
-          text: imgRes.caption || `Generated image for: **${cleanImgPrompt}**`,
-          imageDataUrl: imgRes.dataUrl,
-          mediaId,
-          toolsUsed: ['@ImageGen'],
-          modelLabel: 'Lavanya Image',
-          ts: Date.now()
-        });
+
+        if (!cleanImgPrompt && !styleObj && !refPhoto) {
+          throw new Error('Describe your image or choose a style card first.');
+        }
+
+        const baseSubject = cleanImgPrompt || (refPhoto ? 'Transform and restyle the uploaded reference photo' : `Artistic ${styleObj.name} scene`);
+        const finalGenPrompt = styleObj
+          ? `${baseSubject}, ${styleObj.prompt}`
+          : baseSubject;
+
+        if (this.activeToolMode === 'images') {
+          this._imgStudioGenerating = true;
+          this._imgStudioError = null;
+          this.render();
+          const sc = document.getElementById('img-studio-scroll');
+          if (sc) sc.scrollTop = 0;
+        } else {
+          App.toast('🎨 Creating image...');
+        }
+
+        try {
+          const imgRes = await GeminiAPI.generateImage(finalGenPrompt, refPhoto, {
+            aspectRatio: this._imgStudioAspect || '1:1',
+            format: this._imgStudioFormat || 'PNG'
+          });
+          const converted = await this.convertImageDataUrl(imgRes.dataUrl, this._imgStudioFormat || 'PNG');
+          const mediaId = Store.uid('img');
+          await MediaDB.put('media', {
+            id: mediaId,
+            name: (cleanImgPrompt || styleObj?.name || 'Generated Image').slice(0, 44),
+            dataUrl: converted.dataUrl,
+            createdAt: Date.now(),
+            source: 'generated'
+          });
+          this._imgStudioResult = {
+            dataUrl: converted.dataUrl,
+            mimeType: converted.mimeType,
+            ext: converted.ext,
+            prompt: cleanImgPrompt || styleObj?.name || 'Generated Image',
+            styleName: styleObj ? styleObj.name : '',
+            aspectRatio: this._imgStudioAspect || '1:1',
+            mediaId
+          };
+          chat.messages.push({
+            id: Store.uid('m'),
+            role: 'model',
+            text: imgRes.caption || `Generated image${styleObj ? ` (**${styleObj.name}**)` : ''}: **${cleanImgPrompt || styleObj?.name || 'Custom artwork'}**`,
+            imageDataUrl: converted.dataUrl,
+            mediaId,
+            toolsUsed: ['@ImageGen'],
+            modelLabel: 'Lavanya Image',
+            ts: Date.now()
+          });
+        } catch (imgErr) {
+          if (this.activeToolMode === 'images') {
+            this._imgStudioError = imgErr.message || 'Image generation failed.';
+          }
+          throw imgErr;
+        } finally {
+          this._imgStudioGenerating = false;
+        }
       } else {
         // Branch 2: Standard / Gem / Guided Learning Multimodal Chat
         const history = chat.messages.slice(-14, -1).map((m) => ({

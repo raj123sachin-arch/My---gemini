@@ -2216,9 +2216,13 @@ const GeminiAPI = {
     throw lastErr || new Error('File upload failed');
   },
 
-  async generateImage(prompt, refImage = null) {
+  async generateImage(prompt, refImage = null, opts = {}) {
     const keys = this.getOrderedKeys();
     if (keys.length === 0) throw new Error('NO_API_KEY');
+
+    const validRatios = ['1:1', '16:9', '9:16', '4:3', '3:4'];
+    const aspectRatio = validRatios.includes(opts.aspectRatio) ? opts.aspectRatio : '1:1';
+    const ratioHint = aspectRatio !== '1:1' ? `, aspect ratio ${aspectRatio}` : '';
 
     const userParts = [];
     if (refImage && refImage.base64) {
@@ -2229,7 +2233,7 @@ const GeminiAPI = {
         }
       });
     }
-    userParts.push({ text: prompt });
+    userParts.push({ text: `${prompt}${ratioHint}` });
 
     const nativeModels = [
       'gemini-2.5-flash-image',
@@ -2249,15 +2253,30 @@ const GeminiAPI = {
       try {
         for (const modelName of nativeModels) {
           const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${encodeURIComponent(key)}`;
-          const res = await fetch(geminiUrl, {
+          const genCfg = {
+            responseModalities: ['TEXT', 'IMAGE'],
+            imageConfig: { aspectRatio }
+          };
+          let res = await fetch(geminiUrl, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               contents: [{ role: 'user', parts: userParts }],
-              generationConfig: { responseModalities: ['TEXT', 'IMAGE'] }
+              generationConfig: genCfg
             })
           });
-          const data = await res.json().catch(() => ({}));
+          let data = await res.json().catch(() => ({}));
+          if (!res.ok && res.status === 400 && /imageConfig|aspectRatio|unknown name/i.test(data?.error?.message || '')) {
+            res = await fetch(geminiUrl, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                contents: [{ role: 'user', parts: userParts }],
+                generationConfig: { responseModalities: ['TEXT', 'IMAGE'] }
+              })
+            });
+            data = await res.json().catch(() => ({}));
+          }
           if (res.ok) {
             const parts = data?.candidates?.[0]?.content?.parts || [];
             const imgPart = parts.find((p) => p.inlineData && p.inlineData.data);
@@ -2266,7 +2285,8 @@ const GeminiAPI = {
               return {
                 mimeType: imgPart.inlineData.mimeType || 'image/png',
                 dataUrl: `data:${imgPart.inlineData.mimeType || 'image/png'};base64,${imgPart.inlineData.data}`,
-                caption: parts.filter((p) => p.text).map((p) => p.text).join(' ').trim()
+                caption: parts.filter((p) => p.text).map((p) => p.text).join(' ').trim(),
+                aspectRatio
               };
             }
           } else {
@@ -2296,7 +2316,7 @@ const GeminiAPI = {
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
                 instances: [{ prompt }],
-                parameters: { sampleCount: 1 }
+                parameters: { sampleCount: 1, aspectRatio }
               })
             });
             const data2 = await res2.json().catch(() => ({}));
@@ -2306,7 +2326,8 @@ const GeminiAPI = {
               return {
                 mimeType: mime,
                 dataUrl: `data:${mime};base64,${data2.predictions[0].bytesBase64Encoded}`,
-                caption: prompt
+                caption: prompt,
+                aspectRatio
               };
             }
             const errMsg = data2?.error?.message || `HTTP ${res2.status}`;
@@ -3832,7 +3853,13 @@ const App = {
     if (view === 'notebooks' && typeof KnowledgeUI !== 'undefined') KnowledgeUI.renderNotebook(subParam);
     if (view === 'gems' && typeof KnowledgeUI !== 'undefined') KnowledgeUI.renderGems();
     if (view === 'students' && typeof KnowledgeUI !== 'undefined') KnowledgeUI.renderStudents();
-    if (view === 'images' && typeof StudioUI !== 'undefined') StudioUI.renderImages();
+    if (view === 'images') {
+      if (typeof ChatUI !== 'undefined' && ChatUI.activateTool) {
+        ChatUI.activateTool('images');
+        return;
+      }
+      if (typeof StudioUI !== 'undefined') StudioUI.renderImages();
+    }
     if (view === 'library' && typeof StudioUI !== 'undefined') StudioUI.renderLibrary(subParam);
     if (view === 'scheduled' && typeof StudioUI !== 'undefined') StudioUI.renderScheduled();
     if (view === 'canvas' && typeof StudioUI !== 'undefined') StudioUI.renderCanvas(subParam);
