@@ -2619,12 +2619,57 @@ ${goal}`;
 
   IMMERSIVE_EXPLORATIONS: [
     {
+      id: 'coral-spawning',
+      title: 'Coral Spawning',
+      cat: 'Nature',
+      desc: 'Under the light of a full moon, entire reefs release millions of coral bundles in synchrony.',
+      bg: 'linear-gradient(145deg, #07192c 0%, #0e3a5c 46%, #b45309 82%, #fb923c 100%)',
+      svg: '<circle cx="242" cy="24" r="16" fill="#fef3c7" opacity="0.88"/><path d="M0 148 Q80 122 165 142 T320 132 L320 180 L0 180 Z" fill="#1e293b"/><path d="M52 152 C48 124 64 114 72 132 C80 112 96 122 90 152 Z" fill="#9a3412"/><path d="M188 150 C184 120 202 108 212 128 C222 110 238 120 232 150 Z" fill="#c2410c"/><circle cx="76" cy="94" r="3" fill="#fdba74"/><circle cx="112" cy="72" r="2.5" fill="#fed7aa"/><circle cx="154" cy="84" r="3.2" fill="#fb923c"/><circle cx="198" cy="64" r="2.8" fill="#fdba74"/><circle cx="228" cy="88" r="2.5" fill="#fed7aa"/>',
+      prompt: 'Take me on an interactive "Step Inside" exploration of Coral Spawning. Explain how full-moon temperature and lunar cues trigger synchronized mass spawning across reefs, how coral larvae settle and form symbiosis with zooxanthellae, and end with 3 clickable follow-up paths.'
+    },
+    {
+      id: 'rocket-launch',
+      title: 'Rocket Launch To Orbit',
+      cat: 'How Things Work',
+      desc: 'A rocket burns powerful fuel to overcome gravity and reach orbital velocity above Earth.',
+      bg: 'linear-gradient(145deg, #1e293b 0%, #64748b 45%, #f59e0b 86%, #fef3c7 100%)',
+      svg: '<rect x="136" y="34" width="24" height="96" rx="10" fill="#f8fafc"/><path d="M136 38 L148 14 L160 38 Z" fill="#e2e8f0"/><rect x="172" y="42" width="12" height="92" fill="#475569"/><ellipse cx="148" cy="144" rx="46" ry="18" fill="#fed7aa" opacity="0.92"/><circle cx="148" cy="138" r="16" fill="#fb923c"/>',
+      prompt: 'Take me on an interactive "Step Inside" exploration of a Rocket Launch To Orbit. Walk through T-minus ignition, Max-Q aerodynamic pressure, staging separation, orbital velocity (7.8 km/s), and payload deployment, plus 3 follow-up paths.'
+    },
+    {
+      id: 'physics-lightning',
+      title: 'The Physics Of Lightning',
+      cat: 'Nature',
+      desc: 'Inside a storm cloud, swirling ice crystals build massive electric charges that discharge in a flash.',
+      bg: 'linear-gradient(145deg, #0f172a 0%, #312e81 48%, #7c3aed 82%, #c4b5fd 100%)',
+      svg: '<ellipse cx="150" cy="52" rx="96" ry="34" fill="#cbd5e1" opacity="0.88"/><ellipse cx="195" cy="64" rx="72" ry="26" fill="#94a3b8" opacity="0.85"/><path d="M156 76 L132 114 L154 114 L126 164 L182 104 L156 104 Z" fill="#f5d0fe"/>',
+      prompt: 'Take me on an interactive "Step Inside" exploration of The Physics Of Lightning. Explain charge separation inside cumulonimbus clouds, stepped leaders, upward streamers, the 30,000 K return stroke, and thunder shockwaves, plus 3 follow-up paths.'
+    },
+    {
+      id: 'soil-living-layer',
+      title: 'Soil: The Living Layer',
+      cat: 'Nature',
+      desc: 'Soil is a busy, underground ecosystem of minerals, humus, roots, fungi, and microbes.',
+      bg: 'linear-gradient(155deg, #1e293b 0%, #78350f 45%, #92400e 75%, #451a03 100%)',
+      svg: '<rect x="52" y="24" width="216" height="22" rx="6" fill="#4d7c0f"/><rect x="52" y="46" width="216" height="32" fill="#3f2305"/><rect x="52" y="78" width="216" height="44" fill="#78350f"/><rect x="52" y="122" width="216" height="38" rx="6" fill="#9a3412"/><circle cx="112" cy="96" r="7" fill="#d6d3d1"/><circle cx="188" cy="112" r="9" fill="#a8a29e"/><circle cx="144" cy="138" r="8" fill="#78716c"/>',
+      prompt: 'Take me on an interactive "Step Inside" exploration of Soil: The Living Layer. Explore O, A, B, and C soil horizons, mycorrhizal fungal networks, nitrogen-fixing bacteria, water retention, and soil fertility, plus 3 follow-up paths.'
+    },
+    {
+      id: 'coastal-estuary',
+      title: 'The Coastal Estuary Habitat',
+      cat: 'Nature',
+      desc: 'An estuary is a lively coastal zone where freshwater rivers meet salty ocean tides.',
+      bg: 'linear-gradient(145deg, #0c4a6e 0%, #0d9488 48%, #d97706 88%, #fef3c7 100%)',
+      svg: '<path d="M0 96 Q90 74 170 96 T320 88 L320 180 L0 180 Z" fill="#0284c7"/><path d="M0 112 Q85 96 146 132 L112 180 L0 180 Z" fill="#65a30d"/><path d="M196 116 Q254 98 320 118 L320 180 L176 180 Z" fill="#ca8a04"/>',
+      prompt: 'Take me on an interactive "Step Inside" exploration of The Coastal Estuary Habitat. Explain brackish water mixing, tidal marshes, how estuaries filter pollutants, absorb storm surges, and nurture marine wildlife, plus 3 follow-up paths.'
+    },
+    {
       id: 'quasars',
       title: 'Quasars',
       cat: 'Space',
       desc: 'These are the brightest objects in the universe, powered by supermassive black holes.',
       bg: 'linear-gradient(140deg, #0b0f2a 0%, #261b56 48%, #7c3aed 82%, #f59e0b 100%)',
-      svg: '<ellipse cx="160" cy="90" rx="115" ry="26" fill="none" stroke="#fde68a" stroke-width="5" opacity="0.72" transform="rotate(-14 160 90)"/><ellipse cx="160" cy="90" rx="82" ry="16" fill="none" stroke="#c4b5fd" stroke-width="3" opacity="0.8" transform="rotate(-14 160 90)"/><circle cx="160" cy="90" r="24" fill="#09090b" stroke="#fbbf24" stroke-width="3"/><line x1="160" y1="6" x2="160" y2="174" stroke="#e0f2fe" stroke-width="5" opacity="0.65" transform="rotate(-14 160 90)"/><circle cx="48" cy="34" r="2.2" fill="#fff"/><circle cx="268" cy="46" r="2.5" fill="#fff"/><circle cx="242" cy="148" r="2" fill="#fde68a"/>',
+      svg: '<ellipse cx="160" cy="90" rx="115" ry="26" fill="none" stroke="#fde68a" stroke-width="5" opacity="0.72" transform="rotate(-14 160 90)"/><ellipse cx="160" cy="90" rx="82" ry="16" fill="none" stroke="#c4b5fd" stroke-width="3" opacity="0.8" transform="rotate(-14 160 90)"/><circle cx="160" cy="90" r="24" fill="#09090b" stroke="#fbbf24" stroke-width="3"/><line x1="160" y1="6" x2="160" y2="174" stroke="#e0f2fe" stroke-width="5" opacity="0.65" transform="rotate(-14 160 90)"/><circle cx="48" cy="34" r="2.2" fill="#fff"/><circle cx="268" cy="46" r="2.5" fill="#fff"/>',
       prompt: 'Take me on an interactive "Step Inside" exploration of Quasars. Explain how supermassive black holes power them, why they outshine entire galaxies, use clear everyday analogies, and end with 3 clickable follow-up paths to explore deeper.'
     },
     {
@@ -2642,7 +2687,7 @@ ${goal}`;
       cat: 'History',
       desc: 'How an accidental 1928 laboratory mold changed modern medicine and saved millions of lives.',
       bg: 'linear-gradient(140deg, #132a36 0%, #1d4d61 52%, #52b788 100%)',
-      svg: '<circle cx="160" cy="90" r="62" fill="rgba(255,255,255,0.12)" stroke="#a7f3d0" stroke-width="3"/><circle cx="136" cy="76" r="18" fill="#6ee7b7" opacity="0.85"/><circle cx="136" cy="76" r="30" fill="none" stroke="#d1fae5" stroke-width="2" stroke-dasharray="4 4"/><circle cx="186" cy="112" r="5" fill="#fde68a"/><circle cx="196" cy="96" r="4" fill="#fde68a"/><circle cx="174" cy="124" r="4.5" fill="#fde68a"/><circle cx="192" cy="74" r="3.5" fill="#fde68a"/>',
+      svg: '<circle cx="160" cy="90" r="62" fill="rgba(255,255,255,0.12)" stroke="#a7f3d0" stroke-width="3"/><circle cx="136" cy="76" r="18" fill="#6ee7b7" opacity="0.85"/><circle cx="136" cy="76" r="30" fill="none" stroke="#d1fae5" stroke-width="2" stroke-dasharray="4 4"/><circle cx="186" cy="112" r="5" fill="#fde68a"/><circle cx="196" cy="96" r="4" fill="#fde68a"/>',
       prompt: 'Take me on an interactive "Step Inside" exploration of The Discovery Of Penicillin. Recreate Alexander Fleming’s 1928 petri dish moment, how Howard Florey & Ernst Chain scaled it for WWII, how antibiotics defeat bacteria, and end with 3 paths to explore next.'
     },
     {
@@ -2655,57 +2700,12 @@ ${goal}`;
       prompt: 'Take me on an interactive "Step Inside" exploration of Inside Of An MRI Machine. Explain superconducting magnets, liquid helium cooling, how hydrogen protons align and echo radio waves to create 3D scans without X-rays, and offer 3 follow-up paths.'
     },
     {
-      id: 'boreal-taiga',
-      title: 'The Boreal Taiga Forest',
-      cat: 'Nature',
-      desc: 'This massive green ring of pine and spruce circles the northern hemisphere.',
-      bg: 'linear-gradient(145deg, #0d2622 0%, #1b4332 52%, #52796f 100%)',
-      svg: '<path d="M40 164 L74 68 L108 164 Z" fill="#2d6a4f"/><path d="M98 164 L142 44 L186 164 Z" fill="#40916c"/><path d="M166 164 L208 62 L250 164 Z" fill="#2d6a4f"/><path d="M226 164 L264 84 L302 164 Z" fill="#1b4332"/><rect x="0" y="156" width="320" height="24" fill="#081c15"/>',
-      prompt: 'Take me on an interactive "Step Inside" exploration of The Boreal Taiga Forest. Explore how conifers survive sub-zero winters, permafrost carbon storage, wildlife adaptations, and give 3 follow-up exploration paths.'
-    },
-    {
-      id: 'mangrove-coast',
-      title: 'The Mangrove Coast',
-      cat: 'Nature',
-      desc: 'These specialized salt-filtering trees thrive where ocean tides meet tropical shores.',
-      bg: 'linear-gradient(145deg, #0b2530 0%, #134e4a 52%, #2dd4bf 100%)',
-      svg: '<rect x="0" y="118" width="320" height="62" fill="#0f3d47"/><ellipse cx="160" cy="64" rx="88" ry="38" fill="#15803d" opacity="0.9"/><path d="M126 92 C116 118 104 134 94 156 M146 94 C144 122 138 142 132 162 M172 94 C178 122 184 142 192 162 M194 92 C206 116 218 134 228 156" stroke="#78350f" stroke-width="5" fill="none" stroke-linecap="round"/>',
-      prompt: 'Take me on an interactive "Step Inside" exploration of The Mangrove Coast. Explain prop roots, salt excretion, how mangroves protect coastlines from cyclones and serve as fish nurseries, plus 3 paths to explore next.'
-    },
-    {
-      id: 'dwarf-planets',
-      title: 'Dwarf Planets',
-      cat: 'Space',
-      desc: 'Explore Pluto, Ceres, Eris, and the icy worlds orbiting the edge of our solar system.',
-      bg: 'linear-gradient(145deg, #090d1f 0%, #1e293b 52%, #6366f1 100%)',
-      svg: '<circle cx="116" cy="96" r="40" fill="#cbd5e1"/><ellipse cx="106" cy="86" rx="16" ry="12" fill="#94a3b8" opacity="0.65"/><circle cx="222" cy="66" r="20" fill="#a5b4fc"/><circle cx="242" cy="128" r="11" fill="#fde68a"/><circle cx="52" cy="40" r="2" fill="#fff"/><circle cx="278" cy="36" r="2.2" fill="#fff"/>',
-      prompt: 'Take me on an interactive "Step Inside" exploration of Dwarf Planets (Pluto, Ceres, Eris, Haumea, Makemake). Explain what separates a planet from a dwarf planet, Pluto’s nitrogen glaciers, and offer 3 follow-up paths.'
-    },
-    {
-      id: 'water-cycle',
-      title: "Earth's Water Cycle",
-      cat: 'Nature',
-      desc: 'Water on Earth is constantly moving between oceans, clouds, rainfall, and rivers.',
-      bg: 'linear-gradient(155deg, #0c4a6e 0%, #0284c7 48%, #7dd3fc 100%)',
-      svg: '<ellipse cx="110" cy="54" rx="46" ry="22" fill="#f8fafc" opacity="0.92"/><ellipse cx="146" cy="58" rx="34" ry="18" fill="#e0f2fe" opacity="0.92"/><line x1="94" y1="84" x2="88" y2="108" stroke="#bae6fd" stroke-width="3" stroke-linecap="round"/><line x1="118" y1="84" x2="112" y2="108" stroke="#bae6fd" stroke-width="3" stroke-linecap="round"/><line x1="142" y1="84" x2="136" y2="108" stroke="#bae6fd" stroke-width="3" stroke-linecap="round"/><path d="M0 144 Q90 124 180 142 T320 136 L320 180 L0 180 Z" fill="#0369a1"/>',
-      prompt: 'Take me on an interactive "Step Inside" exploration of Earth’s Water Cycle. Follow a single water molecule through evaporation, transpiration, cloud condensation, precipitation, groundwater aquifers, and rivers, plus 3 follow-up paths.'
-    },
-    {
-      id: 'city-water-system',
-      title: 'City Water System',
-      cat: 'How Things Work',
-      desc: 'This hidden underground network filters, pressurizes, and delivers safe water to every tap.',
-      bg: 'linear-gradient(145deg, #1e293b 0%, #0f4c5c 52%, #38bdf8 100%)',
-      svg: '<rect x="34" y="42" width="44" height="66" rx="4" fill="#cbd5e1"/><rect x="94" y="28" width="52" height="80" rx="4" fill="#94a3b8"/><rect x="164" y="52" width="46" height="56" rx="4" fill="#cbd5e1"/><rect x="228" y="36" width="56" height="72" rx="4" fill="#e2e8f0"/><path d="M20 136 H300 M80 108 V136 M186 108 V136 M256 108 V136" stroke="#38bdf8" stroke-width="7" stroke-linecap="round"/>',
-      prompt: 'Take me on an interactive "Step Inside" exploration of a City Water System. Trace water from reservoirs through coagulation, sand filtration, chlorination, water towers, underground pressure mains, and wastewater treatment, plus 3 follow-up paths.'
-    },
-    {
       id: 'jet-engine',
       title: 'Inside Of A Jet Engine',
       cat: 'How Things Work',
       desc: 'A giant front fan pulls air through compressor blades, igniting fuel for massive thrust.',
       bg: 'linear-gradient(135deg, #0f172a 0%, #1e3a8a 46%, #ea580c 84%, #fbbf24 100%)',
-      svg: '<path d="M36 46 Q160 28 286 64 L286 116 Q160 152 36 134 Z" fill="none" stroke="#93c5fd" stroke-width="4"/><line x1="66" y1="48" x2="66" y2="132" stroke="#e2e8f0" stroke-width="7"/><line x1="94" y1="54" x2="94" y2="126" stroke="#cbd5e1" stroke-width="5"/><line x1="120" y1="58" x2="120" y2="122" stroke="#94a3b8" stroke-width="5"/><ellipse cx="182" cy="90" rx="34" ry="20" fill="#f97316" opacity="0.88"/><ellipse cx="192" cy="90" rx="18" ry="10" fill="#fef08a"/>',
+      svg: '<path d="M36 46 Q160 28 286 64 L286 116 Q160 152 36 134 Z" fill="none" stroke="#93c5fd" stroke-width="4"/><line x1="66" y1="48" x2="66" y2="132" stroke="#e2e8f0" stroke-width="7"/><line x1="94" y1="54" x2="94" y2="126" stroke="#cbd5e1" stroke-width="5"/><ellipse cx="182" cy="90" rx="34" ry="20" fill="#f97316" opacity="0.88"/><ellipse cx="192" cy="90" rx="18" ry="10" fill="#fef08a"/>',
       prompt: 'Take me on an interactive "Step Inside" exploration of Inside Of A Jet Engine (High-Bypass Turbofan). Walk through Suck, Squeeze, Bang, Blow — intake fan, axial compressors, combustion chamber, turbine blades, and bypass thrust — plus 3 next paths.'
     },
     {
@@ -2723,7 +2723,7 @@ ${goal}`;
       cat: 'Human Biology',
       desc: 'Electrical impulses race across microscopic synapses in milliseconds to create thoughts.',
       bg: 'linear-gradient(145deg, #0b1026 0%, #312e81 50%, #06b6d4 100%)',
-      svg: '<circle cx="110" cy="90" r="20" fill="#38bdf8" opacity="0.9"/><line x1="130" y1="90" x2="236" y2="90" stroke="#a5f3fc" stroke-width="5"/><circle cx="244" cy="90" r="8" fill="#fde047"/><line x1="110" y1="70" x2="82" y2="38" stroke="#67e8f9" stroke-width="3"/><line x1="94" y1="84" x2="54" y2="76" stroke="#67e8f9" stroke-width="3"/><line x1="102" y1="108" x2="72" y2="142" stroke="#67e8f9" stroke-width="3"/><line x1="244" y1="90" x2="278" y2="62" stroke="#fde047" stroke-width="3"/><line x1="244" y1="90" x2="278" y2="118" stroke="#fde047" stroke-width="3"/>',
+      svg: '<circle cx="110" cy="90" r="20" fill="#38bdf8" opacity="0.9"/><line x1="130" y1="90" x2="236" y2="90" stroke="#a5f3fc" stroke-width="5"/><circle cx="244" cy="90" r="8" fill="#fde047"/><line x1="110" y1="70" x2="82" y2="38" stroke="#67e8f9" stroke-width="3"/><line x1="244" y1="90" x2="278" y2="62" stroke="#fde047" stroke-width="3"/>',
       prompt: 'Take me on an interactive "Step Inside" exploration of How Neurons Fire. Explain resting potential, sodium-potassium ion channels, action potentials, myelin sheaths, and synaptic neurotransmitters simply, plus 3 follow-up paths.'
     }
   ],
@@ -2759,6 +2759,7 @@ ${goal}`;
       <button type="button" class="imm-list-card" onclick="KnowledgeUI.openImmersiveTopic('${item.id}')">
         <div class="imm-list-thumb" style="background:${item.bg}">
           <svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${item.svg}</svg>
+          <img class="imm-thumb-img" src="./vendor/imm-thumbs/${item.id}.jpg" alt="${MD.escapeHtml(item.title)}" loading="lazy" decoding="async" onerror="this.style.display='none'" />
         </div>
         <div class="imm-list-meta">
           <div class="imm-list-title">${MD.escapeHtml(item.title)}</div>
@@ -2787,7 +2788,6 @@ ${goal}`;
 
       <div class="page-scroll imm-scroll">
         <div class="imm-hero">
-          <h1 class="imm-hero-title">Step inside with immersive explorations</h1>
           <p class="imm-hero-sub">Go anywhere and explore deeper, from microscopic systems to deep space</p>
         </div>
 
@@ -2797,6 +2797,7 @@ ${goal}`;
           <button type="button" class="imm-featured-card" onclick="KnowledgeUI.openImmersiveTopic('${featured.id}')">
             <div class="imm-featured-bg" style="background:${featured.bg}">
               <svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${featured.svg}</svg>
+              <img class="imm-thumb-img" src="./vendor/imm-thumbs/${featured.id}.jpg" alt="${MD.escapeHtml(featured.title)}" loading="eager" decoding="async" onerror="this.style.display='none'" />
             </div>
             <div class="imm-featured-grad"></div>
             <span class="imm-expand-dot"><i data-lucide="maximize-2"></i></span>

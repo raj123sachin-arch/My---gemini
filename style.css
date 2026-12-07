@@ -5302,3 +5302,26 @@ button {
   font-weight: 400;
   color: var(--text-secondary);
 }
+
+/* ===== IMAGES SHEET CHECKMARK & IMMERSIVE REAL PHOTO THUMBS (v77) ===== */
+.sheet-row-check {
+  width: 20px;
+  height: 20px;
+  color: #E3E3E3;
+  stroke-width: 2px;
+  flex-shrink: 0;
+}
+[data-theme="light"] .sheet-row-check {
+  color: #1f1f1f;
+}
+.imm-list-thumb {
+  position: relative;
+}
+.imm-thumb-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}

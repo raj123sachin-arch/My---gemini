@@ -1175,7 +1175,7 @@ const ChatUI = {
         <div class="prompt-capsule sb-img-capsule ${hasPending ? 'has-attachments' : ''}">
           ${chipRowHtml}
           <div class="prompt-capsule-row">
-            <button type="button" class="icon-btn prompt-plus-btn" title="Attach reference photo" onclick="ChatUI.openImageStudioPhotoSheet()">
+            <button type="button" class="icon-btn prompt-plus-btn" title="Add tools &amp; files" onclick="ChatUI.openToolsSheet()">
               <i data-lucide="plus"></i>
             </button>
             <input id="sb-img-input" type="text" class="sb-img-input" placeholder="${selTpl ? `Describe your ${selTpl.name} idea...` : 'Describe an idea...'}" oninput="ChatUI.syncSidebarImgBtn()" onkeydown="if(event.key==='Enter'){event.preventDefault();ChatUI.submitSidebarImagesPrompt();}" />
@@ -2893,7 +2893,7 @@ ${prevText}` }] }],
         </div>
 
         <div class="sheet-list tools-sheet-list">
-          <button class="sheet-row" onclick="ChatUI.activateTool('images')">
+          <button class="sheet-row" onclick="${(this.activeToolMode === 'images' || (typeof App !== 'undefined' && App.currentView === 'images')) ? 'App.closeAllSheets()' : "ChatUI.activateTool('images')"}">
             <div class="sheet-row-left">
               <i data-lucide="image-plus"></i>
               <div class="sheet-row-text">
@@ -2901,6 +2901,7 @@ ${prevText}` }] }],
                 <div class="sheet-row-sub">Visualise and edit</div>
               </div>
             </div>
+            ${(this.activeToolMode === 'images' || (typeof App !== 'undefined' && App.currentView === 'images')) ? '<i data-lucide="check" class="sheet-row-check"></i>' : ''}
           </button>
           <button class="sheet-row" onclick="ChatUI.activateTool('canvas')">
             <div class="sheet-row-left">
