@@ -197,7 +197,7 @@ const CONNECTOR_DEFS = [
     aliases: ['@Call', '@WhatsApp', '@Alarm', '@SMS'],
     name: 'Phone Actions (Call / WA / Alarm)',
     group: 'open',
-    desc: 'Creates 1-tap Call, WhatsApp & SMS action buttons in chat using numbers saved inside Lavanya.',
+    desc: 'Search Android phonebook contacts, set native phone alarms, and launch 1-tap Call, WhatsApp & SMS actions from chat.',
     needs: 'phone_contacts',
     badge: 'Android Intent',
     color: '#34a853',
@@ -2638,7 +2638,7 @@ Return the latest available dates, APMC market names, variety (if available), Mi
     };
   },
 
-  /* --- 7Z. @Phone (Native Android Intents: Call, WhatsApp, SMS, Alarm + Quick Contacts) --- */
+  /* --- 7Z. @Phone (Native Android Contacts, Real AlarmClock Intent, Dialer, WhatsApp & SMS) --- */
   _getPhoneContacts() {
     if (!Array.isArray(Store.state.settings.phoneContacts)) Store.state.settings.phoneContacts = [];
     return Store.state.settings.phoneContacts;
@@ -2648,25 +2648,68 @@ Return the latest available dates, APMC market names, variety (if available), Mi
     return String(raw || '').replace(/[^+\d]/g, '');
   },
 
+  _hasNativePhoneBridge() {
+    return Boolean(typeof window !== 'undefined' && window.AndroidPhone && typeof window.AndroidPhone.searchContacts === 'function');
+  },
+
+  _searchNativeContacts(query = '') {
+    if (!this._hasNativePhoneBridge()) return [];
+    try {
+      if (!window.AndroidPhone.hasContactsPermission()) return [];
+      const raw = String(window.AndroidPhone.searchContacts(String(query || '').trim()) || '[]');
+      const arr = JSON.parse(raw);
+      return Array.isArray(arr) ? arr.filter((c) => c && c.phone) : [];
+    } catch (_) {
+      return [];
+    }
+  },
+
   _findPhoneContact(nameOrNum = '') {
     const q = String(nameOrNum || '').trim().toLowerCase();
     if (!q) return null;
     const contacts = this._getPhoneContacts();
-    return contacts.find((c) =>
+    const localHit = contacts.find((c) =>
       (c.name || '').toLowerCase() === q ||
       (c.name || '').toLowerCase().includes(q) ||
       q.includes((c.name || '').toLowerCase())
-    ) || null;
+    );
+    if (localHit) return { ...localHit, source: 'Saved' };
+
+    // Fallback to live Android Phonebook via READ_CONTACTS bridge
+    const nativeHits = this._searchNativeContacts(q);
+    if (nativeHits.length > 0) {
+      const exact = nativeHits.find((c) => String(c.name || '').toLowerCase() === q);
+      const best = exact || nativeHits[0];
+      return { name: best.name, phone: best.phone, source: 'Phonebook', allMatches: nativeHits.slice(0, 5) };
+    }
+    return null;
   },
 
   async _execPhoneAction({ action = 'call', contactName = '', phoneNumber = '', message = '', alarmHour = null, alarmMinute = 0, alarmLabel = 'Lavanya AI Alarm' }) {
     const act = String(action || 'call').toLowerCase();
     const contacts = this._getPhoneContacts();
+    const hasNative = this._hasNativePhoneBridge();
+    const hasContactsPerm = hasNative ? Boolean(window.AndroidPhone.hasContactsPermission()) : false;
 
     if (act === 'list_contacts') {
+      const deviceList = hasContactsPerm ? this._searchNativeContacts(contactName || '') : [];
       return {
-        data: { count: contacts.length, contacts },
-        cards: []
+        data: {
+          savedCount: contacts.length,
+          savedContacts: contacts,
+          devicePhonebookConnected: hasContactsPerm,
+          deviceContactsSample: deviceList
+        },
+        cards: (!hasContactsPerm && hasNative) ? [{
+          type: 'phone_action',
+          action: 'permission',
+          title: '📱 Phonebook Access Needed',
+          sub: 'फोनबुकमधील सर्व नंबर शोधण्यासाठी Contacts परवानगी द्या.',
+          buttons: [
+            { label: '✓ Allow Phone Contacts', onclick: 'ConnectorsUI.requestDeviceContactsPermission()', primary: true },
+            { label: '➕ Quick Contacts', onclick: 'ConnectorsUI.openPhoneContactsModal()' }
+          ]
+        }] : []
       };
     }
 
@@ -2680,6 +2723,8 @@ Return the latest available dates, APMC market names, variety (if available), Mi
       if (existing) existing.phone = num;
       else contacts.push({ id: Store.uid('cnt'), name: nm, phone: num });
       Store.save();
+      const safeNumJs = num.replace(/[^+\d]/g, '');
+      const waDigits = safeNumJs.replace(/^\+/, '').length === 10 ? '91' + safeNumJs.replace(/^\+/, '') : safeNumJs.replace(/^\+/, '');
       return {
         data: { saved: true, contactName: nm, phoneNumber: num },
         cards: [{
@@ -2688,8 +2733,10 @@ Return the latest available dates, APMC market names, variety (if available), Mi
           title: `👤 संपर्क सेव्ह झाला: ${nm}`,
           sub: num,
           buttons: [
-            { label: '📞 Call', href: `tel:${num}`, primary: true },
-            { label: '💬 WhatsApp', href: `https://wa.me/${num.replace(/^\+/, '').length === 10 ? '91' + num.replace(/^\+/, '') : num.replace(/^\+/, '')}` }
+            hasNative
+              ? { label: '📞 Call', onclick: `ConnectorsUI.triggerNativeCall('${safeNumJs}')`, primary: true }
+              : { label: '📞 Call', href: `tel:${safeNumJs}`, primary: true },
+            { label: '💬 WhatsApp', href: `https://wa.me/${waDigits}`, external: true }
           ]
         }]
       };
@@ -2699,93 +2746,136 @@ Return the latest available dates, APMC market names, variety (if available), Mi
       const hr = Math.max(0, Math.min(23, Number(alarmHour ?? 6)));
       const mn = Math.max(0, Math.min(59, Number(alarmMinute ?? 0)));
       const lbl = String(alarmLabel || 'Lavanya AI Alarm').trim();
-      const intentUri = `intent:#Intent;action=android.intent.action.SET_ALARM;i.android.intent.extra.alarm.HOUR=${hr};i.android.intent.extra.alarm.MINUTES=${mn};S.android.intent.extra.alarm.MESSAGE=${encodeURIComponent(lbl)};B.android.intent.extra.alarm.SKIP_UI=false;end`;
       const timeTxt = `${String(hr).padStart(2, '0')}:${String(mn).padStart(2, '0')}`;
+      const intentUri = `intent:#Intent;action=android.intent.action.SET_ALARM;i.android.intent.extra.alarm.HOUR=${hr};i.android.intent.extra.alarm.MINUTES=${mn};S.android.intent.extra.alarm.MESSAGE=${encodeURIComponent(lbl)};B.android.intent.extra.alarm.SKIP_UI=false;end`;
+      const safeLblJs = lbl.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+
+      let launchedNative = false;
+      if (hasNative && typeof window.AndroidPhone.setAlarm === 'function') {
+        try {
+          launchedNative = Boolean(window.AndroidPhone.setAlarm(hr, mn, lbl));
+        } catch (_) {}
+      }
+
       return {
-        data: { action: 'alarm', time: timeTxt, label: lbl, intentUri },
+        data: { action: 'alarm', time: timeTxt, label: lbl, nativeClockOpened: launchedNative },
         cards: [{
           type: 'phone_action',
           action: 'alarm',
           title: `⏰ अलार्म: ${timeTxt}`,
-          sub: lbl,
-          autoHref: intentUri,
+          sub: launchedNative ? `${lbl} • Phone Clock opened` : lbl,
           buttons: [
-            { label: `⏰ ${timeTxt} अलार्म सेट करा`, href: intentUri, primary: true }
+            hasNative
+              ? { label: `⏰ ${timeTxt} अलार्म सेट करा`, onclick: `ConnectorsUI.triggerNativeAlarm(${hr}, ${mn}, '${safeLblJs}')`, primary: true }
+              : { label: `⏰ ${timeTxt} अलार्म सेट करा`, href: intentUri, primary: true }
           ]
         }]
       };
     }
 
-    // Resolve phone number from argument or saved quick contacts
+    // Resolve phone number from argument, saved quick contacts, OR real Android Phonebook
     let resolvedNum = this._cleanPhone(phoneNumber);
     let resolvedName = String(contactName || '').trim();
+    let contactSource = resolvedNum ? 'Direct' : '';
+    let extraMatches = [];
+
     if (!resolvedNum && resolvedName) {
       const found = this._findPhoneContact(resolvedName);
       if (found) {
         resolvedNum = this._cleanPhone(found.phone);
         resolvedName = found.name;
+        contactSource = found.source || 'Saved';
+        if (Array.isArray(found.allMatches) && found.allMatches.length > 1) {
+          extraMatches = found.allMatches;
+        }
       }
     }
 
     if (!resolvedNum) {
+      const needPerm = hasNative && !hasContactsPerm;
       return {
         data: {
           needsNumber: true,
           contactName: resolvedName,
+          needsContactsPermission: needPerm,
           savedContacts: contacts.map((c) => c.name),
-          error: `"${resolvedName || 'या व्यक्तीचा'}" फोन नंबर अजून सेव्ह नाही. नंबर सांग (उदा. "@Phone आई चा नंबर 98XXXXXXXX सेव्ह कर") किंवा Connectors → @Phone मधून नंबर जोडा.`
+          error: needPerm
+            ? `"${resolvedName || 'हा संपर्क'}" शोधण्यासाठी फोनच्या Contacts ची परवानगी द्या, किंवा नंबर मॅन्युअली सेव्ह करा.`
+            : `"${resolvedName || 'या व्यक्तीचा'}" फोन नंबर फोनबुक किंवा सेव्ह यादीत सापडला नाही. नंबर सांग किंवा खालील बटणावरून सेव्ह कर.`
         },
         cards: [{
           type: 'phone_action',
           action: 'need_contact',
-          title: `📱 "${resolvedName || 'Contact'}" चा नंबर सेव्ह नाही`,
-          sub: 'खालील बटणावरून झटपट नंबर सेव्ह करा.',
-          buttons: [
-            { label: '➕ Contact सेव्ह करा', onclick: `ConnectorsUI.openPhoneContactsModal()` }
-          ]
+          title: needPerm ? `📱 Contacts परवानगी द्या` : `📱 "${resolvedName || 'Contact'}" सापडला नाही`,
+          sub: needPerm
+            ? 'एकदा Allow दाबल्यावर फोनबुकमधील सर्व कॉन्टॅक्ट्स थेट शोधता येतील.'
+            : 'नंबर सेव्ह करा किंवा अचूक नावाने पुन्हा शोधा.',
+          buttons: needPerm
+            ? [
+                { label: '✓ Allow Phone Contacts', onclick: 'ConnectorsUI.requestDeviceContactsPermission()', primary: true },
+                { label: '➕ Save Manually', onclick: 'ConnectorsUI.openPhoneContactsModal()' }
+              ]
+            : [
+                { label: '➕ Contact सेव्ह करा', onclick: 'ConnectorsUI.openPhoneContactsModal()', primary: true }
+              ]
         }]
       };
     }
 
-    const digitsOnly = resolvedNum.replace(/^\+/, '');
+    const safeNumJs = resolvedNum.replace(/[^+\d]/g, '');
+    const digitsOnly = safeNumJs.replace(/^\+/, '');
     const waDigits = digitsOnly.length === 10 ? `91${digitsOnly}` : digitsOnly;
     const msgTxt = String(message || '').trim();
-    const callHref = `tel:${resolvedNum}`;
+    const safeMsgJs = msgTxt.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+    const callHref = `tel:${safeNumJs}`;
     const waHref = `https://wa.me/${waDigits}${msgTxt ? `?text=${encodeURIComponent(msgTxt)}` : ''}`;
-    const smsHref = `sms:${resolvedNum}${msgTxt ? `?body=${encodeURIComponent(msgTxt)}` : ''}`;
+    const smsHref = `sms:${safeNumJs}${msgTxt ? `?body=${encodeURIComponent(msgTxt)}` : ''}`;
 
     const primaryHref = act === 'whatsapp' ? waHref : (act === 'sms' ? smsHref : callHref);
     const titleMap = {
-      call: `📞 कॉल: ${resolvedName || resolvedNum}`,
-      whatsapp: `💬 WhatsApp: ${resolvedName || resolvedNum}`,
-      sms: `✉️ SMS: ${resolvedName || resolvedNum}`
+      call: `📞 कॉल: ${resolvedName || safeNumJs}`,
+      whatsapp: `💬 WhatsApp: ${resolvedName || safeNumJs}`,
+      sms: `✉️ SMS: ${resolvedName || safeNumJs}`
     };
 
-    // Gently trigger native link on mobile/APK if user explicitly invoked action
+    // Safely open Android Dialer / SMS / WhatsApp
     setTimeout(() => {
       try {
-        if (act === 'whatsapp') window.open(waHref, '_blank');
-        else window.location.href = primaryHref;
+        if (act === 'whatsapp') {
+          window.open(waHref, '_blank');
+        } else if (act === 'sms' && hasNative && typeof window.AndroidPhone.openSms === 'function') {
+          window.AndroidPhone.openSms(safeNumJs, msgTxt);
+        } else if (act === 'call' && hasNative && typeof window.AndroidPhone.openDialer === 'function') {
+          window.AndroidPhone.openDialer(safeNumJs);
+        } else {
+          window.location.href = primaryHref;
+        }
       } catch (_) {}
-    }, 350);
+    }, 320);
 
     return {
       data: {
         action: act,
-        contactName: resolvedName || resolvedNum,
-        phoneNumber: resolvedNum,
+        contactName: resolvedName || safeNumJs,
+        phoneNumber: safeNumJs,
+        source: contactSource,
+        otherMatches: extraMatches.length > 1 ? extraMatches : undefined,
         message: msgTxt || null,
         link: primaryHref
       },
       cards: [{
         type: 'phone_action',
         action: act,
-        title: titleMap[act] || `📱 ${resolvedName || resolvedNum}`,
-        sub: `${resolvedNum}${msgTxt ? ' • ' + msgTxt : ''}`,
+        title: titleMap[act] || `📱 ${resolvedName || safeNumJs}`,
+        sub: `${safeNumJs}${contactSource ? ' • ' + contactSource : ''}${msgTxt ? ' • ' + msgTxt : ''}`,
         buttons: [
-          { label: '📞 Call', href: callHref, primary: act === 'call' },
+          hasNative
+            ? { label: '📞 Call', onclick: `ConnectorsUI.triggerNativeCall('${safeNumJs}')`, primary: act === 'call' }
+            : { label: '📞 Call', href: callHref, primary: act === 'call' },
           { label: '💬 WhatsApp', href: waHref, primary: act === 'whatsapp', external: true },
-          { label: '✉️ SMS', href: smsHref, primary: act === 'sms' }
+          hasNative
+            ? { label: '✉️ SMS', onclick: `ConnectorsUI.triggerNativeSms('${safeNumJs}', '${safeMsgJs}')`, primary: act === 'sms' }
+            : { label: '✉️ SMS', href: smsHref, primary: act === 'sms' }
         ]
       }]
     };
@@ -3445,7 +3535,7 @@ Return the latest available dates, APMC market names, variety (if available), Mi
           ${pc.sub ? `<div style="font-size:12.5px;color:var(--text-secondary);margin-top:2px">${MD.escapeHtml(pc.sub)}</div>` : ''}
           <div class="tc-phone-actions">
             ${(pc.buttons || []).map((b) => b.onclick
-              ? `<button type="button" class="tc-earth-btn primary" onclick="${b.onclick}">${MD.escapeHtml(b.label)}</button>`
+              ? `<button type="button" class="tc-earth-btn ${b.primary ? 'primary' : ''}" onclick="${b.onclick}">${MD.escapeHtml(b.label)}</button>`
               : `<a class="tc-earth-btn ${b.primary ? 'primary' : ''}" href="${MD.escapeHtml(b.href)}" ${b.external ? 'target="_blank" rel="noopener noreferrer"' : ''}>${MD.escapeHtml(b.label)}</a>`
             ).join('')}
           </div>
@@ -4005,10 +4095,71 @@ const ConnectorsUI = {
     App.toast('Google Account डिस्कनेक्ट झाले');
   },
 
+  requestDeviceContactsPermission() {
+    if (window.AndroidPhone && typeof window.AndroidPhone.requestContactsPermission === 'function') {
+      try {
+        window.AndroidPhone.requestContactsPermission();
+        App.toast('फोनबुक परवानगी द्या (Allow दाबा)', 2800);
+        setTimeout(() => {
+          const modal = document.getElementById('modal-root');
+          if (modal && !modal.classList.contains('hidden')) {
+            this.openPhoneContactsModal();
+          }
+        }, 1200);
+        return;
+      } catch (_) {}
+    }
+    App.toast('Device Contacts फक्त Android APK मध्ये उपलब्ध आहेत.');
+  },
+
+  triggerNativeCall(num) {
+    const clean = String(num || '').replace(/[^+\d]/g, '');
+    if (!clean) return;
+    if (window.AndroidPhone && typeof window.AndroidPhone.openDialer === 'function') {
+      try { window.AndroidPhone.openDialer(clean); return; } catch (_) {}
+    }
+    window.location.href = `tel:${clean}`;
+  },
+
+  triggerNativeSms(num, body = '') {
+    const clean = String(num || '').replace(/[^+\d]/g, '');
+    if (!clean) return;
+    if (window.AndroidPhone && typeof window.AndroidPhone.openSms === 'function') {
+      try { window.AndroidPhone.openSms(clean, String(body || '')); return; } catch (_) {}
+    }
+    window.location.href = `sms:${clean}${body ? `?body=${encodeURIComponent(body)}` : ''}`;
+  },
+
+  triggerNativeAlarm(hr, mn, label = 'Lavanya AI Alarm') {
+    if (window.AndroidPhone && typeof window.AndroidPhone.setAlarm === 'function') {
+      try {
+        const ok = window.AndroidPhone.setAlarm(Number(hr) || 6, Number(mn) || 0, String(label || 'Lavanya AI Alarm'));
+        if (ok) return;
+      } catch (_) {}
+    }
+    App.toast('Phone Clock app उघडता आले नाही.');
+  },
+
   openPhoneContactsModal() {
     const list = Array.isArray(Store.state.settings.phoneContacts) ? Store.state.settings.phoneContacts : [];
+    const hasNative = Boolean(window.AndroidPhone && typeof window.AndroidPhone.hasContactsPermission === 'function');
+    const permGranted = hasNative ? Boolean(window.AndroidPhone.hasContactsPermission()) : false;
+
+    const nativeStatusHtml = hasNative
+      ? `<div class="card" style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;margin-bottom:14px">
+           <div>
+             <div style="font-size:13.5px;font-weight:600">${permGranted ? '✓ Android Phonebook Connected' : 'Connect Android Phonebook'}</div>
+             <div style="font-size:12px;color:var(--text-secondary)">${permGranted ? 'चॅटमधून थेट फोनबुकमधील कोणतंही नाव शोधता येईल.' : 'फोनमधील सर्व नंबर शोधण्यासाठी Contacts परवानगी द्या.'}</div>
+           </div>
+           ${permGranted
+             ? `<span style="color:var(--success);font-size:12.5px;font-weight:500">Active</span>`
+             : `<button type="button" class="btn btn-primary btn-sm" onclick="ConnectorsUI.requestDeviceContactsPermission()">Allow</button>`
+           }
+         </div>`
+      : '';
+
     const rows = list.length === 0
-      ? `<div style="font-size:12.5px;color:var(--text-secondary);padding:8px 2px">अजून कोणताही नंबर सेव्ह नाही. खाली नाव व नंबर टाकून सेव्ह करा — मग चॅटमध्ये "आईला कॉल लाव" म्हणताच थेट कॉल लागेल!</div>`
+      ? `<div style="font-size:12.5px;color:var(--text-secondary);padding:8px 2px">अजून कोणताही Quick Contact सेव्ह नाही. ${permGranted ? 'तरीही तुमचं Android Phonebook थेट वापरता येईल!' : 'खाली नंबर सेव्ह करा किंवा वर Android Phonebook जोडा.'}</div>`
       : list.map((c) => `
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:10px;background:var(--bg-card);margin-bottom:6px">
             <div>
@@ -4021,16 +4172,17 @@ const ConnectorsUI = {
           </div>
         `).join('');
 
-    App.openModal('📱 @Phone Quick Contacts', `
+    App.openModal('📱 @Phone Contacts & Alarm', `
+      ${nativeStatusHtml}
       <div class="field">
-        <label>नाव (उदा. आई, भाऊ, डॉक्टर)</label>
+        <label>Quick Contact नाव (ऐच्छिक — उदा. आई, भाऊ)</label>
         <input id="ph-cnt-name" class="input" placeholder="आई" />
       </div>
       <div class="field">
         <label>मोबाईल नंबर</label>
         <input id="ph-cnt-num" type="tel" class="input" placeholder="98220XXXXX" />
       </div>
-      <button type="button" class="btn btn-primary btn-block" style="margin-bottom:14px" onclick="ConnectorsUI.savePhoneContactFromModal()">+ Save Contact</button>
+      <button type="button" class="btn btn-primary btn-block" style="margin-bottom:14px" onclick="ConnectorsUI.savePhoneContactFromModal()">+ Save Quick Contact</button>
       <div>${rows}</div>
     `);
   },
