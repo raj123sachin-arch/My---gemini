@@ -5407,3 +5407,32 @@ button {
   max-height: 220px;
   overflow-y: auto;
 }
+
+/* ===== NATIVE BACKGROUND SCHEDULER STATUS BAR (v79) ===== */
+.sched-bg-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 13px;
+  margin-bottom: 14px;
+  border-radius: 14px;
+  background: rgba(52, 168, 83, 0.09);
+  border: 1px solid rgba(52, 168, 83, 0.24);
+  font-size: 13px;
+  color: var(--text-primary);
+}
+.sched-bg-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.sched-bg-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #34a853;
+  flex-shrink: 0;
+  box-shadow: 0 0 6px rgba(52, 168, 83, 0.7);
+}

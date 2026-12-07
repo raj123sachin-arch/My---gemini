@@ -3732,11 +3732,122 @@ const App = {
       this.render();
     },
 
+    _hasNativeScheduler() {
+      return Boolean(window.AndroidScheduler && typeof window.AndroidScheduler.syncSchedules === 'function');
+    },
+
+    syncToNative() {
+      if (!this._hasNativeScheduler()) return;
+      try {
+        const items = (Array.isArray(Store.state.scheduled) ? Store.state.scheduled : [])
+          .filter(Boolean)
+          .map((it) => ({
+            id: String(it.id || ''),
+            title: String(it.title || 'Scheduled Routine'),
+            prompt: String(it.prompt || ''),
+            time: String(it.time || '08:00'),
+            days: Array.isArray(it.days) && it.days.length ? it.days : [0, 1, 2, 3, 4, 5, 6],
+            enabled: it.enabled !== false,
+            nextRunAt: Number(it.nextRunAt) || this._computeNextRun(it.time, it.days),
+            lastRunAt: Number(it.lastRunAt) || 0
+          }));
+        const activeModel = (typeof GeminiAPI !== 'undefined' && GeminiAPI.resolveModel)
+          ? GeminiAPI.resolveModel()
+          : 'gemini-4-hydrogen';
+        window.AndroidScheduler.syncSchedules(JSON.stringify(items), String(activeModel || 'gemini-4-hydrogen'));
+      } catch (_) {}
+    },
+
+    drainNativeResults() {
+      if (!window.AndroidScheduler || typeof window.AndroidScheduler.popResults !== 'function') return 0;
+      let raw = '[]';
+      try {
+        raw = String(window.AndroidScheduler.popResults() || '[]');
+      } catch (_) {
+        return 0;
+      }
+      let results = [];
+      try {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) results = parsed;
+      } catch (_) {
+        return 0;
+      }
+      if (results.length === 0) return 0;
+
+      const items = Array.isArray(Store.state.scheduled) ? Store.state.scheduled : [];
+      let added = 0;
+      for (const r of results) {
+        if (!r || !r.reply) continue;
+        const ranAt = Number(r.ranAt) || Date.now();
+        const title = String(r.title || 'Scheduled Routine').slice(0, 44);
+        const prompt = String(r.prompt || title);
+        const reply = String(r.reply || '');
+        const newChat = {
+          id: Store.uid('c'),
+          title,
+          autoTitled: true,
+          pinned: false,
+          unread: true,
+          updatedAt: ranAt,
+          messages: [
+            { id: Store.uid('m'), role: 'user', text: prompt, ts: ranAt },
+            { id: Store.uid('m'), role: 'model', text: reply, modelLabel: 'Scheduled (Background)', ts: ranAt }
+          ]
+        };
+        Store.state.chats.unshift(newChat);
+        added += 1;
+
+        const match = items.find((x) => x && x.id === r.taskId);
+        if (match) {
+          match.lastRunAt = ranAt;
+          match.nextRunAt = Number(r.nextRunAt) || this._computeNextRun(match.time, match.days);
+        }
+      }
+      if (added > 0) {
+        Store.save();
+        if (typeof ChatUI !== 'undefined' && ChatUI.renderSidebarChats) ChatUI.renderSidebarChats();
+        if (App.currentView === 'scheduled') this.render();
+      }
+      return added;
+    },
+
+    openBatterySetup() {
+      if (window.AndroidScheduler && typeof window.AndroidScheduler.openBatterySettings === 'function') {
+        try {
+          window.AndroidScheduler.openBatterySettings();
+          App.toast('Autostart ON + Battery -> No restrictions निवडा', 3600);
+          return;
+        } catch (_) {}
+      }
+      App.toast('Phone Settings -> Apps -> Lavanya AI -> Battery -> No restrictions', 3600);
+    },
+
     render() {
       const pane = document.getElementById('view-scheduled');
       if (!pane) return;
       const items = Array.isArray(Store.state.scheduled) ? Store.state.scheduled : [];
       const activeList = items.filter(Boolean);
+      const hasNativeBg = this._hasNativeScheduler();
+      let nextAlarmLabel = '';
+      if (hasNativeBg && typeof window.AndroidScheduler.getNextAlarmTime === 'function') {
+        try {
+          const ts = Number(window.AndroidScheduler.getNextAlarmTime() || 0);
+          if (ts > Date.now()) {
+            const dt = new Date(ts);
+            nextAlarmLabel = `Next: ${dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+          }
+        } catch (_) {}
+      }
+      const bgBannerHtml = hasNativeBg
+        ? `<div class="sched-bg-bar">
+             <div class="sched-bg-left">
+               <span class="sched-bg-dot"></span>
+               <span>Background active${nextAlarmLabel ? ` • ${MD.escapeHtml(nextAlarmLabel)}` : ''}</span>
+             </div>
+             <button type="button" class="sched-mini-btn" onclick="App.ScheduledUI.openBatterySetup()">Battery setup</button>
+           </div>`
+        : '';
 
       const filterBadge = this._filter !== 'all'
         ? `<div class="sched-filter-chip">
@@ -3811,6 +3922,7 @@ const App = {
         </header>
 
         <div class="view-scroll sched-clean-scroll">
+          ${bgBannerHtml}
           ${filterBadge}
           ${activeHtml}
           ${suggestedHtml}
@@ -3929,6 +4041,7 @@ const App = {
       Store.state.scheduled = Array.isArray(Store.state.scheduled) ? Store.state.scheduled : [];
       Store.state.scheduled.unshift(item);
       Store.save();
+      this.syncToNative();
       if (inp) inp.value = '';
       this.render();
       App.toast(`Scheduled (${this._formatScheduleLabel(item)})`);
@@ -4020,6 +4133,7 @@ const App = {
         });
       }
       Store.save();
+      this.syncToNative();
       App.closeModal();
       this.render();
       App.toast('Schedule saved');
@@ -4034,12 +4148,14 @@ const App = {
       item.enabled = item.enabled === false ? true : false;
       if (item.enabled) item.nextRunAt = this._computeNextRun(item.time, item.days);
       Store.save();
+      this.syncToNative();
       this.render();
     },
 
     remove(id) {
       Store.state.scheduled = (Store.state.scheduled || []).filter((x) => x.id !== id);
       Store.save();
+      this.syncToNative();
       this.render();
       App.toast('Schedule removed');
     },
@@ -4073,6 +4189,7 @@ const App = {
         item.lastRunAt = Date.now();
         item.nextRunAt = this._computeNextRun(item.time, item.days);
         Store.save();
+        this.syncToNative();
         if (typeof ChatUI !== 'undefined' && ChatUI.renderSidebarChats) ChatUI.renderSidebarChats();
         App.notify(item.title, reply.slice(0, 90), 'scheduled');
         if (!isBackground && typeof ChatUI !== 'undefined' && ChatUI.openChat) {
@@ -4104,12 +4221,25 @@ const App = {
 
     startTicker() {
       if (this._tickerId) clearInterval(this._tickerId);
-      setTimeout(() => this.checkDue(), 4000);
-      this._tickerId = setInterval(() => this.checkDue(), 30000);
+      this.drainNativeResults();
+      this.syncToNative();
+      setTimeout(() => {
+        this.drainNativeResults();
+        this.checkDue();
+        this.syncToNative();
+      }, 3500);
+      this._tickerId = setInterval(() => {
+        this.drainNativeResults();
+        this.checkDue();
+      }, 30000);
       if (!this._visHooked) {
         this._visHooked = true;
         document.addEventListener('visibilitychange', () => {
-          if (document.visibilityState === 'visible') this.checkDue();
+          if (document.visibilityState === 'visible') {
+            this.drainNativeResults();
+            this.checkDue();
+            this.syncToNative();
+          }
         });
       }
     }
