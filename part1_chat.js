@@ -31,19 +31,22 @@ const ChatUI = {
   IMAGE_STUDIO_CATEGORIES: ['All', 'Style', 'Imagine', 'Creators', 'Portrait', 'Product'],
 
   IMAGE_STUDIO_STYLES: [
-    { id: 'sunrise', name: 'Sunrise', cat: 'Imagine', anim: 'pulse-glow', prompt: 'bathed in golden hour sunrise light, warm amber and rose horizon rays, soft morning mist, luminous atmospheric glow, ultra-detailed photography' },
+    { id: 'violet-edge', name: 'Violet edge', cat: 'Portrait', anim: 'violet-aura', prompt: 'moody dark studio portrait accented with vibrant neon violet and ultraviolet edge rim lighting, deep velvety shadows, sleek cyberpunk fashion vibe' },
+    { id: 'steampunk', name: 'Steampunk', cat: 'Imagine', anim: 'warm-glow', prompt: 'intricate Victorian steampunk aesthetic, polished brass gears, copper clockwork mechanisms, warm tungsten glow, steam pipes, rich leather and mahogany textures' },
+    { id: 'cinematic', name: 'Cinematic', cat: 'Creators', anim: '', prompt: 'widescreen cinematic film still, anamorphic lens flare, teal and orange color grading, dramatic atmospheric depth, 35mm Kodak film grain, movie director framing' },
+    { id: 'laser-eyes', name: 'Laser eyes', cat: 'Imagine', anim: 'laser-sweep', prompt: 'dramatic portrait with glowing crimson energy laser beams radiating from eyes, cinematic dark atmosphere, electric sparks and rim light' },
+    { id: 'enamel-pin', name: 'Enamel pin', cat: 'Product', anim: '', prompt: 'collectible hard enamel lapel pin badge design, glossy raised gold metal outlines, vibrant smooth enamel color fills, isolated on a clean dark felt display card' },
+    { id: 'cyborg', name: 'Cyborg', cat: 'Imagine', anim: 'cyan-aura', prompt: 'sleek futuristic cyborg portrait, intricate brushed titanium mechanical plating, glowing cyan optical HUD lens, micro-circuitry details, sci-fi concept art' },
+    { id: 'close-up', name: 'Close-up', cat: 'Portrait', anim: '', prompt: 'intimate macro close-up photography, razor-sharp focus on fine textures and eyes, soft creamy blurred background, natural catchlight, 100mm macro lens' },
+    { id: 'lineup', name: 'Lineup', cat: 'Creators', anim: '', prompt: 'clean symmetrical lineup composition, neatly arranged subjects standing side-by-side in balanced spacing, crisp studio backdrop, editorial lookbook photography' },
+    { id: 'sunrise', name: 'Sunrise', cat: 'Imagine', anim: 'warm-glow', prompt: 'bathed in golden hour sunrise light, warm amber and rose horizon rays, soft morning mist, luminous atmospheric glow, ultra-detailed photography' },
     { id: 'mythic-fighter', name: 'Mythic fighter', cat: 'Imagine', anim: '', prompt: 'epic mythic warrior hero in ornate ancient armor, glowing runes, dramatic rim lighting, volumetric embers and storm clouds, fantasy concept art masterpiece' },
     { id: 'soft-portrait', name: 'Soft portrait', cat: 'Portrait', anim: '', prompt: 'soft dreamy editorial portrait, gentle diffused window light, creamy shallow depth of field bokeh, natural skin tones, 85mm f/1.4 lens aesthetic' },
     { id: 'clones', name: 'Clones', cat: 'Creators', anim: '', prompt: 'creative multiple clones composition, same subject duplicated in dynamic synchronized poses across a clean architectural scene, seamless surreal photography' },
     { id: 'kaleidoscope', name: 'Kaleidoscope', cat: 'Style', anim: 'prism-sheen', prompt: 'hypnotic symmetrical kaleidoscope fractal art, intricate stained-glass geometry, iridescent jewel tones, radial mirror reflections, ultra crisp detail' },
     { id: 'hero-shot', name: 'Hero shot', cat: 'Product', anim: '', prompt: 'dramatic commercial product hero shot, low-angle monumental perspective, crisp studio rim lighting, subtle volumetric haze, sleek dark pedestal, 8k advertising photography' },
-    { id: 'steampunk', name: 'Steampunk', cat: 'Imagine', anim: 'pulse-glow', prompt: 'intricate Victorian steampunk aesthetic, polished brass gears, copper clockwork mechanisms, warm tungsten glow, steam pipes, rich leather and mahogany textures' },
-    { id: 'lineup', name: 'Lineup', cat: 'Creators', anim: '', prompt: 'clean symmetrical lineup composition, neatly arranged subjects standing side-by-side in balanced spacing, crisp studio backdrop, editorial lookbook photography' },
     { id: 'surreal', name: 'Surreal', cat: 'Imagine', anim: '', prompt: 'dreamlike surrealism fine art, impossible floating architecture, gravity-defying clouds and mirrors, poetic Salvador Dali inspired atmosphere, vivid clarity' },
     { id: 'colour-block', name: 'Colour block', cat: 'Style', anim: '', prompt: 'bold modern colour block graphic art, vibrant contrasting geometric planes in cobalt blue, vermilion red, ochre yellow and cream, crisp hard-edge studio lighting' },
-    { id: 'cinematic', name: 'Cinematic', cat: 'Creators', anim: '', prompt: 'widescreen cinematic film still, anamorphic lens flare, teal and orange color grading, dramatic atmospheric depth, 35mm Kodak film grain, movie director framing' },
-    { id: 'laser-eyes', name: 'Laser eyes', cat: 'Imagine', anim: 'neon-pulse', prompt: 'dramatic portrait with glowing crimson energy laser beams radiating from eyes, cinematic dark atmosphere, electric sparks and rim light' },
-    { id: 'close-up', name: 'Close-up', cat: 'Portrait', anim: '', prompt: 'intimate macro close-up photography, razor-sharp focus on fine textures and eyes, soft creamy blurred background, natural catchlight, 100mm macro lens' },
     { id: 'zoom-out', name: 'Zoom out', cat: 'Creators', anim: '', prompt: 'expansive wide-angle zoom-out perspective revealing vast surrounding landscape and environment around the central subject, epic scale, ultra-wide 14mm lens' },
     { id: 'cross-stitch', name: 'Cross-stitch', cat: 'Style', anim: '', prompt: 'handcrafted cross-stitch embroidery textile art on woven Aida linen fabric, tactile colorful cotton thread X-stitches, cozy handmade craft aesthetic' },
     { id: 'salon', name: 'Salon', cat: 'Portrait', anim: '', prompt: 'high-end luxury hair and beauty salon editorial look, glossy styled hair, soft ring-light glow, clean modern salon mirror backdrop, magazine beauty photography' },
@@ -51,24 +54,20 @@ const ChatUI = {
     { id: 'gothic-clay', name: 'Gothic clay', cat: 'Style', anim: '', prompt: 'dark whimsical Gothic stop-motion claymation sculpture, handcrafted polymer clay textures with subtle fingerprints, moody Tim Burton inspired shadows and moonlight' },
     { id: 'clean', name: 'Clean', cat: 'Product', anim: '', prompt: 'ultra-clean minimalist studio aesthetic, soft seamless off-white backdrop, gentle natural shadows, balanced negative space, Apple-style industrial product photography' },
     { id: 'technicolour', name: 'Technicolour', cat: 'Style', anim: '', prompt: '1950s classic three-strip Technicolour cinema aesthetic, hyper-saturated emerald greens, ruby reds and sapphire blues, rich vintage Hollywood studio lighting' },
-    { id: 'dynamite', name: 'Dynamite', cat: 'Creators', anim: 'pulse-glow', prompt: 'high-energy explosive action shot, dynamic flying sparks, shockwave dust particles, dramatic freeze-frame motion, intense backlight and bold contrast' },
+    { id: 'dynamite', name: 'Dynamite', cat: 'Creators', anim: 'warm-glow', prompt: 'high-energy explosive action shot, dynamic flying sparks, shockwave dust particles, dramatic freeze-frame motion, intense backlight and bold contrast' },
     { id: 'flat-lay', name: 'Flat lay', cat: 'Product', anim: '', prompt: 'overhead 90-degree flat lay photography, neatly organized curated items arranged in a harmonious grid on a matte textured surface, crisp soft daylight shadows' },
-    { id: 'violet-edge', name: 'Violet edge', cat: 'Portrait', anim: 'neon-pulse', prompt: 'moody dark studio portrait accented with vibrant neon violet and ultraviolet edge rim lighting, deep velvety shadows, sleek cyberpunk fashion vibe' },
     { id: 'light-beams', name: 'Light beams', cat: 'Portrait', anim: 'prism-sheen', prompt: 'dramatic diagonal volumetric sunbeams and god rays cutting through atmospheric haze, glowing dust motes, chiaroscuro lighting, poetic fine art photography' },
     { id: 'oil-painting', name: 'Oil painting', cat: 'Style', anim: '', prompt: 'classic museum-grade oil painting on canvas, rich expressive impasto brushstrokes, luminous chiaroscuro lighting, warm gallery varnish texture, fine art masterpiece' },
-    { id: 'enamel-pin', name: 'Enamel pin', cat: 'Product', anim: '', prompt: 'collectible hard enamel lapel pin badge design, glossy raised gold metal outlines, vibrant smooth enamel color fills, isolated on a clean dark felt display card' },
     { id: 'runway', name: 'Runway', cat: 'Portrait', anim: '', prompt: 'Paris haute couture fashion runway photography, dramatic overhead spotlights, sleek reflective catwalk floor, editorial high-fashion pose, crisp 70-200mm telephoto lens' },
     { id: 'monochrome', name: 'Monochrome', cat: 'Portrait', anim: '', prompt: 'timeless black and white monochrome fine art photography, rich silver gelatin tonal range, deep blacks, luminous highlights, classic Leica M11 aesthetic' },
-    { id: 'cyborg', name: 'Cyborg', cat: 'Imagine', anim: 'neon-pulse', prompt: 'sleek futuristic cyborg portrait, intricate brushed titanium mechanical plating, glowing cyan optical HUD lens, micro-circuitry details, sci-fi concept art' },
     { id: 'sketch', name: 'Sketch', cat: 'Style', anim: '', prompt: 'expressive hand-drawn graphite pencil and charcoal sketch on textured cream sketchbook paper, fine cross-hatching shading, architectural artist linework' },
     { id: 'moody', name: 'Moody', cat: 'Portrait', anim: '', prompt: 'atmospheric moody low-key photography, deep shadows, muted desaturated slate and amber tones, rain-slicked reflections, introspective emotional cinema feel' },
     { id: 'scrapbook', name: 'Scrapbook', cat: 'Creators', anim: '', prompt: 'creative mixed-media aesthetic scrapbook collage, Polaroid instant photo frames, torn kraft paper edges, washi tape strips, handwritten doodle stickers' },
     { id: 'materials', name: 'Materials', cat: 'Product', anim: '', prompt: 'tactile industrial material study showcase, brushed anodized aluminum, frosted glass, matte ceramic and natural walnut wood textures, crisp architectural studio light' },
     { id: 'lifestyle-shot', name: 'Lifestyle shot', cat: 'Product', anim: '', prompt: 'authentic sunlit lifestyle product photography in a warm modern living space, natural morning sunlight streaming across wooden table, organic lived-in editorial feel' },
     { id: 'old-cartoon', name: 'Old cartoon', cat: 'Style', anim: '', prompt: '1930s vintage rubber-hose ink-and-paint cartoon illustration, classic cel-shaded animation style, warm sepia cream paper background, expressive retro charm' },
-    { id: 'film-burn', name: 'Film burn', cat: 'Creators', anim: 'pulse-glow', prompt: 'analog 35mm film photography with authentic warm amber and crimson light leaks, organic film burn edge glow, nostalgic Kodak Portra 400 grain' }
+    { id: 'film-burn', name: 'Film burn', cat: 'Creators', anim: 'warm-glow', prompt: 'analog 35mm film photography with authentic warm amber and crimson light leaks, organic film burn edge glow, nostalgic Kodak Portra 400 grain' }
   ],
-
   editingMsgIdx: null,
   homeTab: 'chat', // 'chat' | 'task'
   isTempChat: false,
@@ -1018,6 +1017,15 @@ const ChatUI = {
     this.render();
   },
 
+  _onStudioThumbError(imgEl) {
+    if (!imgEl || imgEl.dataset.fallbackDone === '1') return;
+    imgEl.dataset.fallbackDone = '1';
+    imgEl.onerror = null;
+    const sid = imgEl.dataset.styleId || '';
+    const fallbackUrl = sid ? this._getStudioThumbUrl(sid) : '';
+    if (fallbackUrl) imgEl.src = fallbackUrl;
+  },
+
   _renderImageStudioView(pane, topHeaderHtml) {
     pane.classList.remove('is-home');
     pane.classList.add('is-image-studio');
@@ -1036,11 +1044,19 @@ const ChatUI = {
 
     const gridCardsHtml = filteredStyles.map((st) => {
       const isSel = st.id === this._imgStudioStyleId;
-      const thumbUrl = this._getStudioThumbUrl(st.id);
       const animCls = st.anim ? `anim-${st.anim}` : '';
+      const photoSrc = `./vendor/studio-thumbs/${st.id}.jpg`;
+      const fxOverlay = st.anim === 'violet-aura'
+        ? '<div class="img-fx-violet" aria-hidden="true"></div>'
+        : (st.anim === 'laser-sweep'
+            ? '<div class="img-fx-laser" aria-hidden="true"></div>'
+            : (st.anim === 'cyan-aura'
+                ? '<div class="img-fx-cyan" aria-hidden="true"></div>'
+                : ''));
       return `
         <button type="button" class="img-style-card ${isSel ? 'selected' : ''} ${animCls}" onclick="ChatUI.selectImageStudioStyle('${st.id}')">
-          ${thumbUrl ? `<img class="img-style-thumb" src="${thumbUrl}" alt="${MD.escapeHtml(st.name)}" loading="lazy" decoding="async">` : ''}
+          <img class="img-style-thumb" src="${photoSrc}" data-style-id="${st.id}" alt="${MD.escapeHtml(st.name)}" loading="lazy" decoding="async" onerror="ChatUI._onStudioThumbError(this)">
+          ${fxOverlay}
           <div class="img-style-grad"></div>
           ${isSel ? `<span class="img-style-check"><i data-lucide="check"></i></span>` : ''}
           <span class="img-style-label">${MD.escapeHtml(st.name)}</span>
@@ -1086,21 +1102,21 @@ const ChatUI = {
     }
 
     const firstPhoto = (this.pendingAttachments || []).find((a) => a.kind === 'image');
-    const selectedThumbUrl = selectedStyle ? this._getStudioThumbUrl(selectedStyle.id) : '';
     const promptPlaceholder = (selectedStyle || firstPhoto)
       ? 'Add a photo and describe changes'
       : 'Describe your image';
 
-    const primaryIsSend = this.pendingAttachments.length > 0 || Boolean(selectedStyle);
     const primaryBtnClass = this.isGenerating
       ? (this.abortController ? 'stopping' : 'muted')
-      : (primaryIsSend ? '' : 'live-idle');
+      : 'studio-send-blue';
     const primaryBtnIcon = this.isGenerating
       ? (this.abortController ? 'square' : 'loader-2')
       : 'arrow-up';
     const primaryBtnMode = this.isGenerating ? 'stop' : 'send';
 
-    const avatarSvg = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5" stroke-dasharray="2.5 2.5"/><circle cx="12" cy="9.5" r="2.8"/><path d="M7.2 18.2a5.5 5.5 0 0 1 9.6 0"/></svg>`;
+    const avatarSvg = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5" stroke-dasharray="2.4 2.4"/><circle cx="12" cy="9.5" r="2.8"/><path d="M7.2 18.2a5.5 5.5 0 0 1 9.6 0"/></svg>`;
+    const ratioFrameSvg = `<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="2.5"/></svg>`;
+    const whiteXSvg = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>`;
 
     pane.innerHTML = `
       ${topHeaderHtml}
@@ -1113,22 +1129,26 @@ const ChatUI = {
         <div class="img-studio-glow" aria-hidden="true"></div>
         <div class="img-studio-composer">
           <div class="img-comp-chips">
-            <button type="button" class="img-comp-close-pill" title="Exit Images mode" onclick="ChatUI.clearMode()">
-              <i data-lucide="x"></i>
-              <i data-lucide="image"></i>
+            <button type="button" class="img-comp-close-circle" title="Exit Images mode" onclick="ChatUI.clearMode()">
+              <span class="img-white-x-dot">${whiteXSvg}</span>
             </button>
             ${selectedStyle ? `
               <span class="img-comp-chip style-chip">
-                ${selectedThumbUrl ? `<img class="img-chip-mini-thumb" src="${selectedThumbUrl}" alt="">` : ''}
+                <img class="img-chip-mini-thumb" src="./vendor/studio-thumbs/${selectedStyle.id}.jpg" data-style-id="${selectedStyle.id}" alt="" onerror="ChatUI._onStudioThumbError(this)">
                 <span>${MD.escapeHtml(selectedStyle.name)}</span>
-                <button type="button" title="Remove style" onclick="ChatUI.clearImageStudioStyle(event)">&times;</button>
+                <button type="button" class="img-white-x-dot sm" title="Remove style" onclick="ChatUI.clearImageStudioStyle(event)">${whiteXSvg}</button>
               </span>
-            ` : ''}
+            ` : `
+              <span class="img-comp-chip images-mode-pill">
+                <i data-lucide="image"></i>
+                <span>Images</span>
+              </span>
+            `}
             ${firstPhoto ? `
               <span class="img-comp-chip style-chip">
                 <img class="img-chip-mini-thumb" src="${firstPhoto.dataUrl}" alt="" onclick="ProTools.openPhotoMarkup('${firstPhoto.id}')">
                 <span>${MD.escapeHtml(firstPhoto.name.slice(0, 14))}</span>
-                <button type="button" title="Remove photo" onclick="ChatUI.removeAttachment('${firstPhoto.id}')">&times;</button>
+                <button type="button" class="img-white-x-dot sm" title="Remove photo" onclick="ChatUI.removeAttachment('${firstPhoto.id}')">${whiteXSvg}</button>
               </span>
             ` : `
               <button type="button" class="img-comp-chip avatar-pill" onclick="ChatUI.openImageStudioPhotoSheet()">
@@ -1153,16 +1173,12 @@ const ChatUI = {
           </div>
           <div class="img-comp-bottom-pills">
             <button type="button" id="btn-studio-aspect" class="img-param-pill" onclick="ChatUI.openAspectDropdown(event)">
-              <span class="img-param-left">
-                <i data-lucide="crop"></i>
-                <span>${MD.escapeHtml(this._imgStudioAspect)}</span>
-              </span>
+              ${ratioFrameSvg}
+              ${this._imgStudioAspect !== '1:1' ? `<span>${MD.escapeHtml(this._imgStudioAspect)}</span>` : ''}
               <i data-lucide="chevron-down"></i>
             </button>
             <button type="button" id="btn-studio-format" class="img-param-pill" onclick="ChatUI.openFormatDropdown(event)">
-              <span class="img-param-left">
-                <span>${this._imgStudioFormat === 'PNG' ? 'Format' : MD.escapeHtml(this._imgStudioFormat)}</span>
-              </span>
+              <span>${this._imgStudioFormat === 'PNG' ? 'Format' : MD.escapeHtml(this._imgStudioFormat)}</span>
               <i data-lucide="chevron-down"></i>
             </button>
           </div>
