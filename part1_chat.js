@@ -2898,21 +2898,45 @@ ${prevText}` }] }],
     inp.click();
   },
 
+  _cameraTorchOn: false,
+
   async openLiveCamera() {
     App.closeAllSheets();
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       document.getElementById('input-camera-fallback')?.click();
       return;
     }
+    this._cameraTorchOn = false;
 
-    App.openModal('Live Camera', `
-      <div class="camera-box">
-        <video id="live-cam-video" autoplay playsinline muted></video>
-      </div>
-      <div class="camera-controls">
-        <button class="btn btn-secondary btn-sm" onclick="ChatUI.flipCamera()">Flip</button>
-        <button class="shutter-btn" title="Capture photo" onclick="ChatUI.captureCameraPhoto()"></button>
-        <button class="btn btn-secondary btn-sm" onclick="ChatUI.useNativeCameraFallback()">Device Cam</button>
+    App.openFullscreenModal(`
+      <div class="cam-fs-wrap" onclick="event.stopPropagation()">
+        <video id="live-cam-video" class="cam-fs-video ${this.cameraFacing === 'user' ? 'mirrored' : ''}" autoplay playsinline muted></video>
+        <div id="cam-fs-flash" class="cam-fs-flash" aria-hidden="true"></div>
+
+        <div class="cam-fs-top">
+          <button type="button" class="cam-fs-circle" title="Close camera" onclick="App.closeModal()">
+            <i data-lucide="x"></i>
+          </button>
+          <button type="button" id="cam-fs-torch-btn" class="cam-fs-circle hidden" title="Flash" onclick="ChatUI.toggleCameraTorch()">
+            <i data-lucide="zap-off"></i>
+          </button>
+        </div>
+
+        <div class="cam-fs-bottom">
+          <button type="button" class="cam-fs-side-btn" title="Flip camera" onclick="ChatUI.flipCamera()">
+            <span class="cam-fs-circle"><i data-lucide="refresh-cw"></i></span>
+            <span class="cam-fs-side-lbl">Flip</span>
+          </button>
+
+          <button type="button" class="cam-fs-shutter" title="Capture photo" onclick="ChatUI.captureCameraPhoto()">
+            <span class="cam-fs-shutter-inner"></span>
+          </button>
+
+          <button type="button" class="cam-fs-side-btn" title="Open Device Camera" onclick="ChatUI.useNativeCameraFallback()">
+            <span class="cam-fs-circle"><i data-lucide="aperture"></i></span>
+            <span class="cam-fs-side-lbl">Device</span>
+          </button>
+        </div>
       </div>
     `);
 
@@ -2922,20 +2946,66 @@ ${prevText}` }] }],
   async _startCameraStream() {
     this.stopCameraStream();
     try {
-      this.cameraStream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: this.cameraFacing },
-        audio: false
-      });
+      try {
+        this.cameraStream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: { ideal: this.cameraFacing },
+            width: { ideal: 1920 },
+            height: { ideal: 1080 }
+          },
+          audio: false
+        });
+      } catch (_) {
+        this.cameraStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: this.cameraFacing },
+          audio: false
+        });
+      }
+
       const vid = document.getElementById('live-cam-video');
-      if (vid) vid.srcObject = this.cameraStream;
+      if (vid) {
+        vid.srcObject = this.cameraStream;
+        vid.classList.toggle('mirrored', this.cameraFacing === 'user');
+      }
+
+      // Show Flash/Torch button only if hardware track supports torch
+      const torchBtn = document.getElementById('cam-fs-torch-btn');
+      if (torchBtn) {
+        const track = this.cameraStream.getVideoTracks()[0];
+        const caps = (track && typeof track.getCapabilities === 'function') ? track.getCapabilities() : null;
+        const hasTorch = Boolean(caps && caps.torch && this.cameraFacing === 'environment');
+        torchBtn.classList.toggle('hidden', !hasTorch);
+        torchBtn.classList.remove('active');
+        torchBtn.innerHTML = '<i data-lucide="zap-off"></i>';
+        App.refreshIcons();
+      }
     } catch (err) {
       App.closeModal();
-      App.toast('Opening native camera...');
       document.getElementById('input-camera-fallback')?.click();
     }
   },
 
+  async toggleCameraTorch() {
+    if (!this.cameraStream) return;
+    const track = this.cameraStream.getVideoTracks()[0];
+    if (!track || typeof track.applyConstraints !== 'function') return;
+    const next = !this._cameraTorchOn;
+    try {
+      await track.applyConstraints({ advanced: [{ torch: next }] });
+      this._cameraTorchOn = next;
+      const btn = document.getElementById('cam-fs-torch-btn');
+      if (btn) {
+        btn.classList.toggle('active', next);
+        btn.innerHTML = `<i data-lucide="${next ? 'zap' : 'zap-off'}"></i>`;
+        App.refreshIcons();
+      }
+    } catch (_) {
+      App.toast('Flash not supported here');
+    }
+  },
+
   stopCameraStream() {
+    this._cameraTorchOn = false;
     if (this.cameraStream) {
       this.cameraStream.getTracks().forEach((t) => t.stop());
       this.cameraStream = null;
@@ -2955,11 +3025,21 @@ ${prevText}` }] }],
   captureCameraPhoto() {
     const vid = document.getElementById('live-cam-video');
     if (!vid || !vid.videoWidth) return;
+
+    const flash = document.getElementById('cam-fs-flash');
+    if (flash) flash.classList.add('on');
+    if (typeof App !== 'undefined' && App.haptic) App.haptic(18);
+
     const canvas = document.createElement('canvas');
     canvas.width = vid.videoWidth;
     canvas.height = vid.videoHeight;
-    canvas.getContext('2d').drawImage(vid, 0, 0);
-    const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+    const ctx = canvas.getContext('2d');
+    if (this.cameraFacing === 'user') {
+      ctx.translate(canvas.width, 0);
+      ctx.scale(-1, 1);
+    }
+    ctx.drawImage(vid, 0, 0);
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.9);
     const base64 = dataUrl.split(',')[1];
 
     this.pendingAttachments.push({
@@ -2970,9 +3050,11 @@ ${prevText}` }] }],
       dataUrl,
       base64
     });
-    App.closeModal();
-    this.render();
-    App.toast('Photo captured');
+
+    setTimeout(() => {
+      App.closeModal();
+      this.render();
+    }, 90);
   },
 
   handleImageFiles(files, inputEl) {
