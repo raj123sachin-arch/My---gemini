@@ -3825,55 +3825,172 @@ button {
   pointer-events: none;
 }
 
-/* Live subtle Before->After style aura animations */
-.img-fx-violet {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: radial-gradient(circle at 52% 45%, rgba(168, 85, 247, 0.42) 0%, rgba(139, 92, 246, 0.22) 38%, transparent 72%);
-  mix-blend-mode: screen;
-  animation: fxVioletCycle 3.2s ease-in-out infinite;
+/* Live Before->After GPU Motion & Aura Animations (v76 — Zero-Video, Zero-Lag) */
+.img-style-thumb,
+.sb-tpl-thumb {
+  will-change: transform;
+  transform-origin: center center;
 }
+
+/* 1. Zoom out: starts tight close-up and pulls back to wide scene */
+.img-style-thumb[data-style-id="zoom-out"],
+.sb-tpl-thumb[data-style-id="zoom-out"] {
+  animation: studioZoomOut 4.4s cubic-bezier(0.4, 0, 0.2, 1) infinite alternate;
+}
+@keyframes studioZoomOut {
+  0%, 14% { transform: scale(1.26); }
+  86%, 100% { transform: scale(1.0); }
+}
+
+/* 2. Close-up: smooth macro push-in */
+.img-style-thumb[data-style-id="close-up"],
+.sb-tpl-thumb[data-style-id="close-up"] {
+  animation: studioCloseUp 4.4s cubic-bezier(0.4, 0, 0.2, 1) infinite alternate;
+}
+@keyframes studioCloseUp {
+  0%, 14% { transform: scale(1.0); }
+  86%, 100% { transform: scale(1.22); }
+}
+
+/* 3. Laser eyes: beam sweep + intense zoom pulse */
 .img-fx-laser {
   position: absolute;
   inset: 0;
   pointer-events: none;
   background:
-    linear-gradient(15deg, transparent 36%, rgba(255, 30, 66, 0.72) 48%, rgba(255, 230, 235, 0.92) 50%, rgba(255, 30, 66, 0.72) 52%, transparent 64%),
-    radial-gradient(circle at 60% 42%, rgba(255, 40, 75, 0.45) 0%, transparent 65%);
+    linear-gradient(15deg, transparent 34%, rgba(255, 30, 66, 0.82) 48%, rgba(255, 240, 244, 0.96) 50%, rgba(255, 30, 66, 0.82) 52%, transparent 66%),
+    radial-gradient(circle at 58% 42%, rgba(255, 40, 75, 0.55) 0%, transparent 65%);
   mix-blend-mode: screen;
   animation: fxLaserCycle 3.2s ease-in-out infinite;
+}
+.img-style-thumb[data-style-id="laser-eyes"],
+.sb-tpl-thumb[data-style-id="laser-eyes"] {
+  animation: studioLaserZoom 3.2s ease-in-out infinite;
+}
+@keyframes fxLaserCycle {
+  0%, 24%, 100% { opacity: 0; transform: scale(0.96) translateX(-4%); }
+  52%, 74% { opacity: 1; transform: scale(1.05) translateX(2%); }
+}
+@keyframes studioLaserZoom {
+  0%, 24%, 100% { transform: scale(1.0); filter: contrast(1); }
+  52%, 74% { transform: scale(1.09); filter: contrast(1.14) saturate(1.2); }
+}
+
+/* 4. Dynamite: explosive burst zoom + warm flash impulse */
+.img-style-thumb[data-style-id="dynamite"],
+.sb-tpl-thumb[data-style-id="dynamite"] {
+  animation: studioDynamiteBurst 3.8s ease-in-out infinite;
+}
+@keyframes studioDynamiteBurst {
+  0%, 35%, 100% { transform: scale(1.0) rotate(0deg); filter: brightness(1) saturate(1); }
+  46% { transform: scale(1.16) rotate(-1.2deg); filter: brightness(1.28) saturate(1.35) contrast(1.12); }
+  54% { transform: scale(1.12) rotate(1deg); filter: brightness(1.16) saturate(1.22); }
+  68% { transform: scale(1.07) rotate(0deg); filter: brightness(1.06); }
+}
+
+/* 5. Cinematic & Runway: smooth widescreen Ken Burns pan + zoom */
+.img-style-thumb[data-style-id="cinematic"],
+.sb-tpl-thumb[data-style-id="cinematic"] {
+  animation: studioCinematicPan 5.6s ease-in-out infinite alternate;
+}
+@keyframes studioCinematicPan {
+  0% { transform: scale(1.07) translateX(-2.6%); }
+  100% { transform: scale(1.14) translateX(2.6%); }
+}
+.img-style-thumb[data-style-id="runway"],
+.sb-tpl-thumb[data-style-id="runway"] {
+  animation: studioRunwayWalk 4.6s ease-in-out infinite alternate;
+}
+@keyframes studioRunwayWalk {
+  0% { transform: scale(1.0); filter: brightness(1); }
+  50% { transform: scale(1.06); filter: brightness(1.15); }
+  100% { transform: scale(1.12); filter: brightness(1.02); }
+}
+
+/* 6. Violet edge & Cyborg: neon aura + subtle depth breathing */
+.img-fx-violet {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(circle at 52% 45%, rgba(168, 85, 247, 0.5) 0%, rgba(139, 92, 246, 0.26) 40%, transparent 74%);
+  mix-blend-mode: screen;
+  animation: fxVioletCycle 3.2s ease-in-out infinite;
 }
 .img-fx-cyan {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background: radial-gradient(circle at 55% 42%, rgba(56, 189, 248, 0.35) 0%, transparent 68%);
+  background: radial-gradient(circle at 55% 42%, rgba(56, 189, 248, 0.45) 0%, transparent 70%);
   mix-blend-mode: screen;
-  animation: fxVioletCycle 3.8s ease-in-out infinite;
+  animation: fxVioletCycle 3.6s ease-in-out infinite;
 }
-.img-style-card.anim-warm-glow .img-style-thumb {
-  animation: studioWarmPulse 3.6s ease-in-out infinite;
-}
-.img-style-card.anim-prism-sheen .img-style-thumb {
-  animation: studioPrismSheen 4.2s ease-in-out infinite;
+.img-style-thumb[data-style-id="violet-edge"],
+.sb-tpl-thumb[data-style-id="violet-edge"],
+.img-style-thumb[data-style-id="cyborg"],
+.sb-tpl-thumb[data-style-id="cyborg"] {
+  animation: studioNeonBreath 3.6s ease-in-out infinite alternate;
 }
 @keyframes fxVioletCycle {
-  0%, 100% { opacity: 0.08; }
-  50% { opacity: 0.95; }
+  0%, 100% { opacity: 0.1; }
+  50% { opacity: 0.98; }
 }
-@keyframes fxLaserCycle {
-  0%, 28%, 100% { opacity: 0; transform: scale(0.98); }
-  55%, 72% { opacity: 0.95; transform: scale(1.03); }
+@keyframes studioNeonBreath {
+  0% { transform: scale(1.0); }
+  100% { transform: scale(1.07); }
+}
+
+/* 7. Sunrise, Steampunk, Film burn: warm golden glow + gentle zoom */
+.img-style-card.anim-warm-glow .img-style-thumb,
+.img-style-thumb[data-style-id="sunrise"],
+.sb-tpl-thumb[data-style-id="sunrise"],
+.img-style-thumb[data-style-id="steampunk"],
+.sb-tpl-thumb[data-style-id="steampunk"],
+.img-style-thumb[data-style-id="film-burn"],
+.sb-tpl-thumb[data-style-id="film-burn"] {
+  animation: studioWarmPulse 4.0s ease-in-out infinite alternate;
 }
 @keyframes studioWarmPulse {
-  0%, 100% { filter: brightness(0.97) contrast(1); }
-  50% { filter: brightness(1.12) contrast(1.06); }
+  0% { transform: scale(1.0); filter: brightness(0.98) contrast(1); }
+  100% { transform: scale(1.08); filter: brightness(1.15) contrast(1.08) saturate(1.15); }
+}
+
+/* 8. Kaleidoscope & Light beams: prism color shift + zoom */
+.img-style-card.anim-prism-sheen .img-style-thumb,
+.img-style-thumb[data-style-id="kaleidoscope"],
+.sb-tpl-thumb[data-style-id="kaleidoscope"],
+.img-style-thumb[data-style-id="light-beams"],
+.sb-tpl-thumb[data-style-id="light-beams"] {
+  animation: studioPrismSheen 4.4s ease-in-out infinite alternate;
 }
 @keyframes studioPrismSheen {
-  0%, 100% { filter: hue-rotate(0deg) brightness(1); }
-  50% { filter: hue-rotate(16deg) brightness(1.1); }
+  0% { transform: scale(1.01); filter: hue-rotate(0deg) brightness(1); }
+  100% { transform: scale(1.11); filter: hue-rotate(24deg) brightness(1.13); }
 }
+
+/* 9. Surreal, Mythic fighter & Scale: slow floating Ken Burns drift */
+.img-style-thumb[data-style-id="surreal"],
+.sb-tpl-thumb[data-style-id="surreal"],
+.img-style-thumb[data-style-id="mythic-fighter"],
+.sb-tpl-thumb[data-style-id="mythic-fighter"],
+.img-style-thumb[data-style-id="scale"],
+.sb-tpl-thumb[data-style-id="scale"] {
+  animation: studioFloatDrift 5.0s ease-in-out infinite alternate;
+}
+@keyframes studioFloatDrift {
+  0% { transform: scale(1.01) translateY(0px); }
+  100% { transform: scale(1.09) translateY(-4px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .img-style-thumb,
+  .sb-tpl-thumb,
+  .img-fx-violet,
+  .img-fx-laser,
+  .img-fx-cyan {
+    animation: none !important;
+  }
+}
+
 .img-style-grad {
   position: absolute;
   inset: 0;
