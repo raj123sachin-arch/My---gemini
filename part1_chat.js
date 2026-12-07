@@ -26,617 +26,474 @@ const ChatUI = {
   _imgStudioFormat: 'PNG',
   _imgStudioGenerating: false,
   _imgStudioResult: null, // { dataUrl, mimeType, ext, prompt, styleName, aspectRatio, mediaId }
-  _imgStudioError: null,
+  _imgThumbCache: {},
 
   IMAGE_STUDIO_CATEGORIES: ['All', 'Style', 'Imagine', 'Creators', 'Portrait', 'Product'],
 
   IMAGE_STUDIO_STYLES: [
-    {
-      id: 'sunrise',
-      name: 'Sunrise',
-      cat: 'Imagine',
-      prompt: 'bathed in golden hour sunrise light, warm amber and rose horizon rays, soft morning mist, luminous atmospheric glow, ultra-detailed photography',
-      bg: 'linear-gradient(155deg, #2d1b4e 0%, #9b3b5a 42%, #f58b44 76%, #ffd27d 100%)',
-      svg: '<circle cx="110" cy="112" r="46" fill="#ffe29a" opacity="0.92"/><circle cx="110" cy="112" r="74" fill="#ff9e5e" opacity="0.28"/><path d="M0 132 Q55 114 110 128 T220 124 L220 220 L0 220 Z" fill="#1b1230" opacity="0.88"/><path d="M0 152 Q70 138 140 150 T220 146 L220 220 L0 220 Z" fill="#100a1f"/>'
-    },
-    {
-      id: 'mythic-fighter',
-      name: 'Mythic fighter',
-      cat: 'Imagine',
-      prompt: 'epic mythic warrior hero in ornate ancient armor, glowing runes, dramatic rim lighting, volumetric embers and storm clouds, fantasy concept art masterpiece',
-      bg: 'linear-gradient(145deg, #161822 0%, #3a233c 48%, #c85a32 100%)',
-      svg: '<polygon points="110,24 146,98 110,176 74,98" fill="none" stroke="#ffae6b" stroke-width="2.5" opacity="0.85"/><circle cx="110" cy="84" r="34" fill="#ff7b47" opacity="0.24"/><path d="M52 185 L110 72 L168 185 Z" fill="#231829" stroke="#f59e56" stroke-width="1.5" opacity="0.9"/>'
-    },
-    {
-      id: 'soft-portrait',
-      name: 'Soft portrait',
-      cat: 'Portrait',
-      prompt: 'soft dreamy editorial portrait, gentle diffused window light, creamy shallow depth of field bokeh, natural skin tones, 85mm f/1.4 lens aesthetic',
-      bg: 'linear-gradient(150deg, #3b3038 0%, #7d6268 55%, #d6b6ad 100%)',
-      svg: '<circle cx="155" cy="54" r="36" fill="#ffe8df" opacity="0.24"/><circle cx="62" cy="88" r="24" fill="#ffd9cc" opacity="0.18"/><circle cx="110" cy="86" r="28" fill="#f3d5ca" opacity="0.82"/><path d="M56 196 C56 146 164 146 164 196 Z" fill="#cfa69b" opacity="0.82"/>'
-    },
-    {
-      id: 'clones',
-      name: 'Clones',
-      cat: 'Creators',
-      prompt: 'creative multiple clones composition, same subject duplicated in dynamic synchronized poses across a clean architectural scene, seamless surreal photography',
-      bg: 'linear-gradient(145deg, #162436 0%, #27486b 55%, #5588b5 100%)',
-      svg: '<g opacity="0.42"><circle cx="58" cy="88" r="17" fill="#a8d1ff"/><path d="M32 168 C32 132 84 132 84 168 Z" fill="#a8d1ff"/></g><g opacity="0.68"><circle cx="92" cy="84" r="19" fill="#cce4ff"/><path d="M62 172 C62 132 122 132 122 172 Z" fill="#cce4ff"/></g><g opacity="0.95"><circle cx="132" cy="80" r="21" fill="#ffffff"/><path d="M98 176 C98 132 166 132 166 176 Z" fill="#ffffff"/></g>'
-    },
-    {
-      id: 'kaleidoscope',
-      name: 'Kaleidoscope',
-      cat: 'Style',
-      prompt: 'hypnotic symmetrical kaleidoscope fractal art, intricate stained-glass geometry, iridescent jewel tones, radial mirror reflections, ultra crisp detail',
-      bg: 'linear-gradient(135deg, #1b1138 0%, #5b247a 48%, #1bcedf 100%)',
-      svg: '<g transform="translate(110,104)"><polygon points="0,-68 20,-20 68,0 20,20 0,68 -20,20 -68,0 -20,-20" fill="none" stroke="#7ef9ff" stroke-width="2" opacity="0.85"/><polygon points="0,-48 34,-34 48,0 34,34 0,48 -34,34 -48,0 -34,-34" fill="#ff7ce5" opacity="0.32"/><circle r="18" fill="#ffe66d" opacity="0.8"/></g>'
-    },
-    {
-      id: 'hero-shot',
-      name: 'Hero shot',
-      cat: 'Product',
-      prompt: 'dramatic commercial product hero shot, low-angle monumental perspective, crisp studio rim lighting, subtle volumetric haze, sleek dark pedestal, 8k advertising photography',
-      bg: 'linear-gradient(155deg, #0d1117 0%, #1f2b3e 52%, #3b5984 100%)',
-      svg: '<ellipse cx="110" cy="158" rx="68" ry="16" fill="#6ea8fe" opacity="0.28"/><rect x="76" y="54" width="68" height="96" rx="16" fill="none" stroke="#9ec5fe" stroke-width="2.2"/><line x1="110" y1="22" x2="110" y2="46" stroke="#cfe2ff" stroke-width="2" opacity="0.7"/>'
-    },
-    {
-      id: 'steampunk',
-      name: 'Steampunk',
-      cat: 'Imagine',
-      prompt: 'intricate Victorian steampunk aesthetic, polished brass gears, copper clockwork mechanisms, warm tungsten glow, steam pipes, rich leather and mahogany textures',
-      bg: 'linear-gradient(145deg, #24170e 0%, #5e3819 52%, #c9863c 100%)',
-      svg: '<circle cx="94" cy="96" r="34" fill="none" stroke="#f3be72" stroke-width="5" stroke-dasharray="9 6"/><circle cx="94" cy="96" r="14" fill="none" stroke="#ffd99b" stroke-width="2.5"/><circle cx="144" cy="126" r="22" fill="none" stroke="#e09a48" stroke-width="4" stroke-dasharray="7 5"/>'
-    },
-    {
-      id: 'lineup',
-      name: 'Lineup',
-      cat: 'Creators',
-      prompt: 'clean symmetrical lineup composition, neatly arranged subjects standing side-by-side in balanced spacing, crisp studio backdrop, editorial lookbook photography',
-      bg: 'linear-gradient(150deg, #1f2329 0%, #39414d 55%, #657285 100%)',
-      svg: '<rect x="34" y="64" width="26" height="96" rx="13" fill="#d8dee9" opacity="0.75"/><rect x="74" y="52" width="28" height="108" rx="14" fill="#eceff4" opacity="0.9"/><rect x="116" y="58" width="28" height="102" rx="14" fill="#e5e9f0" opacity="0.85"/><rect x="158" y="68" width="26" height="92" rx="13" fill="#d8dee9" opacity="0.7"/>'
-    },
-    {
-      id: 'surreal',
-      name: 'Surreal',
-      cat: 'Imagine',
-      prompt: 'dreamlike surrealism fine art, impossible floating architecture, gravity-defying clouds and mirrors, poetic Salvador Dali inspired atmosphere, vivid clarity',
-      bg: 'linear-gradient(150deg, #191d3a 0%, #4b3b78 52%, #d98a7c 100%)',
-      svg: '<path d="M40 130 Q110 64 180 130" fill="none" stroke="#ffd6c9" stroke-width="2.2"/><circle cx="110" cy="86" r="24" fill="#ffe5d9" opacity="0.85"/><ellipse cx="110" cy="144" rx="52" ry="12" fill="none" stroke="#c3b1ff" stroke-width="2"/>'
-    },
-    {
-      id: 'colour-block',
-      name: 'Colour block',
-      cat: 'Style',
-      prompt: 'bold modern colour block graphic art, vibrant contrasting geometric planes in cobalt blue, vermilion red, ochre yellow and cream, crisp hard-edge studio lighting',
-      bg: 'linear-gradient(135deg, #e63946 0%, #f4a261 50%, #2a9d8f 100%)',
-      svg: '<rect x="0" y="0" width="110" height="110" fill="#ff595e"/><rect x="110" y="0" width="110" height="110" fill="#ffca3a"/><rect x="0" y="110" width="110" height="110" fill="#1982c4"/><rect x="110" y="110" width="110" height="110" fill="#6a4c93"/>'
-    },
-    {
-      id: 'cinematic',
-      name: 'Cinematic',
-      cat: 'Creators',
-      prompt: 'widescreen cinematic film still, anamorphic lens flare, teal and orange color grading, dramatic atmospheric depth, 35mm Kodak film grain, movie director framing',
-      bg: 'linear-gradient(150deg, #0b1e26 0%, #16424a 52%, #b56537 100%)',
-      svg: '<rect x="16" y="42" width="188" height="112" rx="8" fill="none" stroke="#8ecae6" stroke-width="1.6" opacity="0.65"/><line x1="16" y1="98" x2="204" y2="98" stroke="#ffb703" stroke-width="2" opacity="0.75"/><circle cx="144" cy="98" r="14" fill="#ffd166" opacity="0.75"/>'
-    },
-    {
-      id: 'close-up',
-      name: 'Close-up',
-      cat: 'Portrait',
-      prompt: 'intimate macro close-up photography, razor-sharp focus on fine textures and eyes, soft creamy blurred background, natural catchlight, 100mm macro lens',
-      bg: 'linear-gradient(145deg, #272124 0%, #574549 55%, #9e8185 100%)',
-      svg: '<circle cx="110" cy="98" r="56" fill="none" stroke="#f2d5d8" stroke-width="2" opacity="0.7"/><circle cx="110" cy="98" r="30" fill="#e5b8bd" opacity="0.35"/><circle cx="110" cy="98" r="12" fill="#ffffff" opacity="0.85"/>'
-    },
-    {
-      id: 'zoom-out',
-      name: 'Zoom out',
-      cat: 'Creators',
-      prompt: 'expansive wide-angle zoom-out perspective revealing vast surrounding landscape and environment around the central subject, epic scale, ultra-wide 14mm lens',
-      bg: 'linear-gradient(150deg, #13222e 0%, #2b5068 55%, #6da0b8 100%)',
-      svg: '<rect x="30" y="34" width="160" height="130" rx="14" fill="none" stroke="#bce0f5" stroke-width="1.5" opacity="0.45"/><rect x="62" y="60" width="96" height="78" rx="10" fill="none" stroke="#bce0f5" stroke-width="1.8" opacity="0.75"/><rect x="90" y="82" width="40" height="34" rx="6" fill="#e6f4ff" opacity="0.85"/>'
-    },
-    {
-      id: 'cross-stitch',
-      name: 'Cross-stitch',
-      cat: 'Style',
-      prompt: 'handcrafted cross-stitch embroidery textile art on woven Aida linen fabric, tactile colorful cotton thread X-stitches, cozy handmade craft aesthetic',
-      bg: 'linear-gradient(145deg, #2c221e 0%, #5c4438 55%, #a8836c 100%)',
-      svg: '<g stroke="#ffd166" stroke-width="2.5" stroke-linecap="round" opacity="0.85"><line x1="68" y1="68" x2="84" y2="84"/><line x1="84" y1="68" x2="68" y2="84"/><line x1="102" y1="68" x2="118" y2="84"/><line x1="118" y1="68" x2="102" y2="84"/><line x1="136" y1="68" x2="152" y2="84"/><line x1="152" y1="68" x2="136" y2="84"/><line x1="85" y1="102" x2="101" y2="118"/><line x1="101" y1="102" x2="85" y2="118"/><line x1="119" y1="102" x2="135" y2="118"/><line x1="135" y1="102" x2="119" y2="118"/></g>'
-    },
-    {
-      id: 'salon',
-      name: 'Salon',
-      cat: 'Portrait',
-      prompt: 'high-end luxury hair and beauty salon editorial look, glossy styled hair, soft ring-light glow, clean modern salon mirror backdrop, magazine beauty photography',
-      bg: 'linear-gradient(150deg, #2b1e28 0%, #69435c 55%, #c98fb3 100%)',
-      svg: '<rect x="64" y="34" width="92" height="128" rx="46" fill="none" stroke="#ffd6ee" stroke-width="2.4" opacity="0.85"/><circle cx="110" cy="84" r="22" fill="#f7cbe4" opacity="0.78"/><path d="M74 156 C78 122 142 122 146 156 Z" fill="#e5a6cb" opacity="0.78"/>'
-    },
-    {
-      id: 'scale',
-      name: 'Scale',
-      cat: 'Imagine',
-      prompt: 'mind-bending giant vs miniature scale contrast, tiny human silhouette standing before colossal towering objects, dramatic atmospheric perspective, awe-inspiring composition',
-      bg: 'linear-gradient(155deg, #121c24 0%, #29465b 55%, #73a3bf 100%)',
-      svg: '<rect x="116" y="28" width="54" height="146" rx="10" fill="#a8d5f0" opacity="0.32" stroke="#cbeaff" stroke-width="1.8"/><circle cx="64" cy="144" r="6" fill="#ffffff"/><line x1="64" y1="150" x2="64" y2="172" stroke="#ffffff" stroke-width="2.5"/>'
-    },
-    {
-      id: 'gothic-clay',
-      name: 'Gothic clay',
-      cat: 'Style',
-      prompt: 'dark whimsical Gothic stop-motion claymation sculpture, handcrafted polymer clay textures with subtle fingerprints, moody Tim Burton inspired shadows and moonlight',
-      bg: 'linear-gradient(150deg, #121018 0%, #2e2640 55%, #665a85 100%)',
-      svg: '<path d="M76 164 L84 72 L110 42 L136 72 L144 164 Z" fill="#463c5e" stroke="#b9aed8" stroke-width="2"/><circle cx="98" cy="96" r="6" fill="#f5f3ff"/><circle cx="122" cy="96" r="6" fill="#f5f3ff"/>'
-    },
-    {
-      id: 'clean',
-      name: 'Clean',
-      cat: 'Product',
-      prompt: 'ultra-clean minimalist studio aesthetic, soft seamless off-white backdrop, gentle natural shadows, balanced negative space, Apple-style industrial product photography',
-      bg: 'linear-gradient(150deg, #2c3138 0%, #5c6470 55%, #aeb6c2 100%)',
-      svg: '<rect x="64" y="54" width="92" height="92" rx="22" fill="#f8f9fa" opacity="0.9"/><circle cx="110" cy="100" r="22" fill="none" stroke="#8c95a3" stroke-width="2"/>'
-    },
-    {
-      id: 'technicolour',
-      name: 'Technicolour',
-      cat: 'Style',
-      prompt: '1950s classic three-strip Technicolour cinema aesthetic, hyper-saturated emerald greens, ruby reds and sapphire blues, rich vintage Hollywood studio lighting',
-      bg: 'linear-gradient(135deg, #d90429 0%, #ffb703 48%, #0077b6 100%)',
-      svg: '<circle cx="88" cy="96" r="38" fill="#ff2a55" opacity="0.65"/><circle cx="132" cy="96" r="38" fill="#00b4d8" opacity="0.65"/><circle cx="110" cy="74" r="34" fill="#ffd166" opacity="0.65"/>'
-    },
-    {
-      id: 'dynamite',
-      name: 'Dynamite',
-      cat: 'Creators',
-      prompt: 'high-energy explosive action shot, dynamic flying sparks, shockwave dust particles, dramatic freeze-frame motion, intense backlight and bold contrast',
-      bg: 'linear-gradient(145deg, #1f0c09 0%, #7a1c14 50%, #ff7b00 100%)',
-      svg: '<polygon points="110,28 126,76 176,68 138,104 166,148 116,126 84,166 90,114 44,96 92,76" fill="#ffb703" opacity="0.82"/><circle cx="110" cy="98" r="20" fill="#fff3b0"/>'
-    },
-    {
-      id: 'flat-lay',
-      name: 'Flat lay',
-      cat: 'Product',
-      prompt: 'overhead 90-degree flat lay photography, neatly organized curated items arranged in a harmonious grid on a matte textured surface, crisp soft daylight shadows',
-      bg: 'linear-gradient(150deg, #25282c 0%, #484f57 55%, #848e99 100%)',
-      svg: '<rect x="46" y="44" width="54" height="72" rx="10" fill="#e9ecef" opacity="0.88"/><circle cx="144" cy="72" r="26" fill="#ced4da" opacity="0.88"/><rect x="116" y="112" width="58" height="44" rx="10" fill="#dee2e6" opacity="0.82"/>'
-    },
-    {
-      id: 'violet-edge',
-      name: 'Violet edge',
-      cat: 'Portrait',
-      prompt: 'moody dark studio portrait accented with vibrant neon violet and ultraviolet edge rim lighting, deep velvety shadows, sleek cyberpunk fashion vibe',
-      bg: 'linear-gradient(150deg, #0e0a1a 0%, #2c1654 55%, #8b3dff 100%)',
-      svg: '<circle cx="110" cy="84" r="28" fill="#171126" stroke="#c084fc" stroke-width="3"/><path d="M58 176 C58 134 162 134 162 176" fill="#171126" stroke="#a855f7" stroke-width="3"/>'
-    },
-    {
-      id: 'light-beams',
-      name: 'Light beams',
-      cat: 'Portrait',
-      prompt: 'dramatic diagonal volumetric sunbeams and god rays cutting through atmospheric haze, glowing dust motes, chiaroscuro lighting, poetic fine art photography',
-      bg: 'linear-gradient(150deg, #11151c 0%, #2c3645 55%, #9ca9ba 100%)',
-      svg: '<polygon points="40,0 92,0 176,200 112,200" fill="#ffffff" opacity="0.24"/><polygon points="106,0 144,0 214,180 170,180" fill="#e2e8f0" opacity="0.16"/>'
-    },
-    {
-      id: 'oil-painting',
-      name: 'Oil painting',
-      cat: 'Style',
-      prompt: 'classic museum-grade oil painting on canvas, rich expressive impasto brushstrokes, luminous chiaroscuro lighting, warm gallery varnish texture, fine art masterpiece',
-      bg: 'linear-gradient(145deg, #231f18 0%, #5c4b2b 50%, #c49a45 100%)',
-      svg: '<path d="M36 136 C68 88 104 148 140 94 C158 68 176 84 188 110" fill="none" stroke="#f6d379" stroke-width="9" stroke-linecap="round" opacity="0.8"/><path d="M44 158 C82 122 122 164 176 126" fill="none" stroke="#e07a5f" stroke-width="7" stroke-linecap="round" opacity="0.72"/>'
-    },
-    {
-      id: 'enamel-pin',
-      name: 'Enamel pin',
-      cat: 'Product',
-      prompt: 'collectible hard enamel lapel pin badge design, glossy raised gold metal outlines, vibrant smooth enamel color fills, isolated on a clean dark felt display card',
-      bg: 'linear-gradient(150deg, #1b1e24 0%, #373e4a 55%, #697487 100%)',
-      svg: '<polygon points="110,44 156,74 142,136 78,136 64,74" fill="#38bdf8" stroke="#fbbf24" stroke-width="4.5"/><circle cx="110" cy="96" r="18" fill="#fde047" stroke="#fbbf24" stroke-width="2.5"/>'
-    },
-    {
-      id: 'runway',
-      name: 'Runway',
-      cat: 'Portrait',
-      prompt: 'Paris haute couture fashion runway photography, dramatic overhead spotlights, sleek reflective catwalk floor, editorial high-fashion pose, crisp 70-200mm telephoto lens',
-      bg: 'linear-gradient(155deg, #111216 0%, #2d3039 55%, #767c8c 100%)',
-      svg: '<polygon points="84,18 136,18 176,196 44,196" fill="#ffffff" opacity="0.14"/><circle cx="110" cy="74" r="16" fill="#f1f5f9" opacity="0.88"/><path d="M88 158 L100 94 L120 94 L132 158 Z" fill="#e2e8f0" opacity="0.88"/>'
-    },
-    {
-      id: 'monochrome',
-      name: 'Monochrome',
-      cat: 'Portrait',
-      prompt: 'timeless black and white monochrome fine art photography, rich silver gelatin tonal range, deep blacks, luminous highlights, classic Leica M11 aesthetic',
-      bg: 'linear-gradient(150deg, #0d0d0d 0%, #383838 55%, #9e9e9e 100%)',
-      svg: '<circle cx="110" cy="96" r="46" fill="none" stroke="#f5f5f5" stroke-width="2.2" opacity="0.8"/><path d="M110 50 A46 46 0 0 1 110 142 Z" fill="#e5e5e5" opacity="0.65"/>'
-    },
-    {
-      id: 'cyborg',
-      name: 'Cyborg',
-      cat: 'Imagine',
-      prompt: 'sleek futuristic cyborg portrait, intricate brushed titanium mechanical plating, glowing cyan optical HUD lens, micro-circuitry details, sci-fi concept art',
-      bg: 'linear-gradient(145deg, #0b1622 0%, #183a54 55%, #2ec4b6 100%)',
-      svg: '<rect x="68" y="54" width="84" height="92" rx="24" fill="none" stroke="#64dfdf" stroke-width="2.2"/><line x1="68" y1="92" x2="152" y2="92" stroke="#80ffdb" stroke-width="2.5"/><circle cx="128" cy="92" r="9" fill="#80ffdb"/>'
-    },
-    {
-      id: 'sketch',
-      name: 'Sketch',
-      cat: 'Style',
-      prompt: 'expressive hand-drawn graphite pencil and charcoal sketch on textured cream sketchbook paper, fine cross-hatching shading, architectural artist linework',
-      bg: 'linear-gradient(150deg, #2b2927 0%, #5c5751 55%, #b5ada2 100%)',
-      svg: '<path d="M52 136 L110 48 L168 136 Z" fill="none" stroke="#f5f0e6" stroke-width="2" stroke-dasharray="6 3"/><line x1="66" y1="116" x2="154" y2="116" stroke="#f5f0e6" stroke-width="1.5"/><line x1="78" y1="100" x2="142" y2="100" stroke="#f5f0e6" stroke-width="1.5"/>'
-    },
-    {
-      id: 'moody',
-      name: 'Moody',
-      cat: 'Portrait',
-      prompt: 'atmospheric moody low-key photography, deep shadows, muted desaturated slate and amber tones, rain-slicked reflections, introspective emotional cinema feel',
-      bg: 'linear-gradient(155deg, #0c1015 0%, #1e2936 55%, #47586b 100%)',
-      svg: '<circle cx="110" cy="84" r="34" fill="#94a3b8" opacity="0.22"/><path d="M40 156 Q110 118 180 156 L180 200 L40 200 Z" fill="#1e293b" stroke="#64748b" stroke-width="1.5"/>'
-    },
-    {
-      id: 'scrapbook',
-      name: 'Scrapbook',
-      cat: 'Creators',
-      prompt: 'creative mixed-media aesthetic scrapbook collage, Polaroid instant photo frames, torn kraft paper edges, washi tape strips, handwritten doodle stickers',
-      bg: 'linear-gradient(145deg, #2e251f 0%, #6b5647 55%, #b89f8a 100%)',
-      svg: '<rect x="54" y="48" width="76" height="88" rx="6" transform="rotate(-7 92 92)" fill="#f8f5f0" opacity="0.9"/><rect x="86" y="58" width="76" height="88" rx="6" transform="rotate(6 124 102)" fill="#e9e2d6" stroke="#8d7b68" stroke-width="1.5"/>'
-    },
-    {
-      id: 'materials',
-      name: 'Materials',
-      cat: 'Product',
-      prompt: 'tactile industrial material study showcase, brushed anodized aluminum, frosted glass, matte ceramic and natural walnut wood textures, crisp architectural studio light',
-      bg: 'linear-gradient(145deg, #1f2226 0%, #444b54 55%, #8a94a0 100%)',
-      svg: '<circle cx="88" cy="96" r="34" fill="#cbd5e1" opacity="0.82"/><rect x="106" y="72" width="58" height="58" rx="12" fill="#64748b" stroke="#e2e8f0" stroke-width="1.8" opacity="0.88"/>'
-    },
-    {
-      id: 'lifestyle-shot',
-      name: 'Lifestyle shot',
-      cat: 'Product',
-      prompt: 'authentic sunlit lifestyle product photography in a warm modern living space, natural morning sunlight streaming across wooden table, organic lived-in editorial feel',
-      bg: 'linear-gradient(150deg, #29221c 0%, #635141 55%, #b89c82 100%)',
-      svg: '<circle cx="152" cy="52" r="26" fill="#fde68a" opacity="0.35"/><rect x="66" y="78" width="88" height="68" rx="16" fill="#f5ebe0" opacity="0.86"/><line x1="32" y1="148" x2="188" y2="148" stroke="#e6ccb2" stroke-width="2.5"/>'
-    },
-    {
-      id: 'old-cartoon',
-      name: 'Old cartoon',
-      cat: 'Style',
-      prompt: '1930s vintage rubber-hose ink-and-paint cartoon illustration, classic cel-shaded animation style, warm sepia cream paper background, expressive retro charm',
-      bg: 'linear-gradient(145deg, #2b2419 0%, #6e5c40 55%, #cbb58e 100%)',
-      svg: '<circle cx="110" cy="96" r="40" fill="#f4ebd9" stroke="#2b2419" stroke-width="3"/><ellipse cx="98" cy="90" rx="5" ry="10" fill="#2b2419"/><ellipse cx="122" cy="90" rx="5" ry="10" fill="#2b2419"/><path d="M92 112 Q110 126 128 112" fill="none" stroke="#2b2419" stroke-width="3" stroke-linecap="round"/>'
-    },
-    {
-      id: 'film-burn',
-      name: 'Film burn',
-      cat: 'Creators',
-      prompt: 'analog 35mm film photography with authentic warm amber and crimson light leaks, organic film burn edge glow, nostalgic Kodak Portra 400 grain',
-      bg: 'linear-gradient(135deg, #171214 0%, #591c1c 48%, #f77f00 100%)',
-      svg: '<ellipse cx="168" cy="78" rx="44" ry="74" fill="#ff5400" opacity="0.52"/><ellipse cx="182" cy="96" rx="28" ry="56" fill="#ffbd00" opacity="0.65"/><rect x="34" y="46" width="152" height="106" rx="10" fill="none" stroke="#ffd166" stroke-width="1.5" opacity="0.55"/>'
-    }
+    { id: 'sunrise', name: 'Sunrise', cat: 'Imagine', anim: 'pulse-glow', prompt: 'bathed in golden hour sunrise light, warm amber and rose horizon rays, soft morning mist, luminous atmospheric glow, ultra-detailed photography' },
+    { id: 'mythic-fighter', name: 'Mythic fighter', cat: 'Imagine', anim: '', prompt: 'epic mythic warrior hero in ornate ancient armor, glowing runes, dramatic rim lighting, volumetric embers and storm clouds, fantasy concept art masterpiece' },
+    { id: 'soft-portrait', name: 'Soft portrait', cat: 'Portrait', anim: '', prompt: 'soft dreamy editorial portrait, gentle diffused window light, creamy shallow depth of field bokeh, natural skin tones, 85mm f/1.4 lens aesthetic' },
+    { id: 'clones', name: 'Clones', cat: 'Creators', anim: '', prompt: 'creative multiple clones composition, same subject duplicated in dynamic synchronized poses across a clean architectural scene, seamless surreal photography' },
+    { id: 'kaleidoscope', name: 'Kaleidoscope', cat: 'Style', anim: 'prism-sheen', prompt: 'hypnotic symmetrical kaleidoscope fractal art, intricate stained-glass geometry, iridescent jewel tones, radial mirror reflections, ultra crisp detail' },
+    { id: 'hero-shot', name: 'Hero shot', cat: 'Product', anim: '', prompt: 'dramatic commercial product hero shot, low-angle monumental perspective, crisp studio rim lighting, subtle volumetric haze, sleek dark pedestal, 8k advertising photography' },
+    { id: 'steampunk', name: 'Steampunk', cat: 'Imagine', anim: 'pulse-glow', prompt: 'intricate Victorian steampunk aesthetic, polished brass gears, copper clockwork mechanisms, warm tungsten glow, steam pipes, rich leather and mahogany textures' },
+    { id: 'lineup', name: 'Lineup', cat: 'Creators', anim: '', prompt: 'clean symmetrical lineup composition, neatly arranged subjects standing side-by-side in balanced spacing, crisp studio backdrop, editorial lookbook photography' },
+    { id: 'surreal', name: 'Surreal', cat: 'Imagine', anim: '', prompt: 'dreamlike surrealism fine art, impossible floating architecture, gravity-defying clouds and mirrors, poetic Salvador Dali inspired atmosphere, vivid clarity' },
+    { id: 'colour-block', name: 'Colour block', cat: 'Style', anim: '', prompt: 'bold modern colour block graphic art, vibrant contrasting geometric planes in cobalt blue, vermilion red, ochre yellow and cream, crisp hard-edge studio lighting' },
+    { id: 'cinematic', name: 'Cinematic', cat: 'Creators', anim: '', prompt: 'widescreen cinematic film still, anamorphic lens flare, teal and orange color grading, dramatic atmospheric depth, 35mm Kodak film grain, movie director framing' },
+    { id: 'laser-eyes', name: 'Laser eyes', cat: 'Imagine', anim: 'neon-pulse', prompt: 'dramatic portrait with glowing crimson energy laser beams radiating from eyes, cinematic dark atmosphere, electric sparks and rim light' },
+    { id: 'close-up', name: 'Close-up', cat: 'Portrait', anim: '', prompt: 'intimate macro close-up photography, razor-sharp focus on fine textures and eyes, soft creamy blurred background, natural catchlight, 100mm macro lens' },
+    { id: 'zoom-out', name: 'Zoom out', cat: 'Creators', anim: '', prompt: 'expansive wide-angle zoom-out perspective revealing vast surrounding landscape and environment around the central subject, epic scale, ultra-wide 14mm lens' },
+    { id: 'cross-stitch', name: 'Cross-stitch', cat: 'Style', anim: '', prompt: 'handcrafted cross-stitch embroidery textile art on woven Aida linen fabric, tactile colorful cotton thread X-stitches, cozy handmade craft aesthetic' },
+    { id: 'salon', name: 'Salon', cat: 'Portrait', anim: '', prompt: 'high-end luxury hair and beauty salon editorial look, glossy styled hair, soft ring-light glow, clean modern salon mirror backdrop, magazine beauty photography' },
+    { id: 'scale', name: 'Scale', cat: 'Imagine', anim: '', prompt: 'mind-bending giant vs miniature scale contrast, tiny human silhouette standing before colossal towering objects, dramatic atmospheric perspective, awe-inspiring composition' },
+    { id: 'gothic-clay', name: 'Gothic clay', cat: 'Style', anim: '', prompt: 'dark whimsical Gothic stop-motion claymation sculpture, handcrafted polymer clay textures with subtle fingerprints, moody Tim Burton inspired shadows and moonlight' },
+    { id: 'clean', name: 'Clean', cat: 'Product', anim: '', prompt: 'ultra-clean minimalist studio aesthetic, soft seamless off-white backdrop, gentle natural shadows, balanced negative space, Apple-style industrial product photography' },
+    { id: 'technicolour', name: 'Technicolour', cat: 'Style', anim: '', prompt: '1950s classic three-strip Technicolour cinema aesthetic, hyper-saturated emerald greens, ruby reds and sapphire blues, rich vintage Hollywood studio lighting' },
+    { id: 'dynamite', name: 'Dynamite', cat: 'Creators', anim: 'pulse-glow', prompt: 'high-energy explosive action shot, dynamic flying sparks, shockwave dust particles, dramatic freeze-frame motion, intense backlight and bold contrast' },
+    { id: 'flat-lay', name: 'Flat lay', cat: 'Product', anim: '', prompt: 'overhead 90-degree flat lay photography, neatly organized curated items arranged in a harmonious grid on a matte textured surface, crisp soft daylight shadows' },
+    { id: 'violet-edge', name: 'Violet edge', cat: 'Portrait', anim: 'neon-pulse', prompt: 'moody dark studio portrait accented with vibrant neon violet and ultraviolet edge rim lighting, deep velvety shadows, sleek cyberpunk fashion vibe' },
+    { id: 'light-beams', name: 'Light beams', cat: 'Portrait', anim: 'prism-sheen', prompt: 'dramatic diagonal volumetric sunbeams and god rays cutting through atmospheric haze, glowing dust motes, chiaroscuro lighting, poetic fine art photography' },
+    { id: 'oil-painting', name: 'Oil painting', cat: 'Style', anim: '', prompt: 'classic museum-grade oil painting on canvas, rich expressive impasto brushstrokes, luminous chiaroscuro lighting, warm gallery varnish texture, fine art masterpiece' },
+    { id: 'enamel-pin', name: 'Enamel pin', cat: 'Product', anim: '', prompt: 'collectible hard enamel lapel pin badge design, glossy raised gold metal outlines, vibrant smooth enamel color fills, isolated on a clean dark felt display card' },
+    { id: 'runway', name: 'Runway', cat: 'Portrait', anim: '', prompt: 'Paris haute couture fashion runway photography, dramatic overhead spotlights, sleek reflective catwalk floor, editorial high-fashion pose, crisp 70-200mm telephoto lens' },
+    { id: 'monochrome', name: 'Monochrome', cat: 'Portrait', anim: '', prompt: 'timeless black and white monochrome fine art photography, rich silver gelatin tonal range, deep blacks, luminous highlights, classic Leica M11 aesthetic' },
+    { id: 'cyborg', name: 'Cyborg', cat: 'Imagine', anim: 'neon-pulse', prompt: 'sleek futuristic cyborg portrait, intricate brushed titanium mechanical plating, glowing cyan optical HUD lens, micro-circuitry details, sci-fi concept art' },
+    { id: 'sketch', name: 'Sketch', cat: 'Style', anim: '', prompt: 'expressive hand-drawn graphite pencil and charcoal sketch on textured cream sketchbook paper, fine cross-hatching shading, architectural artist linework' },
+    { id: 'moody', name: 'Moody', cat: 'Portrait', anim: '', prompt: 'atmospheric moody low-key photography, deep shadows, muted desaturated slate and amber tones, rain-slicked reflections, introspective emotional cinema feel' },
+    { id: 'scrapbook', name: 'Scrapbook', cat: 'Creators', anim: '', prompt: 'creative mixed-media aesthetic scrapbook collage, Polaroid instant photo frames, torn kraft paper edges, washi tape strips, handwritten doodle stickers' },
+    { id: 'materials', name: 'Materials', cat: 'Product', anim: '', prompt: 'tactile industrial material study showcase, brushed anodized aluminum, frosted glass, matte ceramic and natural walnut wood textures, crisp architectural studio light' },
+    { id: 'lifestyle-shot', name: 'Lifestyle shot', cat: 'Product', anim: '', prompt: 'authentic sunlit lifestyle product photography in a warm modern living space, natural morning sunlight streaming across wooden table, organic lived-in editorial feel' },
+    { id: 'old-cartoon', name: 'Old cartoon', cat: 'Style', anim: '', prompt: '1930s vintage rubber-hose ink-and-paint cartoon illustration, classic cel-shaded animation style, warm sepia cream paper background, expressive retro charm' },
+    { id: 'film-burn', name: 'Film burn', cat: 'Creators', anim: 'pulse-glow', prompt: 'analog 35mm film photography with authentic warm amber and crimson light leaks, organic film burn edge glow, nostalgic Kodak Portra 400 grain' }
   ],
-  editingMsgIdx: null,
-  homeTab: 'chat', // 'chat' | 'task'
-  isTempChat: false,
-  tempChat: null,
-  _quickChips: [
-    { id: 'translate', icon: '🌐', label: 'मराठीत भाषांतर करा', mode: 'prefix', prompt: 'याचा नैसर्गिक मराठीत भाषांतर कर:\n' },
-    { id: 'letter', icon: '📝', label: 'अर्ज लिहा', mode: 'prefix', prompt: 'या विषयावर औपचारिक मराठी अर्ज लिहून दे: ' },
-    { id: 'hisob', icon: '📒', label: 'आजचा हिशोब', mode: 'send', prompt: '@Hisob आजचा आणि या महिन्याचा पूर्ण हिशोब व चार्ट दाखव' },
-    { id: 'summary', icon: '✨', label: 'सारांश द्या', mode: 'prefix', prompt: 'खालील मजकुराचा मुद्देसूद मराठी सारांश दे:\n' },
-    { id: 'weather', icon: '☀️', label: 'नागपूर हवामान', mode: 'send', prompt: '@Weather नागपूरचं आजचं हवामान आणि पुढील ३ दिवसांचा अंदाज सांग' },
-    { id: 'english', icon: '🗣️', label: 'इंग्रजी सुधारा', mode: 'prefix', prompt: 'हे इंग्रजी वाक्य नैसर्गिक आणि अचूक करून मराठीत समजावून सांग:\n' }
-  ],
-  _holdTimer: null,
-  _suppressNextClick: false,
 
-  init() {
-    const photoIn = document.getElementById('input-photos');
-    const camIn = document.getElementById('input-camera-fallback');
-    const fileIn = document.getElementById('input-files');
+  _getStudioThumbUrl(styleId) {
+    if (this._imgThumbCache[styleId]) return this._imgThumbCache[styleId];
+    try {
+      const c = document.createElement('canvas');
+      c.width = 300;
+      c.height = 320;
+      const ctx = c.getContext('2d');
+      const W = 300, H = 320;
 
-    if (photoIn) photoIn.addEventListener('change', (e) => this.handleImageFiles(e.target.files, e.target));
-    if (camIn) camIn.addEventListener('change', (e) => this.handleImageFiles(e.target.files, e.target));
-    if (fileIn) fileIn.addEventListener('change', (e) => this.handleDocFiles(e.target.files, e.target));
+      const grad = (x0, y0, x1, y1, stops) => {
+        const g = ctx.createLinearGradient(x0, y0, x1, y1);
+        for (const [p, col] of stops) g.addColorStop(p, col);
+        return g;
+      };
+      const rad = (x0, y0, r0, x1, y1, r1, stops) => {
+        const g = ctx.createRadialGradient(x0, y0, r0, x1, y1, r1);
+        for (const [p, col] of stops) g.addColorStop(p, col);
+        return g;
+      };
+      const drawPerson = (cx, cy, scale, fill, rimCol = null) => {
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.scale(scale, scale);
+        if (rimCol) {
+          ctx.shadowColor = rimCol;
+          ctx.shadowBlur = 18;
+        }
+        ctx.fillStyle = fill;
+        ctx.beginPath();
+        ctx.arc(0, -44, 24, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(-48, 56);
+        ctx.bezierCurveTo(-48, 6, 48, 6, 48, 56);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      };
 
-    this.renderSidebarChats();
-  },
-
-  getActiveChat() {
-    if (this.isTempChat) return this.tempChat;
-    if (!Store.state.activeChatId) return null;
-    return Store.state.chats.find((c) => c.id === Store.state.activeChatId) || null;
-  },
-
-  getChatById(chatId = null) {
-    if (chatId) return Store.state.chats.find((c) => c.id === chatId) || null;
-    return this.getActiveChat();
-  },
-
-  toggleTempChat() {
-    if (this.isGenerating) return App.toast('आधी चालू उत्तर पूर्ण होऊ दे.');
-    this.isTempChat = !this.isTempChat;
-    this.tempChat = null;
-    this.pendingAttachments = [];
-    if (typeof ProTools !== 'undefined') ProTools.dismissEnhanceBar();
-    this.editingMsgIdx = null;
-    if (this.isTempChat) {
-      Store.state.activeChatId = null;
-      App.toast('🕵️ Temporary Chat ON — ही चॅट हिस्ट्रीमध्ये सेव्ह होणार नाही');
-    } else {
-      App.toast('Temporary Chat बंद केली (नेहमीचा मोड सुरू)');
-    }
-    this.render();
-    this.renderSidebarChats();
-  },
-
-  useQuickChip(chipId) {
-    const chip = (this._quickChips || []).find((c) => c.id === chipId);
-    if (!chip) return;
-    const inp = document.getElementById('chat-input');
-    const existing = (inp?.value || '').trim();
-    if (chip.mode === 'send') {
-      this.sendMessage(chip.prompt);
-      return;
-    }
-    if (existing) {
-      this.sendMessage(chip.prompt + existing);
-    } else if (inp) {
-      inp.value = chip.prompt;
-      this.autoGrow(inp);
-      inp.focus();
-      inp.setSelectionRange(inp.value.length, inp.value.length);
-    }
-  },
-
-  startNewChat(opts = {}) {
-    this.isTempChat = Boolean(opts.temp);
-    this.tempChat = null;
-    Store.state.activeChatId = null;
-    this.pendingAttachments = [];
-    this.editingMsgIdx = null;
-    this.activeToolMode = opts.mode || null;
-    this._pendingGemId = opts.gemId || null;
-    this._pendingStylePrompt = opts.stylePrompt || null;
-    this._homeGreeting = null;
-    this._visibleMsgLimit = 30;
-    this.render();
-    this.renderSidebarChats();
-  },
-
-  openChat(chatId) {
-    const chat = Store.state.chats.find((c) => c.id === chatId);
-    if (!chat) return;
-    this.isTempChat = false;
-    this.tempChat = null;
-    chat.unread = false;
-    Store.state.activeChatId = chatId;
-    this.pendingAttachments = [];
-    this.editingMsgIdx = null;
-    this._visibleMsgLimit = 30;
-    this.activeToolMode = chat.mode || null;
-    this._pendingGemId = chat.gemId || null;
-    Store.save();
-    this.renderSidebarChats();
-    if (typeof App !== 'undefined' && App._pushHistory) App._pushHistory(`chat:${chatId}`);
-    App.navigate('chat', null, { fromBack: true });
-  },
-
-  showMoreMessages() {
-    const feed = document.getElementById('chat-feed');
-    const prevHeight = feed ? feed.scrollHeight : 0;
-    this._visibleMsgLimit = (this._visibleMsgLimit || 30) + 30;
-    this.render();
-    const feedAfter = document.getElementById('chat-feed');
-    if (feedAfter && prevHeight > 0) {
-      feedAfter.scrollTop = Math.max(0, feedAfter.scrollHeight - prevHeight);
-    }
-  },
-
-  toggleSidebarSearch() {
-    const wrap = document.getElementById('sidebar-search-wrap');
-    const inp = document.getElementById('sidebar-search-input');
-    wrap.classList.toggle('hidden');
-    if (!wrap.classList.contains('hidden')) {
-      if (Store.state.settings.sidebarChatsCollapsed) {
-        Store.state.settings.sidebarChatsCollapsed = false;
-        Store.save();
-        this.renderSidebarChats();
+      switch (styleId) {
+        case 'sunrise': {
+          ctx.fillStyle = grad(0, 0, 0, H, [[0, '#1e163b'], [0.38, '#7c2d56'], [0.7, '#e86f3a'], [1, '#ffd166']]);
+          ctx.fillRect(0, 0, W, H);
+          ctx.fillStyle = rad(150, 165, 8, 150, 165, 115, [[0, '#fff7cc'], [0.42, '#ffd166'], [0.75, 'rgba(255,140,66,0.28)'], [1, 'transparent']]);
+          ctx.fillRect(0, 0, W, H);
+          ctx.fillStyle = '#171026';
+          ctx.beginPath(); ctx.moveTo(0, 198); ctx.quadraticCurveTo(85, 172, 160, 192); ctx.quadraticCurveTo(235, 210, W, 184); ctx.lineTo(W, H); ctx.lineTo(0, H); ctx.fill();
+          ctx.fillStyle = '#0c0814';
+          ctx.beginPath(); ctx.moveTo(0, 224); ctx.quadraticCurveTo(115, 206, 205, 224); ctx.quadraticCurveTo(260, 234, W, 218); ctx.lineTo(W, H); ctx.lineTo(0, H); ctx.fill();
+          break;
+        }
+        case 'mythic-fighter': {
+          ctx.fillStyle = grad(0, 0, W, H, [[0, '#12151f'], [0.5, '#3b1d2e'], [1, '#b84a27']]);
+          ctx.fillRect(0, 0, W, H);
+          ctx.fillStyle = rad(150, 120, 10, 150, 120, 130, [[0, 'rgba(255,158,68,0.55)'], [1, 'transparent']]);
+          ctx.fillRect(0, 0, W, H);
+          drawPerson(150, 178, 1.35, '#1a121c', '#ff9e44');
+          ctx.strokeStyle = '#ffbe76'; ctx.lineWidth = 3;
+          ctx.beginPath(); ctx.moveTo(212, 42); ctx.lineTo(186, 236); ctx.stroke();
+          for (let k = 0; k < 18; k++) {
+            ctx.fillStyle = 'rgba(255,200,110,0.75)';
+            ctx.beginPath(); ctx.arc((k * 47) % W, (k * 73) % (H - 40), (k % 3) + 1.5, 0, Math.PI * 2); ctx.fill();
+          }
+          break;
+        }
+        case 'soft-portrait': {
+          ctx.fillStyle = grad(0, 0, W, H, [[0, '#4a353d'], [0.52, '#9e767c'], [1, '#e8c5bc']]);
+          ctx.fillRect(0, 0, W, H);
+          const bokeh = [[62, 74, 34], [234, 66, 44], [220, 170, 28], [52, 180, 24]];
+          for (const [bx, by, br] of bokeh) {
+            ctx.fillStyle = 'rgba(255, 236, 228, 0.22)';
+            ctx.beginPath(); ctx.arc(bx, by, br, 0, Math.PI * 2); ctx.fill();
+          }
+          drawPerson(150, 182, 1.45, '#f5d6ce', 'rgba(255,235,225,0.6)');
+          break;
+        }
+        case 'clones': {
+          ctx.fillStyle = grad(0, 0, 0, H, [[0, '#182638'], [0.6, '#32547a'], [1, '#6896c4']]);
+          ctx.fillRect(0, 0, W, H);
+          drawPerson(76, 182, 0.92, 'rgba(186,218,255,0.45)');
+          drawPerson(126, 184, 1.08, 'rgba(218,236,255,0.72)');
+          drawPerson(184, 188, 1.25, '#f8fbff');
+          break;
+        }
+        case 'kaleidoscope': {
+          ctx.fillStyle = '#140c2b';
+          ctx.fillRect(0, 0, W, H);
+          ctx.save();
+          ctx.translate(150, 152);
+          const cols = ['#ff595e', '#ffca3a', '#8ac926', '#1982c4', '#c77dff', '#ff70a6'];
+          for (let i = 0; i < 12; i++) {
+            ctx.rotate(Math.PI / 6);
+            ctx.fillStyle = cols[i % cols.length];
+            ctx.globalAlpha = 0.65;
+            ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(26, -118); ctx.lineTo(-26, -118); ctx.closePath(); ctx.fill();
+            ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.2; ctx.stroke();
+          }
+          ctx.restore();
+          break;
+        }
+        case 'hero-shot': {
+          ctx.fillStyle = grad(0, 0, 0, H, [[0, '#090d14'], [0.55, '#19283d'], [1, '#2f4e78']]);
+          ctx.fillRect(0, 0, W, H);
+          ctx.fillStyle = rad(150, 110, 10, 150, 110, 140, [[0, 'rgba(138,180,248,0.42)'], [1, 'transparent']]);
+          ctx.fillRect(0, 0, W, H);
+          ctx.fillStyle = '#1d2633';
+          ctx.beginPath(); ctx.ellipse(150, 224, 96, 22, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = grad(96, 62, 204, 212, [[0, '#e2e8f0'], [0.5, '#94a3b8'], [1, '#334155']]);
+          ctx.beginPath(); ctx.roundRect(102, 64, 96, 150, 22); ctx.fill();
+          ctx.strokeStyle = '#bae6fd'; ctx.lineWidth = 2; ctx.stroke();
+          break;
+        }
+        case 'steampunk': {
+          ctx.fillStyle = grad(0, 0, W, H, [[0, '#1c120b'], [0.5, '#4f2f17'], [1, '#b87632']]);
+          ctx.fillRect(0, 0, W, H);
+          const drawGear = (gx, gy, r, teeth, col) => {
+            ctx.save(); ctx.translate(gx, gy); ctx.strokeStyle = col; ctx.lineWidth = 4;
+            ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.stroke();
+            ctx.beginPath(); ctx.arc(0, 0, r * 0.42, 0, Math.PI * 2); ctx.stroke();
+            for (let t = 0; t < teeth; t++) {
+              const a = (t / teeth) * Math.PI * 2;
+              ctx.beginPath(); ctx.moveTo(Math.cos(a) * (r - 2), Math.sin(a) * (r - 2));
+              ctx.lineTo(Math.cos(a) * (r + 9), Math.sin(a) * (r + 9)); ctx.stroke();
+            }
+            ctx.restore();
+          };
+          drawGear(118, 126, 48, 12, '#f6bd60');
+          drawGear(194, 174, 34, 10, '#e09f3e');
+          drawGear(178, 86, 24, 8, '#ffd166');
+          break;
+        }
+        case 'lineup': {
+          ctx.fillStyle = grad(0, 0, 0, H, [[0, '#1e2229'], [1, '#4a5568']]);
+          ctx.fillRect(0, 0, W, H);
+          const xs = [54, 118, 182, 246];
+          xs.forEach((x, idx) => {
+            drawPerson(x, 186, 0.86 + (idx % 2) * 0.08, idx === 1 ? '#ffffff' : 'rgba(226,232,240,0.75)');
+          });
+          break;
+        }
+        case 'surreal': {
+          ctx.fillStyle = grad(0, 0, 0, H, [[0, '#1a1b41'], [0.55, '#5c4d9a'], [1, '#e09f7d']]);
+          ctx.fillRect(0, 0, W, H);
+          ctx.fillStyle = '#fff1e6';
+          ctx.beginPath(); ctx.arc(150, 104, 38, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = '#ffd6ba'; ctx.lineWidth = 2.5;
+          ctx.beginPath(); ctx.ellipse(150, 152, 88, 22, -0.15, 0, Math.PI * 2); ctx.stroke();
+          ctx.fillStyle = 'rgba(255,255,255,0.22)';
+          ctx.beginPath(); ctx.arc(76, 174, 26, 0, Math.PI * 2); ctx.arc(104, 170, 32, 0, Math.PI * 2); ctx.arc(134, 176, 22, 0, Math.PI * 2); ctx.fill();
+          break;
+        }
+        case 'colour-block': {
+          ctx.fillStyle = '#e63946'; ctx.fillRect(0, 0, 155, 165);
+          ctx.fillStyle = '#ffb703'; ctx.fillRect(155, 0, 145, 130);
+          ctx.fillStyle = '#1d3557'; ctx.fillRect(0, 165, 130, 155);
+          ctx.fillStyle = '#2a9d8f'; ctx.fillRect(130, 130, 170, 190);
+          ctx.fillStyle = '#f1faee'; ctx.beginPath(); ctx.arc(150, 150, 44, 0, Math.PI * 2); ctx.fill();
+          break;
+        }
+        case 'cinematic': {
+          ctx.fillStyle = grad(0, 0, W, H, [[0, '#091921'], [0.5, '#133b47'], [1, '#9e532b']]);
+          ctx.fillRect(0, 0, W, H);
+          ctx.fillStyle = '#05080a'; ctx.fillRect(0, 0, W, 36); ctx.fillRect(0, H - 36, W, 36);
+          ctx.fillStyle = rad(195, 134, 4, 195, 134, 95, [[0, '#ffd166'], [0.4, 'rgba(247,127,0,0.45)'], [1, 'transparent']]);
+          ctx.fillRect(0, 36, W, H - 72);
+          drawPerson(112, 194, 1.15, '#0c151c', '#38bdf8');
+          break;
+        }
+        case 'laser-eyes': {
+          ctx.fillStyle = grad(0, 0, W, H, [[0, '#0c0b10'], [0.6, '#26141c'], [1, '#4a151b']]);
+          ctx.fillRect(0, 0, W, H);
+          drawPerson(142, 186, 1.38, '#2b2429', '#ff4d6d');
+          ctx.save();
+          ctx.strokeStyle = '#ffccd5'; ctx.shadowColor = '#ff1e42'; ctx.shadowBlur = 18; ctx.lineWidth = 4;
+          ctx.beginPath(); ctx.moveTo(128, 124); ctx.lineTo(295, 76); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(154, 124); ctx.lineTo(295, 114); ctx.stroke();
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath(); ctx.arc(128, 124, 5, 0, Math.PI * 2); ctx.arc(154, 124, 5, 0, Math.PI * 2); ctx.fill();
+          ctx.restore();
+          break;
+        }
+        case 'close-up': {
+          ctx.fillStyle = rad(150, 148, 16, 150, 148, 175, [[0, '#d8b4a0'], [0.45, '#7f5a58'], [1, '#261c21']]);
+          ctx.fillRect(0, 0, W, H);
+          ctx.strokeStyle = 'rgba(255,235,225,0.75)'; ctx.lineWidth = 3;
+          ctx.beginPath(); ctx.ellipse(150, 146, 86, 50, 0, 0, Math.PI * 2); ctx.stroke();
+          ctx.fillStyle = '#3d2c2e'; ctx.beginPath(); ctx.arc(150, 146, 36, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#0f0c0d'; ctx.beginPath(); ctx.arc(150, 146, 16, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(138, 134, 7, 0, Math.PI * 2); ctx.fill();
+          break;
+        }
+        case 'zoom-out': {
+          ctx.fillStyle = grad(0, 0, 0, H, [[0, '#102030'], [0.55, '#2b5876'], [1, '#76a5af']]);
+          ctx.fillRect(0, 0, W, H);
+          for (let r = 0; r < 4; r++) {
+            const pad = 22 + r * 26;
+            ctx.strokeStyle = `rgba(224, 242, 254, ${0.28 + r * 0.18})`;
+            ctx.lineWidth = 2;
+            ctx.strokeRect(pad, pad, W - pad * 2, H - pad * 2 - 14);
+          }
+          drawPerson(150, 176, 0.55, '#ffffff');
+          break;
+        }
+        case 'cross-stitch': {
+          ctx.fillStyle = '#3b2d26';
+          ctx.fillRect(0, 0, W, H);
+          ctx.strokeStyle = 'rgba(255,255,255,0.06)'; ctx.lineWidth = 1;
+          for (let x = 0; x < W; x += 18) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
+          for (let y = 0; y < H; y += 18) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+          const heart = [[4,2],[5,2],[8,2],[9,2],[3,3],[4,3],[5,3],[6,3],[7,3],[8,3],[9,3],[10,3],[3,4],[4,4],[5,4],[6,4],[7,4],[8,4],[9,4],[10,4],[4,5],[5,5],[6,5],[7,5],[8,5],[9,5],[5,6],[6,6],[7,6],[8,6],[6,7],[7,7]];
+          ctx.strokeStyle = '#ff758f'; ctx.lineWidth = 3; ctx.lineCap = 'round';
+          for (const [gx, gy] of heart) {
+            const px = 28 + gx * 18, py = 46 + gy * 18;
+            ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px + 12, py + 12); ctx.moveTo(px + 12, py); ctx.lineTo(px, py + 12); ctx.stroke();
+          }
+          break;
+        }
+        case 'salon': {
+          ctx.fillStyle = grad(0, 0, W, H, [[0, '#2a1a27'], [0.55, '#6e4260'], [1, '#d496ba']]);
+          ctx.fillRect(0, 0, W, H);
+          ctx.strokeStyle = '#ffe5f4'; ctx.lineWidth = 3.5;
+          ctx.beginPath(); ctx.roundRect(78, 34, 144, 212, 72); ctx.stroke();
+          drawPerson(150, 184, 1.18, '#f7d1e6', '#ffffff');
+          break;
+        }
+        case 'scale': {
+          ctx.fillStyle = grad(0, 0, 0, H, [[0, '#132230'], [0.6, '#2d5773'], [1, '#84b6d1']]);
+          ctx.fillRect(0, 0, W, H);
+          ctx.fillStyle = 'rgba(219,234,254,0.34)';
+          ctx.beginPath(); ctx.roundRect(156, 32, 92, 232, 18); ctx.fill();
+          ctx.strokeStyle = '#e0f2fe'; ctx.lineWidth = 2; ctx.stroke();
+          drawPerson(86, 224, 0.42, '#ffffff');
+          break;
+        }
+        case 'gothic-clay': {
+          ctx.fillStyle = grad(0, 0, 0, H, [[0, '#120f1c'], [0.55, '#2e2547'], [1, '#5e5082']]);
+          ctx.fillRect(0, 0, W, H);
+          ctx.fillStyle = '#f8fafc'; ctx.beginPath(); ctx.arc(216, 68, 24, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#473d63';
+          ctx.beginPath(); ctx.moveTo(96, 244); ctx.lineTo(108, 102); ctx.lineTo(150, 56); ctx.lineTo(192, 102); ctx.lineTo(204, 244); ctx.closePath(); ctx.fill();
+          ctx.fillStyle = '#fde047'; ctx.beginPath(); ctx.arc(150, 128, 10, 0, Math.PI * 2); ctx.fill();
+          break;
+        }
+        case 'clean': {
+          ctx.fillStyle = grad(0, 0, 0, H, [[0, '#3a404a'], [0.55, '#7c8594'], [1, '#cfd6e0']]);
+          ctx.fillRect(0, 0, W, H);
+          ctx.fillStyle = '#ffffff';
+          ctx.shadowColor = 'rgba(0,0,0,0.22)'; ctx.shadowBlur = 22; ctx.shadowOffsetY = 12;
+          ctx.beginPath(); ctx.roundRect(82, 68, 136, 136, 32); ctx.fill();
+          ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+          ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 2.5;
+          ctx.beginPath(); ctx.arc(150, 136, 32, 0, Math.PI * 2); ctx.stroke();
+          break;
+        }
+        case 'technicolour': {
+          ctx.fillStyle = grad(0, 0, W, H, [[0, '#d90429'], [0.5, '#ffb703'], [1, '#0077b6']]);
+          ctx.fillRect(0, 0, W, H);
+          ctx.globalCompositeOperation = 'screen';
+          ctx.fillStyle = '#ff0055'; ctx.beginPath(); ctx.arc(118, 144, 62, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#00e5ff'; ctx.beginPath(); ctx.arc(182, 144, 62, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#ffe600'; ctx.beginPath(); ctx.arc(150, 102, 56, 0, Math.PI * 2); ctx.fill();
+          ctx.globalCompositeOperation = 'source-over';
+          break;
+        }
+        case 'dynamite': {
+          ctx.fillStyle = rad(150, 142, 10, 150, 142, 170, [[0, '#fff3b0'], [0.35, '#ff9f1c'], [0.7, '#9e2a2b'], [1, '#1f0909']]);
+          ctx.fillRect(0, 0, W, H);
+          ctx.strokeStyle = '#ffe66d'; ctx.lineWidth = 3;
+          for (let a = 0; a < 16; a++) {
+            const ang = (a / 16) * Math.PI * 2;
+            ctx.beginPath(); ctx.moveTo(150 + Math.cos(ang) * 26, 142 + Math.sin(ang) * 26);
+            ctx.lineTo(150 + Math.cos(ang) * (75 + (a % 3) * 24), 142 + Math.sin(ang) * (75 + (a % 3) * 24)); ctx.stroke();
+          }
+          break;
+        }
+        case 'flat-lay': {
+          ctx.fillStyle = '#2d3238'; ctx.fillRect(0, 0, W, H);
+          ctx.fillStyle = '#e2e8f0'; ctx.beginPath(); ctx.roundRect(42, 42, 92, 124, 14); ctx.fill();
+          ctx.fillStyle = '#94a3b8'; ctx.beginPath(); ctx.arc(204, 96, 44, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#cbd5e1'; ctx.beginPath(); ctx.roundRect(156, 162, 102, 72, 14); ctx.fill();
+          ctx.fillStyle = '#64748b'; ctx.beginPath(); ctx.roundRect(42, 184, 92, 50, 12); ctx.fill();
+          break;
+        }
+        case 'violet-edge': {
+          ctx.fillStyle = grad(0, 0, W, H, [[0, '#090612'], [0.55, '#1e1038'], [1, '#4c1d95']]);
+          ctx.fillRect(0, 0, W, H);
+          ctx.fillStyle = rad(150, 140, 10, 150, 140, 130, [[0, 'rgba(168,85,247,0.48)'], [1, 'transparent']]);
+          ctx.fillRect(0, 0, W, H);
+          drawPerson(150, 184, 1.38, '#120d1d', '#c084fc');
+          break;
+        }
+        case 'light-beams': {
+          ctx.fillStyle = grad(0, 0, 0, H, [[0, '#0f141c'], [1, '#2a3545']]);
+          ctx.fillRect(0, 0, W, H);
+          ctx.fillStyle = 'rgba(255,255,255,0.22)';
+          ctx.beginPath(); ctx.moveTo(46, 0); ctx.lineTo(118, 0); ctx.lineTo(246, H); ctx.lineTo(154, H); ctx.closePath(); ctx.fill();
+          ctx.fillStyle = 'rgba(226,232,240,0.14)';
+          ctx.beginPath(); ctx.moveTo(140, 0); ctx.lineTo(192, 0); ctx.lineTo(294, H); ctx.lineTo(234, H); ctx.closePath(); ctx.fill();
+          break;
+        }
+        case 'oil-painting': {
+          ctx.fillStyle = grad(0, 0, W, H, [[0, '#262118'], [0.5, '#6b532e'], [1, '#c99e48']]);
+          ctx.fillRect(0, 0, W, H);
+          const strokes = [
+            ['#f4d35e', 34, 110, 120, 62, 266, 98, 16],
+            ['#ee964b', 28, 156, 154, 114, 274, 148, 14],
+            ['#3d5a80', 30, 198, 140, 174, 270, 194, 16],
+            ['#e07a5f', 44, 134, 162, 92, 252, 126, 11]
+          ];
+          for (const [col, x0, y0, cx1, cy1, x1, y1, lw] of strokes) {
+            ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.lineCap = 'round';
+            ctx.beginPath(); ctx.moveTo(x0, y0); ctx.quadraticCurveTo(cx1, cy1, x1, y1); ctx.stroke();
+          }
+          break;
+        }
+        case 'enamel-pin': {
+          ctx.fillStyle = grad(0, 0, 0, H, [[0, '#1c1f26'], [1, '#3b4252']]);
+          ctx.fillRect(0, 0, W, H);
+          drawPerson(150, 182, 1.32, '#eab69f', '#ffd166');
+          ctx.strokeStyle = '#ffd166'; ctx.lineWidth = 4;
+          ctx.beginPath(); ctx.arc(150, 124, 34, 0, Math.PI * 2); ctx.stroke();
+          break;
+        }
+        case 'runway': {
+          ctx.fillStyle = grad(0, 0, 0, H, [[0, '#0e1015'], [0.6, '#232733'], [1, '#4b5263']]);
+          ctx.fillRect(0, 0, W, H);
+          ctx.fillStyle = 'rgba(255,255,255,0.14)';
+          ctx.beginPath(); ctx.moveTo(114, 0); ctx.lineTo(186, 0); ctx.lineTo(254, H); ctx.lineTo(46, H); ctx.closePath(); ctx.fill();
+          drawPerson(150, 172, 1.05, '#f8fafc');
+          break;
+        }
+        case 'monochrome': {
+          ctx.fillStyle = grad(0, 0, W, H, [[0, '#0a0a0a'], [0.55, '#3b3b3b'], [1, '#a3a3a3']]);
+          ctx.fillRect(0, 0, W, H);
+          drawPerson(150, 184, 1.38, '#e5e5e5');
+          break;
+        }
+        case 'cyborg': {
+          ctx.fillStyle = grad(0, 0, W, H, [[0, '#091520'], [0.55, '#16384f'], [1, '#2694ab']]);
+          ctx.fillRect(0, 0, W, H);
+          drawPerson(150, 184, 1.36, '#94a3b8', '#38bdf8');
+          ctx.strokeStyle = '#67e8f9'; ctx.lineWidth = 2.5;
+          ctx.beginPath(); ctx.moveTo(150, 92); ctx.lineTo(150, 174); ctx.stroke();
+          ctx.fillStyle = '#ff4d6d'; ctx.beginPath(); ctx.arc(166, 122, 6, 0, Math.PI * 2); ctx.fill();
+          break;
+        }
+        case 'sketch': {
+          ctx.fillStyle = grad(0, 0, 0, H, [[0, '#3a3632'], [1, '#8c8377']]);
+          ctx.fillRect(0, 0, W, H);
+          ctx.strokeStyle = '#f5f0e6'; ctx.lineWidth = 2;
+          ctx.beginPath(); ctx.arc(150, 124, 34, 0, Math.PI * 2); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(86, 224); ctx.bezierCurveTo(86, 162, 214, 162, 214, 224); ctx.stroke();
+          for (let h = 0; h < 7; h++) {
+            ctx.beginPath(); ctx.moveTo(96 + h * 16, 186); ctx.lineTo(108 + h * 16, 216); ctx.stroke();
+          }
+          break;
+        }
+        case 'moody': {
+          ctx.fillStyle = grad(0, 0, 0, H, [[0, '#0b0f14'], [0.55, '#1d2938'], [1, '#44566c']]);
+          ctx.fillRect(0, 0, W, H);
+          drawPerson(150, 186, 1.32, '#1e293b', '#94a3b8');
+          break;
+        }
+        case 'scrapbook': {
+          ctx.fillStyle = grad(0, 0, W, H, [[0, '#2e241d'], [1, '#7a624f']]);
+          ctx.fillRect(0, 0, W, H);
+          ctx.save(); ctx.translate(122, 134); ctx.rotate(-0.14);
+          ctx.fillStyle = '#f8f5f0'; ctx.fillRect(-52, -62, 104, 124);
+          ctx.fillStyle = '#cbd5e1'; ctx.fillRect(-42, -50, 84, 82);
+          ctx.restore();
+          ctx.save(); ctx.translate(182, 154); ctx.rotate(0.12);
+          ctx.fillStyle = '#fffbeb'; ctx.fillRect(-52, -62, 104, 124);
+          ctx.fillStyle = '#fca5a5'; ctx.fillRect(-42, -50, 84, 82);
+          ctx.restore();
+          break;
+        }
+        case 'materials': {
+          ctx.fillStyle = grad(0, 0, W, H, [[0, '#1e2024'], [0.5, '#464d56'], [1, '#8c96a3']]);
+          ctx.fillRect(0, 0, W, H);
+          ctx.fillStyle = grad(60, 70, 160, 170, [[0, '#f8fafc'], [1, '#64748b']]);
+          ctx.beginPath(); ctx.arc(114, 136, 48, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = 'rgba(148,163,184,0.45)';
+          ctx.strokeStyle = '#e2e8f0'; ctx.lineWidth = 2;
+          ctx.beginPath(); ctx.roundRect(142, 98, 88, 88, 18); ctx.fill(); ctx.stroke();
+          break;
+        }
+        case 'lifestyle-shot': {
+          ctx.fillStyle = grad(0, 0, W, H, [[0, '#2e251d'], [0.55, '#6e5844'], [1, '#c7ab8e']]);
+          ctx.fillRect(0, 0, W, H);
+          ctx.fillStyle = 'rgba(254,240,138,0.28)';
+          ctx.beginPath(); ctx.arc(216, 68, 42, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#f5ebe0';
+          ctx.beginPath(); ctx.roundRect(92, 108, 116, 86, 20); ctx.fill();
+          ctx.strokeStyle = '#e6ccb2'; ctx.lineWidth = 3;
+          ctx.beginPath(); ctx.moveTo(34, 198); ctx.lineTo(266, 198); ctx.stroke();
+          break;
+        }
+        case 'old-cartoon': {
+          ctx.fillStyle = grad(0, 0, 0, H, [[0, '#332a1d'], [1, '#9c8663']]);
+          ctx.fillRect(0, 0, W, H);
+          ctx.fillStyle = '#f4ebd9'; ctx.strokeStyle = '#1f1912'; ctx.lineWidth = 4;
+          ctx.beginPath(); ctx.arc(150, 138, 56, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+          ctx.fillStyle = '#1f1912';
+          ctx.beginPath(); ctx.ellipse(132, 128, 7, 14, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.ellipse(168, 128, 7, 14, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.arc(150, 148, 24, 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke();
+          break;
+        }
+        case 'film-burn':
+        default: {
+          ctx.fillStyle = grad(0, 0, W, H, [[0, '#140f12'], [0.48, '#54191b'], [1, '#f77f00']]);
+          ctx.fillRect(0, 0, W, H);
+          ctx.fillStyle = rad(235, 120, 8, 235, 120, 135, [[0, '#fff3b0'], [0.35, '#ff7b00'], [0.75, 'rgba(214,40,40,0.35)'], [1, 'transparent']]);
+          ctx.fillRect(0, 0, W, H);
+          drawPerson(122, 184, 1.24, '#1b1316', '#ff9f1c');
+          break;
+        }
       }
-      inp.focus();
-    } else {
-      inp.value = '';
-      this.renderSidebarChats();
+
+      const url = c.toDataURL('image/png');
+      this._imgThumbCache[styleId] = url;
+      return url;
+    } catch (_) {
+      return '';
     }
-  },
-
-  toggleSidebarChatsCollapse() {
-    Store.state.settings.sidebarChatsCollapsed = !Store.state.settings.sidebarChatsCollapsed;
-    Store.save();
-    this.renderSidebarChats();
-  },
-
-  cycleChatFilter() {
-    const order = ['all', 'pinned', 'unread'];
-    this.chatFilter = order[(order.indexOf(this.chatFilter) + 1) % order.length];
-    if (Store.state.settings.sidebarChatsCollapsed) {
-      Store.state.settings.sidebarChatsCollapsed = false;
-      Store.save();
-    }
-    const badge = document.getElementById('sidebar-filter-badge');
-    if (this.chatFilter === 'all') {
-      badge.classList.add('hidden');
-    } else {
-      badge.textContent = `Filter: ${this.chatFilter === 'pinned' ? 'Pinned' : 'Updated'}`;
-      badge.classList.remove('hidden');
-    }
-    this.renderSidebarChats();
-  },
-
-  renderSidebarChats() {
-    const list = document.getElementById('sidebar-chats-list');
-    if (!list) return;
-    const query = (document.getElementById('sidebar-search-input')?.value || '').trim().toLowerCase();
-    const isCollapsed = Boolean(Store.state.settings.sidebarChatsCollapsed) && !query;
-    const toggleBtn = document.getElementById('btn-sidebar-all-toggle');
-    const badge = document.getElementById('sidebar-filter-badge');
-
-    if (toggleBtn) {
-      toggleBtn.setAttribute('aria-expanded', isCollapsed ? 'false' : 'true');
-      toggleBtn.innerHTML = `<span>All</span><i data-lucide="${isCollapsed ? 'chevron-right' : 'chevron-down'}"></i>`;
-    }
-    if (isCollapsed) {
-      list.classList.add('hidden');
-      if (badge) badge.classList.add('hidden');
-      App.refreshIcons();
-      return;
-    }
-    list.classList.remove('hidden');
-    if (badge && this.chatFilter !== 'all') badge.classList.remove('hidden');
-
-    let chats = [...Store.state.chats];
-    if (this.chatFilter === 'pinned') chats = chats.filter((c) => c.pinned);
-    if (this.chatFilter === 'unread') chats = chats.filter((c) => c.unread);
-    if (query) {
-      chats = chats.filter((c) =>
-        (c.title || '').toLowerCase().includes(query) ||
-        (c.messages || []).some((m) => (m.text || '').toLowerCase().includes(query))
-      );
-    }
-
-    chats.sort((a, b) => {
-      if (!!b.pinned !== !!a.pinned) return b.pinned ? 1 : -1;
-      return (b.updatedAt || 0) - (a.updatedAt || 0);
-    });
-
-    if (chats.length === 0) {
-      list.innerHTML = `<div style="padding:10px 12px;font-size:13px;color:var(--text-muted)">No chats yet</div>`;
-      return;
-    }
-
-    list.innerHTML = chats.map((c) => `
-      <div class="chat-list-item ${c.id === Store.state.activeChatId ? 'active' : ''}"
-           onclick="ChatUI._handleSidebarChatClick('${c.id}')"
-           oncontextmenu="ChatUI.openSidebarChatMenu('${c.id}', event)"
-           ontouchstart="ChatUI._startChatHold('${c.id}', event)"
-           ontouchend="ChatUI._endChatHold()"
-           ontouchmove="ChatUI._endChatHold()"
-           ontouchcancel="ChatUI._endChatHold()">
-        <span class="chat-list-title">${MD.escapeHtml(c.title || 'Untitled chat')}</span>
-        ${c.unread ? '<span class="blue-dot" title="Updated"></span>' : ''}
-        ${c.pinned ? '<i data-lucide="pin" class="pin-icon"></i>' : ''}
-      </div>
-    `).join('');
-    App.refreshIcons();
-  },
-
-  _startChatHold(chatId, e) {
-    if (e?.target?.closest?.('.chat-item-more')) return;
-    this._endChatHold();
-    this._holdTimer = setTimeout(() => {
-      this._holdTimer = null;
-      this._suppressNextClick = true;
-      try { if (navigator.vibrate) navigator.vibrate(18); } catch (_) {}
-      this.openSidebarChatMenu(chatId, null);
-    }, 450);
-  },
-
-  _endChatHold() {
-    if (this._holdTimer) {
-      clearTimeout(this._holdTimer);
-      this._holdTimer = null;
-    }
-  },
-
-  _handleSidebarChatClick(chatId) {
-    if (this._suppressNextClick) {
-      this._suppressNextClick = false;
-      return;
-    }
-    this.openChat(chatId);
-  },
-
-  openSidebarChatMenu(chatId, e) {
-    if (e) {
-      e.preventDefault();
-      e.stopPropagation();
-    }
-    this._endChatHold();
-    const chat = this.getChatById(chatId);
-    if (!chat) return;
-    App.openSheet(`
-      <div style="font-size:14.5px;font-weight:600;margin-bottom:10px;opacity:0.88;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
-        ${MD.escapeHtml(chat.title || 'Untitled chat')}
-      </div>
-      <div class="sheet-list">
-        <button class="sheet-row" onclick="ChatUI.actionShare('${chat.id}')">
-          <div class="sheet-row-left">
-            <i data-lucide="share-2"></i>
-            <div class="sheet-row-title">Share conversation</div>
-          </div>
-        </button>
-        <button class="sheet-row" onclick="ChatUI.actionPin('${chat.id}')">
-          <div class="sheet-row-left">
-            <i data-lucide="pin"></i>
-            <div class="sheet-row-title">${chat.pinned ? 'Unpin' : 'Pin'}</div>
-          </div>
-        </button>
-        <button class="sheet-row" onclick="ChatUI.actionRename('${chat.id}')">
-          <div class="sheet-row-left">
-            <i data-lucide="pencil"></i>
-            <div class="sheet-row-title">Rename</div>
-          </div>
-        </button>
-        <button class="sheet-row" onclick="ChatUI.actionAddToNotebook('${chat.id}')">
-          <div class="sheet-row-left">
-            <i data-lucide="book-open"></i>
-            <div class="sheet-row-title">Add to notebook</div>
-          </div>
-        </button>
-        <button class="sheet-row danger" onclick="ChatUI.actionDelete('${chat.id}')">
-          <div class="sheet-row-left">
-            <i data-lucide="trash-2"></i>
-            <div class="sheet-row-title">Delete</div>
-          </div>
-        </button>
-      </div>
-    `);
-  },
-
-  setHomeTab(tab) {
-    this.homeTab = tab === 'task' ? 'task' : 'chat';
-    this.render();
-  },
-
-  handlePrimaryAction() {
-    if (this.isGenerating && this.abortController) {
-      this.stopGeneration();
-      return;
-    }
-    const inp = document.getElementById('chat-input');
-    const hasText = Boolean((inp && inp.value || '').trim());
-    if (hasText || this.pendingAttachments.length > 0) {
-      this.sendMessage();
-    } else {
-      this.openLiveVoice();
-    }
-  },
-
-  syncSendButton() {
-    const btn = document.getElementById('btn-send');
-    if (!btn || this.isGenerating) return;
-    const inp = document.getElementById('chat-input');
-    const hasContent = Boolean((inp && inp.value || '').trim()) || this.pendingAttachments.length > 0;
-    const nextMode = hasContent ? 'send' : 'live';
-    if (btn.dataset.mode === nextMode) return;
-    btn.dataset.mode = nextMode;
-    if (hasContent) {
-      btn.className = 'prompt-send-btn';
-      btn.title = 'Send';
-      btn.innerHTML = '<i data-lucide="arrow-up"></i>';
-    } else {
-      btn.className = 'prompt-send-btn live-idle';
-      btn.title = 'Live Voice Mode (Hands-Free)';
-      btn.innerHTML = '<i data-lucide="audio-lines"></i>';
-    }
-    App.refreshIcons();
   },
 
   setImageStudioCategory(cat) {
@@ -821,7 +678,6 @@ const ChatUI = {
 
   dismissStudioResult() {
     this._imgStudioResult = null;
-    this._imgStudioError = null;
     this.render();
   },
 
@@ -843,9 +699,11 @@ const ChatUI = {
 
     const gridCardsHtml = filteredStyles.map((st) => {
       const isSel = st.id === this._imgStudioStyleId;
+      const thumbUrl = this._getStudioThumbUrl(st.id);
+      const animCls = st.anim ? `anim-${st.anim}` : '';
       return `
-        <button type="button" class="img-style-card ${isSel ? 'selected' : ''}" style="background:${st.bg}" onclick="ChatUI.selectImageStudioStyle('${st.id}')">
-          <svg class="img-style-art" viewBox="0 0 220 200" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${st.svg}</svg>
+        <button type="button" class="img-style-card ${isSel ? 'selected' : ''} ${animCls}" onclick="ChatUI.selectImageStudioStyle('${st.id}')">
+          ${thumbUrl ? `<img class="img-style-thumb" src="${thumbUrl}" alt="${MD.escapeHtml(st.name)}" loading="lazy" decoding="async">` : ''}
           <div class="img-style-grad"></div>
           ${isSel ? `<span class="img-style-check"><i data-lucide="check"></i></span>` : ''}
           <span class="img-style-label">${MD.escapeHtml(st.name)}</span>
@@ -864,18 +722,6 @@ const ChatUI = {
               <span class="gem-live-dots" aria-hidden="true"><span></span><span></span><span></span></span>
               <span>Creating your image (${MD.escapeHtml(this._imgStudioAspect)} • ${MD.escapeHtml(this._imgStudioFormat)})...</span>
             </div>
-          </div>
-        </div>
-      `;
-    } else if (this._imgStudioError) {
-      statusAreaHtml = `
-        <div class="img-studio-stage">
-          <div class="img-studio-err-card">
-            <div class="img-studio-err-head">
-              <span>इमेज तयार होऊ शकली नाही</span>
-              <button type="button" class="icon-btn sm" onclick="ChatUI.dismissStudioResult()"><i data-lucide="x"></i></button>
-            </div>
-            <div class="img-studio-err-msg">${MD.escapeHtml(this._imgStudioError)}</div>
           </div>
         </div>
       `;
@@ -902,17 +748,11 @@ const ChatUI = {
       `;
     }
 
-    const attPreviewsHtml = (this.pendingAttachments || []).length > 0
-      ? `<div class="img-comp-atts">
-          ${this.pendingAttachments.map((a) => `
-            <div class="img-comp-att-chip">
-              ${a.kind === 'image' ? `<img src="${a.dataUrl}" alt="" onclick="ProTools.openPhotoMarkup('${a.id}')">` : ''}
-              <span>${MD.escapeHtml(a.name)}</span>
-              <button type="button" onclick="ChatUI.removeAttachment('${a.id}')">&times;</button>
-            </div>
-          `).join('')}
-        </div>`
-      : '';
+    const firstPhoto = (this.pendingAttachments || []).find((a) => a.kind === 'image');
+    const selectedThumbUrl = selectedStyle ? this._getStudioThumbUrl(selectedStyle.id) : '';
+    const promptPlaceholder = (selectedStyle || firstPhoto)
+      ? 'Add a photo and describe changes'
+      : 'Describe your image';
 
     const primaryIsSend = this.pendingAttachments.length > 0 || Boolean(selectedStyle);
     const primaryBtnClass = this.isGenerating
@@ -922,6 +762,8 @@ const ChatUI = {
       ? (this.abortController ? 'square' : 'loader-2')
       : 'arrow-up';
     const primaryBtnMode = this.isGenerating ? 'stop' : 'send';
+
+    const avatarSvg = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5" stroke-dasharray="2.5 2.5"/><circle cx="12" cy="9.5" r="2.8"/><path d="M7.2 18.2a5.5 5.5 0 0 1 9.6 0"/></svg>`;
 
     pane.innerHTML = `
       ${topHeaderHtml}
@@ -934,20 +776,31 @@ const ChatUI = {
         <div class="img-studio-glow" aria-hidden="true"></div>
         <div class="img-studio-composer">
           <div class="img-comp-chips">
-            <span class="img-comp-chip">
+            <button type="button" class="img-comp-close-pill" title="Exit Images mode" onclick="ChatUI.clearMode()">
+              <i data-lucide="x"></i>
               <i data-lucide="image"></i>
-              <span>Images</span>
-              <button type="button" title="Exit Images mode" onclick="ChatUI.clearMode()">&times;</button>
-            </span>
+            </button>
             ${selectedStyle ? `
               <span class="img-comp-chip style-chip">
+                ${selectedThumbUrl ? `<img class="img-chip-mini-thumb" src="${selectedThumbUrl}" alt="">` : ''}
                 <span>${MD.escapeHtml(selectedStyle.name)}</span>
                 <button type="button" title="Remove style" onclick="ChatUI.clearImageStudioStyle(event)">&times;</button>
               </span>
             ` : ''}
+            ${firstPhoto ? `
+              <span class="img-comp-chip style-chip">
+                <img class="img-chip-mini-thumb" src="${firstPhoto.dataUrl}" alt="" onclick="ProTools.openPhotoMarkup('${firstPhoto.id}')">
+                <span>${MD.escapeHtml(firstPhoto.name.slice(0, 14))}</span>
+                <button type="button" title="Remove photo" onclick="ChatUI.removeAttachment('${firstPhoto.id}')">&times;</button>
+              </span>
+            ` : `
+              <button type="button" class="img-comp-chip avatar-pill" onclick="ChatUI.openImageStudioPhotoSheet()">
+                ${avatarSvg}
+                <span>Add avatar</span>
+              </button>
+            `}
           </div>
-          ${attPreviewsHtml}
-          <textarea id="chat-input" class="img-comp-textarea" rows="1" lang="mr" autocomplete="on" autocorrect="on" autocapitalize="sentences" placeholder="Describe your image" oninput="ChatUI.autoGrow(this)" onkeydown="ChatUI.handleKeydown(event)"></textarea>
+          <textarea id="chat-input" class="img-comp-textarea" rows="1" lang="mr" autocomplete="on" autocorrect="on" autocapitalize="sentences" placeholder="${promptPlaceholder}" oninput="ChatUI.autoGrow(this)" onkeydown="ChatUI.handleKeydown(event)"></textarea>
           <div class="img-comp-controls">
             <button type="button" class="icon-btn prompt-plus-btn" title="Upload reference photo" onclick="ChatUI.openImageStudioPhotoSheet()">
               <i data-lucide="plus"></i>
@@ -971,8 +824,7 @@ const ChatUI = {
             </button>
             <button type="button" id="btn-studio-format" class="img-param-pill" onclick="ChatUI.openFormatDropdown(event)">
               <span class="img-param-left">
-                <i data-lucide="file-image"></i>
-                <span>${MD.escapeHtml(this._imgStudioFormat)}</span>
+                <span>${this._imgStudioFormat === 'PNG' ? 'Format' : MD.escapeHtml(this._imgStudioFormat)}</span>
               </span>
               <i data-lucide="chevron-down"></i>
             </button>
@@ -1995,7 +1847,6 @@ ${prevText}` }] }],
     this._pendingStylePrompt = null;
     this._imgStudioStyleId = null;
     this._imgStudioResult = null;
-    this._imgStudioError = null;
     this._imgStudioGenerating = false;
     const chat = this.getActiveChat();
     if (chat) {
@@ -2450,8 +2301,7 @@ ${prevText}` }] }],
     this.activeToolMode = mode;
     if (mode === 'images') {
       this._imgStudioCategory = 'All';
-      this._imgStudioError = null;
-      if (typeof App !== 'undefined' && App.currentView !== 'chat') {
+        if (typeof App !== 'undefined' && App.currentView !== 'chat') {
         App.navigate('chat', null, { fromBack: true });
         return;
       }
@@ -3416,8 +3266,7 @@ USER MESSAGE: ${userText}`;
 
         if (this.activeToolMode === 'images') {
           this._imgStudioGenerating = true;
-          this._imgStudioError = null;
-          this.render();
+                this.render();
           const sc = document.getElementById('img-studio-scroll');
           if (sc) sc.scrollTop = 0;
         } else {
@@ -3459,7 +3308,8 @@ USER MESSAGE: ${userText}`;
           });
         } catch (imgErr) {
           if (this.activeToolMode === 'images') {
-            this._imgStudioError = imgErr.message || 'Image generation failed.';
+            App.toast('Free Gemini API Key वर इमेज कोटा उपलब्ध नाही (Paid Billing आवश्यक)', 3600);
+            return;
           }
           throw imgErr;
         } finally {
