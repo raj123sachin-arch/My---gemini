@@ -1467,7 +1467,7 @@ const ChatUI = {
           <div class="msg-row-ai">
             <div class="gem-live-thinking">
               <span class="gem-live-dots" aria-hidden="true"><span></span><span></span><span></span></span>
-              <span class="gem-live-text">विचार करत आहे...</span>
+              <span class="gem-live-text">Thinking...</span>
             </div>
           </div>`;
       }
@@ -1720,7 +1720,7 @@ const ChatUI = {
       ? `<div id="stream-thought-slot-${msgId}">
            <div class="gem-live-thinking">
              <span class="gem-live-dots" aria-hidden="true"><span></span><span></span><span></span></span>
-             <span class="gem-live-text" id="stream-thought-text-${msgId}">${MD.escapeHtml(this._liveThoughtHeadline || 'विचार करत आहे...')}</span>
+             <span class="gem-live-text" id="stream-thought-text-${msgId}">${MD.escapeHtml(this._liveThoughtHeadline || 'Thinking...')}</span>
            </div>
          </div>`
       : '';
@@ -1878,7 +1878,9 @@ ${prevText}` }] }],
       targetMsg.text = reply;
       App.haptic([12, 30, 12]);
     } catch (err) {
-      if (err?.name !== 'AbortError') {
+      if (err?.name === 'AbortError') {
+        if (!targetMsg.text.trim()) targetMsg.text = prevText;
+      } else {
         targetMsg.text = prevText;
         App.toast(`Modify error: ${err.message}`, 3800);
       }
@@ -1897,24 +1899,24 @@ ${prevText}` }] }],
 
   _extractLiveThoughtHeadline(thoughtText) {
     const raw = String(thoughtText || '').trim();
-    if (!raw) return 'विचार करत आहे...';
-    // 1. Prefer the latest bold step heading (**Clarifying what the Marathi request means**)
+    if (!raw) return 'Thinking...';
+    // 1. Prefer the latest bold step heading (**Analyzing the request**)
     const boldMatches = [...raw.matchAll(/\*\*([^\n*]{3,95})\*\*/g)]
-      .map((m) => m[1].trim())
+      .map((m) => m[1].replace(/:+$/, '').trim())
       .filter((s) => s && !/^okay,|^here'?s/i.test(s));
     if (boldMatches.length > 0) {
       return boldMatches[boldMatches.length - 1];
     }
-    // 2. Otherwise use the latest meaningful line (cleaned of markdown symbols)
+    // 2. Support mid-stream heading or latest meaningful thought line
     const lines = raw
       .split(/\r?\n/)
-      .map((l) => l.replace(/^\s*(?:[#>*\-•]+|\d+[.)])\s*/, '').replace(/\*+/g, '').trim())
-      .filter((l) => l.length >= 6 && !/^okay,\s*here'?s\s+my/i.test(l));
+      .map((l) => l.replace(/^\s*(?:[#>*\-•]+|\d+[.)])\s*/, '').replace(/\*+/g, '').replace(/:+$/, '').trim())
+      .filter((l) => l.length >= 3 && !/^okay,\s*here'?s\s+my/i.test(l));
     if (lines.length > 0) {
       const latest = lines[lines.length - 1];
       return latest.length > 88 ? latest.slice(0, 85).trim() + '…' : latest;
     }
-    return 'विचार करत आहे...';
+    return 'Thinking...';
   },
 
   _clearLiveThought(msgId) {
@@ -3415,8 +3417,12 @@ ${prevText}` }] }],
       if (typeof opts.onStream === 'function') opts.onStream(reply);
     } catch (err) {
       if (err?.name === 'AbortError') {
-        if (!aiMsg.text.trim()) aiMsg.text = '*(थांबवले / Stopped)*';
-        finalReply = aiMsg.text;
+        if (!aiMsg.text.trim()) {
+          chat.messages = chat.messages.filter((m) => m.id !== aiMsg.id);
+          finalReply = '';
+        } else {
+          finalReply = aiMsg.text;
+        }
       } else {
         const msg = err.message === 'NO_API_KEY'
           ? 'API Key not configured yet. Tap **Settings → Manage account** to add your Gemini API key.'
@@ -4081,9 +4087,17 @@ Supported types: "bar", "line", "pie", "doughnut". Keep labels concise and numbe
 
       if (err?.name === 'AbortError') {
         if (activeStreamMsg && !activeStreamMsg.text.trim()) {
-          activeStreamMsg.text = '*(थांबवले / Stopped)*';
-        }
-        if (activeStreamMsg && Array.isArray(opts.existingDrafts) && opts.existingDrafts.length > 0 && !activeStreamMsg.drafts) {
+          if (Array.isArray(opts.existingDrafts) && opts.existingDrafts.length > 0) {
+            const prev = opts.existingDrafts[opts.existingDrafts.length - 1];
+            activeStreamMsg.text = prev.text || '';
+            activeStreamMsg.modelLabel = prev.modelLabel || activeStreamMsg.modelLabel;
+            activeStreamMsg.usage = prev.usage || null;
+            activeStreamMsg.drafts = [...opts.existingDrafts];
+            activeStreamMsg.draftIndex = opts.existingDrafts.length - 1;
+          } else {
+            chat.messages = chat.messages.filter((m) => m.id !== activeStreamMsg.id);
+          }
+        } else if (activeStreamMsg && Array.isArray(opts.existingDrafts) && opts.existingDrafts.length > 0 && !activeStreamMsg.drafts) {
           activeStreamMsg.drafts = [...opts.existingDrafts, this._snapshotDraft(activeStreamMsg)];
           activeStreamMsg.draftIndex = activeStreamMsg.drafts.length - 1;
         }
@@ -4105,6 +4119,11 @@ Supported types: "bar", "line", "pie", "doughnut". Keep labels concise and numbe
         }
       }
     } finally {
+      this._liveThoughtHeadline = '';
+      if (this.streamingMsgId) {
+        const curM = chat.messages.find((m) => m.id === this.streamingMsgId);
+        if (curM) delete curM.thoughtText;
+      }
       this.isGenerating = false;
       this.streamingMsgId = null;
       this.abortController = null;
@@ -4124,7 +4143,6 @@ Supported types: "bar", "line", "pie", "doughnut". Keep labels concise and numbe
   stopGeneration() {
     if (this.abortController) {
       try { this.abortController.abort(); } catch (_) {}
-      App.toast('उत्तर थांबवले (Stopped)');
     }
   }
 };
