@@ -299,6 +299,60 @@ jobs:
             }
           }
           console.log(`Bundled ${okCount}/${styles.length} offline real studio thumbnails into ${outDir}!`);
+
+          // Also bundle 12 real photographic thumbnails for Students -> Immersive Explorations
+          const immDir = 'www/vendor/imm-thumbs';
+          fs.mkdirSync(immDir, { recursive: true });
+          const immTopics = [
+            { id: 'coral-spawning',    kw: 'coral,reef,underwater' },
+            { id: 'rocket-launch',     kw: 'rocket,launch,space' },
+            { id: 'physics-lightning', kw: 'lightning,storm,cloud' },
+            { id: 'soil-living-layer', kw: 'soil,earth,layers' },
+            { id: 'coastal-estuary',   kw: 'estuary,coast,river' },
+            { id: 'quasars',           kw: 'galaxy,nebula,space' },
+            { id: 'mesozoic',          kw: 'dinosaur,jungle,prehistoric' },
+            { id: 'penicillin',        kw: 'microscope,laboratory,science' },
+            { id: 'mri-machine',       kw: 'hospital,scanner,medical' },
+            { id: 'jet-engine',        kw: 'jet,turbine,aircraft' },
+            { id: 'human-heart',       kw: 'anatomy,heart,science' },
+            { id: 'neurons-fire',      kw: 'neuron,brain,network' }
+          ];
+          let immOk = 0;
+          for (let j = 0; j < immTopics.length; j++) {
+            const it = immTopics[j];
+            const rawImm = path.join(immDir, `${it.id}.raw`);
+            const finImm = path.join(immDir, `${it.id}.jpg`);
+            let gotImm = downloadValidImage(
+              `https://loremflickr.com/480/320/${encodeURIComponent(it.kw)}?lock=${301 + j}`,
+              rawImm
+            );
+            if (!gotImm) {
+              gotImm = downloadValidImage(
+                `https://picsum.photos/seed/lavanya-imm-${it.id}/480/320`,
+                rawImm
+              );
+            }
+            if (gotImm) {
+              if (hasConvert) {
+                try {
+                  execFileSync('convert', [
+                    rawImm, '-auto-orient', '-resize', '440x300^',
+                    '-gravity', 'center', '-extent', '440x300',
+                    '-strip', '-interlace', 'Plane', '-quality', '80', finImm
+                  ], { stdio: 'ignore' });
+                  fs.unlinkSync(rawImm);
+                  immOk++;
+                } catch (_) {
+                  fs.renameSync(rawImm, finImm);
+                  immOk++;
+                }
+              } else {
+                fs.renameSync(rawImm, finImm);
+                immOk++;
+              }
+            }
+          }
+          console.log(`Bundled ${immOk}/${immTopics.length} offline immersive exploration thumbnails into ${immDir}!`);
           EOF
 
       - name: Inject Native Android TTS Bridge Shim into www/index.html
