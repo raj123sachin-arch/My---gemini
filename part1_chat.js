@@ -29,6 +29,7 @@ const ChatUI = {
   _imgThumbCache: {},
   _lavanyaSymbolUrl: null,
   _lavanyaSymbolLoading: false,
+  _researchSourcesOn: true,
 
   IMAGE_STUDIO_CATEGORIES: ['All', 'Style', 'Imagine', 'Creators', 'Portrait', 'Product'],
 
@@ -369,8 +370,11 @@ const ChatUI = {
     }
     const inp = document.getElementById('chat-input');
     const hasText = Boolean((inp && inp.value || '').trim());
+    const isToolCard = this.activeToolMode === 'canvas' || this.activeToolMode === 'research' || this.activeToolMode === 'guided';
     if (hasText || this.pendingAttachments.length > 0) {
       this.sendMessage();
+    } else if (isToolCard) {
+      document.getElementById('chat-input')?.focus();
     } else {
       this.openLiveVoice();
     }
@@ -381,6 +385,17 @@ const ChatUI = {
     if (!btn || this.isGenerating) return;
     const inp = document.getElementById('chat-input');
     const hasContent = Boolean((inp && inp.value || '').trim()) || this.pendingAttachments.length > 0;
+    const isToolCard = this.activeToolMode === 'canvas' || this.activeToolMode === 'research' || this.activeToolMode === 'guided';
+    if (isToolCard) {
+      btn.dataset.mode = 'send';
+      btn.className = hasContent ? 'prompt-send-btn tool-send-active' : 'prompt-send-btn tool-send-idle';
+      btn.title = 'Send';
+      if (!btn.querySelector('[data-lucide="arrow-up"]')) {
+        btn.innerHTML = '<i data-lucide="arrow-up"></i>';
+        App.refreshIcons();
+      }
+      return;
+    }
     const nextMode = hasContent ? 'send' : 'live';
     if (btn.dataset.mode === nextMode) return;
     btn.dataset.mode = nextMode;
@@ -394,6 +409,12 @@ const ChatUI = {
       btn.innerHTML = '<i data-lucide="audio-lines"></i>';
     }
     App.refreshIcons();
+  },
+
+  toggleResearchSources() {
+    this._researchSourcesOn = !this._researchSourcesOn;
+    this.render();
+    App.toast(this._researchSourcesOn ? 'Web sources ON' : 'Web sources OFF', 1800);
   },
 
   _getStudioThumbUrl(styleId) {
@@ -1363,18 +1384,8 @@ const ChatUI = {
           <span>👥 AI Council Group (${MD.escapeHtml(rosterNames)})</span>
           <button onclick="ChatUI.clearMode()" title="Exit Council Group Mode" style="font-weight:700">&times;</button>
         </div>`;
-    } else if (this.activeToolMode === 'guided') {
-      bannerHtml = `
-        <div class="active-mode-banner">
-          <span>Guided Learning mode (Step-by-step tutor)</span>
-          <button onclick="ChatUI.clearMode()" style="font-weight:700">&times;</button>
-        </div>`;
-    } else if (this.activeToolMode === 'images') {
-      bannerHtml = `
-        <div class="active-mode-banner">
-          <span>Image Creation mode active</span>
-          <button onclick="ChatUI.clearMode()" style="font-weight:700">&times;</button>
-        </div>`;
+    } else if (this.activeToolMode === 'guided' || this.activeToolMode === 'canvas' || this.activeToolMode === 'research' || this.activeToolMode === 'images') {
+      bannerHtml = '';
     } else if (this._pendingStylePrompt) {
       bannerHtml = `
         <div class="active-mode-banner">
@@ -1416,11 +1427,11 @@ const ChatUI = {
             <span class="gem-sugg-icon"><i data-lucide="palette" style="width:20px;height:20px"></i></span>
             <span>Create an image or visual design</span>
           </button>
-          <button type="button" class="gem-sugg-row" onclick="App.navigate('research')">
+          <button type="button" class="gem-sugg-row" onclick="ChatUI.activateTool('research')">
             <span class="gem-sugg-icon"><i data-lucide="compass" style="width:20px;height:20px"></i></span>
             <span>Deep research any topic</span>
           </button>
-          <button type="button" class="gem-sugg-row" onclick="App.navigate('canvas')">
+          <button type="button" class="gem-sugg-row" onclick="ChatUI.activateTool('canvas')">
             <span class="gem-sugg-icon"><i data-lucide="code-2" style="width:20px;height:20px"></i></span>
             <span>Open Canvas for code &amp; writing</span>
           </button>
@@ -1490,7 +1501,8 @@ const ChatUI = {
         </div>`
       : '';
 
-    const homeTabsHtml = (isHome && !this.isTempChat)
+    const isToolCard = this.activeToolMode === 'canvas' || this.activeToolMode === 'research' || this.activeToolMode === 'guided';
+    const homeTabsHtml = (isHome && !this.isTempChat && !isToolCard)
       ? `<div class="gem-mode-tabs">
            <button type="button" class="gem-mode-tab ${this.homeTab === 'chat' ? 'active' : ''}" onclick="ChatUI.setHomeTab('chat')">Chat</button>
            <button type="button" class="gem-mode-tab ${this.homeTab === 'task' ? 'active' : ''}" onclick="ChatUI.setHomeTab('task')">Task</button>
@@ -1557,15 +1569,61 @@ const ChatUI = {
         ${attStrip}
         <div id="magic-enhance-slot"></div>
         ${homeTabsHtml}
+        ${isToolCard ? (() => {
+          const toolMeta = this.activeToolMode === 'canvas'
+            ? { label: 'Canvas', icon: 'layout-panel-left', placeholder: "Let's write or build together" }
+            : (this.activeToolMode === 'research'
+                ? { label: 'Research', icon: 'globe', placeholder: 'What do you want to research?' }
+                : { label: 'Learn', icon: 'book-open-text', placeholder: 'What do you want to learn?' });
+          const whiteXSvg = `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.7" stroke-linecap="round" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>`;
+          const gIconSvg = `<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.24 10.285V14.4h6.806c-.275 1.765-2.056 5.174-6.806 5.174-4.095 0-7.439-3.389-7.439-7.574s3.345-7.574 7.439-7.574c2.33 0 3.891.989 4.785 1.849l3.254-3.138C18.189 1.186 15.479 0 12.24 0c-6.635 0-12 5.365-12 12s5.365 12 12 12c6.926 0 11.52-4.869 11.52-11.726 0-.788-.085-1.39-.189-1.989H12.24z"/></svg>`;
+          const toolSendClass = this.isGenerating
+            ? (this.abortController ? 'stopping' : 'muted')
+            : (primaryIsSend ? 'tool-send-active' : 'tool-send-idle');
+          const toolSendIcon = this.isGenerating ? (this.abortController ? 'square' : 'loader-2') : 'arrow-up';
+          const researchBottom = this.activeToolMode === 'research'
+            ? `<div class="img-comp-bottom-pills">
+                 <button type="button" class="img-param-pill ${this._researchSourcesOn ? 'sources-on' : ''}" onclick="ChatUI.toggleResearchSources()">
+                   ${gIconSvg}
+                   <span>Sources</span>
+                 </button>
+                 <button type="button" class="img-param-pill" onclick="ChatUI.triggerFiles()">
+                   <i data-lucide="upload"></i>
+                   <span>Files</span>
+                 </button>
+               </div>`
+            : '';
+          return `
+            <div class="tool-mode-composer">
+              <div class="tool-comp-top">
+                <span class="tool-mode-pill">
+                  <i data-lucide="${toolMeta.icon}"></i>
+                  <span>${toolMeta.label}</span>
+                  <button type="button" class="img-white-x-dot sm" title="Exit ${toolMeta.label} mode" onclick="ChatUI.clearMode()">${whiteXSvg}</button>
+                </span>
+              </div>
+              <textarea id="chat-input" class="img-comp-textarea" rows="1" lang="mr" autocomplete="on" autocorrect="on" autocapitalize="sentences" spellcheck="true" enterkeyhint="enter" placeholder="${toolMeta.placeholder}" oninput="ChatUI.autoGrow(this)" onkeydown="ChatUI.handleKeydown(event)"></textarea>
+              <div class="img-comp-controls">
+                <button type="button" class="icon-btn prompt-plus-btn" title="Add tools &amp; files" onclick="ChatUI.openToolsSheet()"><i data-lucide="plus"></i></button>
+                <div class="img-comp-right-btns">
+                  <button type="button" class="icon-btn sm mic-btn ${this.isRecording ? 'recording' : ''}" id="btn-mic" title="Voice input" onclick="ChatUI.toggleVoiceInput()"><i data-lucide="mic"></i></button>
+                  <button type="button" class="prompt-send-btn ${toolSendClass}" id="btn-send" data-mode="${this.isGenerating ? 'stop' : 'send'}" title="${this.isGenerating ? 'Stop' : 'Send'}" onclick="ChatUI.handlePrimaryAction()">
+                    <i data-lucide="${toolSendIcon}"></i>
+                  </button>
+                </div>
+              </div>
+              ${researchBottom}
+            </div>`;
+        })() : `
         <div class="prompt-capsule">
           <button class="icon-btn prompt-plus-btn" title="Add tools & files" onclick="ChatUI.openToolsSheet()"><i data-lucide="plus"></i></button>
-          <textarea id="chat-input" class="prompt-textarea" rows="1" lang="mr" autocomplete="on" autocorrect="on" autocapitalize="sentences" spellcheck="true" enterkeyhint="enter" placeholder="${this.activeToolMode === 'images' ? 'Describe your image...' : 'Ask Lavanya'}" oninput="ChatUI.autoGrow(this)" onkeydown="ChatUI.handleKeydown(event)"></textarea>
+          <textarea id="chat-input" class="prompt-textarea" rows="1" lang="mr" autocomplete="on" autocorrect="on" autocapitalize="sentences" spellcheck="true" enterkeyhint="enter" placeholder="Ask Lavanya" oninput="ChatUI.autoGrow(this)" onkeydown="ChatUI.handleKeydown(event)"></textarea>
           <button type="button" class="icon-btn sm magic-enhance-btn" id="btn-magic-enhance" title="Magic Prompt Enhancer (✨)" onclick="ProTools.enhancePrompt()"><i data-lucide="sparkles"></i></button>
           <button class="icon-btn sm mic-btn ${this.isRecording ? 'recording' : ''}" id="btn-mic" title="Voice input" onclick="ChatUI.toggleVoiceInput()"><i data-lucide="mic"></i></button>
           <button class="prompt-send-btn ${primaryBtnClass}" id="btn-send" data-mode="${primaryBtnMode}" title="${primaryBtnTitle}" onclick="ChatUI.handlePrimaryAction()">
             <i data-lucide="${primaryBtnIcon}"></i>
           </button>
-        </div>
+        </div>`}
       </div>
     `;
 
@@ -2686,7 +2744,7 @@ ${prevText}` }] }],
               </div>
             </div>
           </button>
-          <button class="sheet-row" onclick="App.closeAllSheets();App.navigate('canvas')">
+          <button class="sheet-row" onclick="ChatUI.activateTool('canvas')">
             <div class="sheet-row-left">
               <i data-lucide="layout-panel-left"></i>
               <div class="sheet-row-text">
@@ -2695,7 +2753,7 @@ ${prevText}` }] }],
               </div>
             </div>
           </button>
-          <button class="sheet-row" onclick="App.closeAllSheets();App.navigate('research')">
+          <button class="sheet-row" onclick="ChatUI.activateTool('research')">
             <div class="sheet-row-left">
               <i data-lucide="globe"></i>
               <div class="sheet-row-text">
@@ -2795,14 +2853,14 @@ ${prevText}` }] }],
     this.activeToolMode = mode;
     if (mode === 'images') {
       this._imgStudioCategory = 'All';
-        if (typeof App !== 'undefined' && App.currentView !== 'chat') {
-        App.navigate('chat', null, { fromBack: true });
-        return;
-      }
+    }
+    if (typeof App !== 'undefined' && App.currentView !== 'chat') {
+      App.navigate('chat', null, { fromBack: true });
+      return;
     }
     this.render();
     if (mode !== 'images') {
-      document.getElementById('chat-input')?.focus();
+      setTimeout(() => document.getElementById('chat-input')?.focus(), 40);
     }
   },
 
@@ -3860,6 +3918,10 @@ USER MESSAGE: ${userText}`;
         }
         if (this.activeToolMode === 'guided') {
           extraSystem += `GUIDED LEARNING MODE: Teach step-by-step. Explain one clear idea at a time with simple everyday examples, avoid dumping long walls of text, and end with one short check-in question.\n\n`;
+        } else if (this.activeToolMode === 'research') {
+          extraSystem += `DEEP RESEARCH MODE: Produce a thorough, well-structured, fact-checked research report with clear headings, concrete data/comparisons, practical takeaways, and citations/sources where available.\n\n`;
+        } else if (this.activeToolMode === 'canvas') {
+          extraSystem += `CANVAS MODE: Write clean, complete, ready-to-use code, interactive HTML/JS/CSS, or polished structured writing so it opens cleanly in the Canvas editor.\n\n`;
         }
         if (this._pendingStylePrompt) {
           extraSystem += `RESPONSE STYLE:\n${this._pendingStylePrompt}\n\n`;
@@ -4030,13 +4092,14 @@ Supported types: "bar", "line", "pie", "doughnut". Keep labels concise and numbe
           if (toolRes.toolsUsed?.length) aiMsg.toolsUsed = toolRes.toolsUsed;
         } else {
           const useStream = typeof GeminiAPI.streamGenerateContent === 'function';
-          const forcedSearch = toolPlan.forced?.includes('search');
-          if (forcedSearch) aiMsg.toolsUsed = ['@Search'];
+          const forcedSearch = toolPlan.forced?.includes('search') || (this.activeToolMode === 'research' && this._researchSourcesOn);
+          const disableSearch = (this.activeToolMode === 'research' && !this._researchSourcesOn);
+          if (forcedSearch) aiMsg.toolsUsed = [this.activeToolMode === 'research' ? 'Deep Research' : '@Search'];
           reply = useStream
             ? await GeminiAPI.streamGenerateContent({
                 contents: history,
                 systemInstruction: extraSystem,
-                useSearch: forcedSearch ? true : null,
+                useSearch: forcedSearch ? true : (disableSearch ? false : null),
                 onChunk,
                 onThought,
                 signal: this.abortController.signal
@@ -4227,9 +4290,9 @@ const LiveVoice = {
     this._mountOverlay();
 
     if (this.engine === 'ws') {
-      this._updateUI('गोल बटणावर टॅप कर — Live सुरू होईल', 'Real-Time WebSocket • मध्येच बोलून थांबवता येईल + कॅमेरा');
+      this._updateUI('Tap to start', '');
     } else {
-      this._updateUI('बोलण्यासाठी गोल बटणावर टॅप कर', isOR ? 'OpenRouter चालू आहे — Browser Speech मोड वापरत आहे' : 'मराठी, हिंदी किंवा इंग्रजीमध्ये थेट बोल');
+      this._updateUI('Tap to talk', '');
     }
   },
 
@@ -4257,7 +4320,7 @@ const LiveVoice = {
     wrap.className = 'lv-overlay';
     const hasKeysNow = typeof GeminiAPI !== 'undefined' && GeminiAPI.getOrderedKeys().length > 0;
     const keyWarnHtml = !hasKeysNow
-      ? `<button type="button" class="lv-key-warn" onclick="LiveVoice.close();App.navigate('settings','account');">⚠️ Live Camera व Real-Time साठी Gemini API Key टाक →</button>`
+      ? `<button type="button" class="lv-key-warn" onclick="LiveVoice.close();App.navigate('settings','account');">Add Gemini API Key →</button>`
       : '';
     wrap.innerHTML = `
       <div id="lv-cam-slot"></div>
@@ -4292,7 +4355,7 @@ const LiveVoice = {
           <i data-lucide="switch-camera" style="width:15px;height:15px"></i><span>Flip</span>
         </button>
         <button type="button" id="lv-barge-btn" class="lv-barge-btn hidden" onclick="LiveVoice.interruptPlayback()">
-          <i data-lucide="hand" style="width:15px;height:15px"></i><span>थांबव (Interrupt)</span>
+          <i data-lucide="hand" style="width:15px;height:15px"></i><span>Interrupt</span>
         </button>
         <button type="button" id="lv-lang-btn" class="lv-pill" onclick="LiveVoice.cycleLang()"></button>
         <button type="button" class="lv-end-btn" onclick="LiveVoice.close()">
@@ -4363,12 +4426,12 @@ const LiveVoice = {
     this.engine = next;
     this._syncHeaderPills();
     const names = {
-      ws: 'Lavanya Live (Real-Time) सुरू',
-      direct: 'Direct Audio (VAD) मोड सुरू',
-      stt: 'Browser Speech (STT) मोड सुरू'
+      ws: 'Live (Real-Time)',
+      direct: 'Direct Audio',
+      stt: 'Browser Speech'
     };
     App.toast(names[next] || next);
-    this._updateUI('बोलण्यासाठी गोल बटणावर टॅप कर', names[next] || '');
+    this._updateUI('Tap to talk', names[next] || '');
   },
 
   cycleLiveVoice() {
@@ -4420,12 +4483,12 @@ const LiveVoice = {
     }
     if (lbl) {
       const labels = {
-        idle: 'बोल (Tap)',
-        connecting: 'जोडत आहे...',
-        live: 'LIVE ऐकत आहे',
-        listening: 'ऐकत आहे...',
-        thinking: 'विचार सुरू...',
-        speaking: 'बोलत आहे...'
+        idle: 'Tap',
+        connecting: 'Connecting...',
+        live: 'Live',
+        listening: 'Listening...',
+        thinking: 'Thinking...',
+        speaking: 'Speaking...'
       };
       lbl.textContent = labels[this.state] || 'Tap';
     }
@@ -4468,7 +4531,7 @@ const LiveVoice = {
         // Pause Live WS session
         this._closeLiveWS();
         this.state = 'idle';
-        this._updateUI('Live थांबवले', 'पुन्हा सुरू करण्यासाठी गोल बटण दाब');
+        this._updateUI('Stopped', 'Tap to restart');
       }
       return;
     }
@@ -4486,7 +4549,7 @@ const LiveVoice = {
         try { ChatUI.abortController.abort(); } catch (_) {}
       }
       this.state = 'idle';
-      this._updateUI('थांबवले', 'पुन्हा बोलण्यासाठी टॅप कर');
+      this._updateUI('Stopped', 'Tap to talk');
     }
   },
 
@@ -4497,7 +4560,7 @@ const LiveVoice = {
     if (!this.isOpen) return;
     const keys = typeof GeminiAPI !== 'undefined' ? GeminiAPI.getOrderedKeys() : [];
     if (!keys.length) {
-      this._updateUI('API Key नाही', 'Settings -> Manage account मधून Gemini API Key जोडा.');
+      this._updateUI('API Key missing', 'Add key in Settings');
       return;
     }
 
@@ -4505,7 +4568,7 @@ const LiveVoice = {
     this._cancelled = false;
     this.state = 'connecting';
     this.wsReady = false;
-    this._updateUI('Lavanya Live शी जोडत आहे...', 'कृपया १-२ सेकंद थांबा');
+    this._updateUI('Connecting...', '');
 
     // Prepare Playback AudioContext (24kHz) on user gesture
     try {
@@ -4531,7 +4594,7 @@ const LiveVoice = {
       });
     } catch (err) {
       this.state = 'idle';
-      this._updateUI('माईक परवानगी नाही', 'Chrome च्या Site Settings मध्ये Microphone Allow कर.');
+      this._updateUI('Mic permission needed', 'Allow Microphone in Settings');
       return;
     }
 
@@ -4613,7 +4676,7 @@ const LiveVoice = {
 
         // If WebSocket failed completely, fall back seamlessly to Direct Audio (VAD)
         if (!wasReady) {
-          App.toast('WebSocket उपलब्ध नाही — Direct Audio (VAD) मोड सुरू केला आहे.');
+          App.toast('Switched to Direct Audio');
           this.engine = 'direct';
           this._syncHeaderPills();
           this.state = 'idle';
@@ -4622,7 +4685,7 @@ const LiveVoice = {
         }
 
         this.state = 'idle';
-        this._updateUI('Live कनेक्शन बंद झाले', `Code ${ev.code || ''} • पुन्हा सुरू करण्यासाठी गोल बटण दाब`);
+        this._updateUI('Disconnected', 'Tap to reconnect');
       };
     } catch (err) {
       this._closeLiveWS();
@@ -4637,7 +4700,7 @@ const LiveVoice = {
     if (msg.setupComplete) {
       this.wsReady = true;
       this.state = 'live';
-      this._updateUI('● LIVE — थेट बोला (मराठी / हिंदी / English)', 'AI बोलत असतानाही तू मध्येच बोलून थांबवू शकतोस');
+      this._updateUI('Live', 'Listening...');
       this._startLiveMicStreaming();
       if (this.camActive) this._startCameraFrameLoop();
       return;
@@ -4686,7 +4749,7 @@ const LiveVoice = {
 
   _renderLiveTranscript() {
     const lines = [];
-    if (this.userTranscript.trim()) lines.push(`तुम्ही: ${this.userTranscript.trim()}`);
+    if (this.userTranscript.trim()) lines.push(`You: ${this.userTranscript.trim()}`);
     if (this.aiTranscript.trim()) lines.push(`Lavanya: ${this.aiTranscript.trim()}`);
     this._setCaption(lines.join('\n\n'));
   },
@@ -4819,7 +4882,7 @@ const LiveVoice = {
     if (!this.isAiSpeaking) {
       this.isAiSpeaking = true;
       this.state = 'speaking';
-      this._updateUI('Lavanya बोलत आहे...', 'मध्येच बोलायचे असल्यास सरळ बोल किंवा Interrupt दाब');
+      this._updateUI('Speaking...', '');
     }
 
     src.onended = () => {
@@ -4828,7 +4891,7 @@ const LiveVoice = {
         this.isAiSpeaking = false;
         if (this.wsReady) {
           this.state = 'live';
-          this._updateUI('● LIVE — ऐकत आहे...', 'पुढचा प्रश्न विचार...');
+          this._updateUI('Live', 'Listening...');
         }
       }
     };
@@ -4845,7 +4908,7 @@ const LiveVoice = {
     this.isAiSpeaking = false;
     if (this.engine === 'ws' && this.wsReady) {
       this.state = 'live';
-      this._updateUI('● LIVE — ऐकत आहे (थांबवले)', 'बोल, मी ऐकतोय...');
+      this._updateUI('Live', 'Listening...');
     } else {
       Voice.stop();
       this.state = 'idle';
@@ -4938,7 +5001,7 @@ const LiveVoice = {
 
   async _startCamera() {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      App.toast('या डिव्हाइसवर Live Camera उपलब्ध नाही.');
+      App.toast('Camera not available');
       return;
     }
     try {
@@ -4969,10 +5032,10 @@ const LiveVoice = {
       if (this.engine === 'ws' && this.wsReady) {
         this._startCameraFrameLoop();
       }
-      App.toast('📷 Live Camera सुरू — लावण्या समोरचं दृश्य पाहू शकते!');
+      App.toast('Camera on');
     } catch (err) {
       this.camActive = false;
-      App.toast('कॅमेरा परवानगी नाही — Chrome Settings मध्ये Camera Allow कर.');
+      App.toast('Camera permission needed');
     }
   },
 
@@ -5072,7 +5135,7 @@ const LiveVoice = {
         if (!this.isOpen || this._cancelled) return;
         if (blob.size < 700) {
           this.state = 'idle';
-          this._updateUI('आवाज ऐकू आला नाही', 'बोलण्यासाठी पुन्हा टॅप कर');
+          this._updateUI('No audio detected', 'Tap to try again');
           return;
         }
         await this._handleDirectAudioReply(blob, durSec);
@@ -5080,7 +5143,7 @@ const LiveVoice = {
 
       this.recorder = rec;
       rec.start();
-      this._updateUI('ऐकत आहे... बोलून झाल्यावर थांब', 'शांत राहिल्यावर आपोआप जाईल (किंवा गोल बटण दाब)');
+      this._updateUI('Listening...', '');
 
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (AudioCtx) {
@@ -5126,7 +5189,7 @@ const LiveVoice = {
           if (!speechDetected && (now - startedAt > 9000)) {
             this._stopListening(true);
             this.state = 'idle';
-            this._updateUI('कोणताही आवाज आला नाही', 'पुन्हा बोलण्यासाठी टॅप कर');
+            this._updateUI('No audio detected', 'Tap to try again');
             return;
           }
           if (now - startedAt > 45000) {
@@ -5140,7 +5203,7 @@ const LiveVoice = {
     } catch (err) {
       this._releaseAudioHardware();
       this.state = 'idle';
-      this._updateUI('माईक परवानगी नाही', 'Chrome च्या Site Settings मध्ये Microphone Allow कर');
+      this._updateUI('Mic permission needed', 'Allow Microphone in Settings');
     }
   },
 
@@ -5148,7 +5211,7 @@ const LiveVoice = {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) {
       this.state = 'idle';
-      this._updateUI('Speech Recognition उपलब्ध नाही', 'Chrome ब्राउझरमध्ये उघडा');
+      this._updateUI('Speech unavailable', '');
       return;
     }
     const ok = await ChatUI.ensureMicPermission();
@@ -5160,7 +5223,7 @@ const LiveVoice = {
     let finalTranscript = '';
 
     rec.onstart = () => {
-      this._updateUI('ऐकत आहे... (Speech Mode)', 'बोलून थांबा, उत्तर लगेच येईल');
+      this._updateUI('Listening...', '');
     };
     rec.onresult = (ev) => {
       let interim = '';
@@ -5174,7 +5237,7 @@ const LiveVoice = {
     rec.onerror = (ev) => {
       if (this._cancelled || !this.isOpen) return;
       this.state = 'idle';
-      this._updateUI('ऐकताना अडचण आली', `Error: ${ev.error || 'mic'} — पुन्हा टॅप कर`);
+      this._updateUI('Mic error', 'Tap to retry');
     };
     rec.onend = async () => {
       this.sttRec = null;
@@ -5182,7 +5245,7 @@ const LiveVoice = {
       const said = finalTranscript.trim();
       if (!said) {
         this.state = 'idle';
-        this._updateUI('काही ऐकू आलं नाही', 'पुन्हा बोलण्यासाठी टॅप कर');
+        this._updateUI('Didn\'t catch that', 'Tap to retry');
         return;
       }
       await this._handleSTTReply(said);
@@ -5190,7 +5253,7 @@ const LiveVoice = {
     this.sttRec = rec;
     try { rec.start(); } catch (_) {
       this.state = 'idle';
-      this._updateUI('माईक सुरू झाला नाही', 'पुन्हा टॅप कर');
+      this._updateUI('Mic error', 'Tap to retry');
     }
   },
 
@@ -5225,7 +5288,7 @@ const LiveVoice = {
 
   async _handleDirectAudioReply(blob, durSec) {
     this.state = 'thinking';
-    this._updateUI('लावण्या विचार करत आहे...', 'तुझा आवाज ऐकून उत्तर तयार होत आहे');
+    this._updateUI('Thinking...', '');
     this._setCaption('');
 
     const camSnap = this.camActive ? this._captureCameraJpegBase64() : null;
@@ -5238,7 +5301,7 @@ const LiveVoice = {
       onError: (msg) => {
         if (this.isOpen) {
           this.state = 'idle';
-          this._updateUI('API एरर आला', msg);
+          this._updateUI('Error', msg);
         }
       }
     });
@@ -5246,7 +5309,7 @@ const LiveVoice = {
     if (!this.isOpen) return;
     if (!reply) {
       this.state = 'idle';
-      this._updateUI('उत्तर मिळाले नाही', 'API Key तपासा आणि पुन्हा टॅप कर');
+      this._updateUI('No response', 'Check API key and retry');
       return;
     }
     this._speakAndMaybeLoop(reply);
@@ -5254,7 +5317,7 @@ const LiveVoice = {
 
   async _handleSTTReply(text) {
     this.state = 'thinking';
-    this._updateUI('उत्तर तयार होत आहे...', text.slice(0, 80));
+    this._updateUI('Thinking...', '');
 
     const reply = await ChatUI.sendMessage(text, {
       isLiveVoice: true,
@@ -5266,7 +5329,7 @@ const LiveVoice = {
     if (!this.isOpen) return;
     if (!reply) {
       this.state = 'idle';
-      this._updateUI('उत्तर मिळाले नाही', 'API Key तपासा आणि पुन्हा टॅप कर');
+      this._updateUI('No response', 'Check API key and retry');
       return;
     }
     this._speakAndMaybeLoop(reply);
@@ -5275,20 +5338,20 @@ const LiveVoice = {
   _speakAndMaybeLoop(reply) {
     this.state = 'speaking';
     const lang = Voice.detectLang(reply);
-    this._updateUI('उत्तर वाचत आहे...', `भाषा: ${lang} • मध्येच बोलायचे असल्यास टॅप कर`);
+    this._updateUI('Speaking...', '');
     this._setCaption(reply);
 
     Voice.speak(reply, 'live_voice_session', null, () => {
       if (!this.isOpen) return;
       if (this.autoLoop) {
         this.state = 'idle';
-        this._updateUI('पुढच्या प्रश्नासाठी तयार...', 'माईक सुरू होत आहे');
+        this._updateUI('Listening...', '');
         this.loopTimer = setTimeout(() => {
           if (this.isOpen && this.autoLoop) this.startListening();
         }, 550);
       } else {
         this.state = 'idle';
-        this._updateUI('बोलण्यासाठी टॅप कर', 'Auto-Loop बंद आहे');
+        this._updateUI('Tap to talk', '');
       }
     });
   }

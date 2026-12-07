@@ -3231,7 +3231,10 @@ const App = {
       if (typeof SettingsUI !== 'undefined') SettingsUI.init();
       if (typeof KnowledgeUI !== 'undefined') KnowledgeUI.init();
       if (typeof StudioUI !== 'undefined') StudioUI.init();
-      if (typeof ProTools !== 'undefined') ProTools.init();
+      if (typeof ProTools !== 'undefined') {
+        ProTools.init();
+        this._patchProToolsCleanUI();
+      }
 
       this._ensureGeometricFont();
       this._applyGeminiSidebarLayout();
@@ -3260,6 +3263,83 @@ const App = {
       }
       console.error('App init error:', err?.message || 'init failed');
     }
+  },
+
+  _patchProToolsCleanUI() {
+    try {
+      if (typeof ProTools === 'undefined' || ProTools._cleanUiPatched) return;
+      ProTools._cleanUiPatched = true;
+
+      if (typeof ProTools.openVoiceMemoModal === 'function') {
+        const origVM = ProTools.openVoiceMemoModal.bind(ProTools);
+        ProTools.openVoiceMemoModal = function (...args) {
+          const ret = origVM(...args);
+          setTimeout(() => {
+            try {
+              const root = document.getElementById('modal-root');
+              if (!root || root.classList.contains('hidden')) return;
+              const titleEl = root.querySelector('.modal-title');
+              if (titleEl && /voice memo/i.test(titleEl.textContent || '')) {
+                titleEl.textContent = 'Voice Memo';
+              }
+              root.querySelectorAll('label').forEach((lb) => {
+                if (/output format|नोट्सचा प्रकार/i.test(lb.textContent || '')) {
+                  lb.textContent = 'Output Format';
+                }
+              });
+              root.querySelectorAll('select option').forEach((opt) => {
+                const t = (opt.textContent || '').trim();
+                const v = (opt.value || '').toLowerCase();
+                if (/[\u0900-\u097F]/.test(t)) {
+                  if (v.includes('action') || /action|मुद्देसूद/i.test(t)) opt.textContent = 'Bullet Notes & Action Items';
+                  else if (v.includes('trans') || /जसेच्या तसे|transcript/i.test(t)) opt.textContent = 'Full Transcript';
+                  else if (v.includes('study') || /अभ्यास|study|lecture/i.test(t)) opt.textContent = 'Lecture Study Notes';
+                  else if (v.includes('meet') || /मीटिंग|meeting/i.test(t)) opt.textContent = 'Meeting Minutes';
+                  else opt.textContent = 'Concise Summary';
+                }
+              });
+              root.querySelectorAll('p, div, small, span').forEach((el) => {
+                if (el.children.length === 0) {
+                  const txt = (el.textContent || '').trim();
+                  if (/^टीप:|Gemini Files API वापरते|मोठ्या लाँग रेकॉर्डिंगसाठी/i.test(txt)) {
+                    el.remove();
+                  }
+                }
+              });
+            } catch (_) {}
+          }, 0);
+          return ret;
+        };
+      }
+
+      if (typeof ProTools.renderVault === 'function') {
+        const origVault = ProTools.renderVault.bind(ProTools);
+        ProTools.renderVault = function (...args) {
+          const ret = origVault(...args);
+          setTimeout(() => {
+            try {
+              const pane = document.getElementById('view-vault');
+              if (!pane) return;
+              pane.querySelectorAll('input').forEach((inp) => {
+                if (/[\u0900-\u097F]/.test(inp.placeholder || '')) {
+                  inp.placeholder = 'Search saved items...';
+                }
+              });
+              pane.querySelectorAll('h1,h2,h3,h4,p,div').forEach((el) => {
+                if (el.children.length > 0) return;
+                const txt = (el.textContent || '').trim();
+                if (/Offline Vault अजून रिकामा आहे/i.test(txt)) {
+                  el.textContent = 'No saved items yet';
+                } else if (/चॅट किंवा नोटबुकमधील कोणत्याही उत्तराखालील/i.test(txt)) {
+                  el.textContent = 'Bookmark any reply to read it offline.';
+                }
+              });
+            } catch (_) {}
+          }, 0);
+          return ret;
+        };
+      }
+    } catch (_) {}
   },
 
   _ensureGeometricFont() {
@@ -3862,8 +3942,20 @@ const App = {
     }
     if (view === 'library' && typeof StudioUI !== 'undefined') StudioUI.renderLibrary(subParam);
     if (view === 'scheduled' && typeof StudioUI !== 'undefined') StudioUI.renderScheduled();
-    if (view === 'canvas' && typeof StudioUI !== 'undefined') StudioUI.renderCanvas(subParam);
-    if (view === 'research' && typeof StudioUI !== 'undefined') StudioUI.renderResearch();
+    if (view === 'canvas') {
+      if (!subParam && typeof ChatUI !== 'undefined' && ChatUI.activateTool) {
+        ChatUI.activateTool('canvas');
+        return;
+      }
+      if (typeof StudioUI !== 'undefined') StudioUI.renderCanvas(subParam);
+    }
+    if (view === 'research') {
+      if (typeof ChatUI !== 'undefined' && ChatUI.activateTool) {
+        ChatUI.activateTool('research');
+        return;
+      }
+      if (typeof StudioUI !== 'undefined') StudioUI.renderResearch();
+    }
     if (view === 'vault' && typeof ProTools !== 'undefined') ProTools.renderVault();
 
     if (view !== 'chat') this._ensureViewBackButton(target);

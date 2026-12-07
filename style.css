@@ -4213,3 +4213,69 @@ button {
   line-height: 1.5;
   color: var(--text-secondary);
 }
+
+/* ===== GEMINI FLOATING TOOL COMPOSER: CANVAS / RESEARCH / LEARN (v69) ===== */
+.tool-mode-composer {
+  width: 100%;
+  background: #1E1F20;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 26px;
+  padding: 13px 14px 12px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.48);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+[data-theme="light"] .tool-mode-composer {
+  background: #f0f4f9;
+  border-color: rgba(0, 0, 0, 0.09);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.10);
+}
+.tool-comp-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.tool-mode-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 9px 0 13px;
+  border-radius: 999px;
+  background: #2b2d30;
+  color: #E3E3E3;
+  font-size: 14.5px;
+  font-weight: 400;
+  letter-spacing: 0.008em;
+}
+.tool-mode-pill > svg {
+  width: 17px;
+  height: 17px;
+  stroke-width: 1.55px;
+  color: #E3E3E3;
+}
+[data-theme="light"] .tool-mode-pill {
+  background: #e1e5ec;
+  color: #1f1f1f;
+}
+[data-theme="light"] .tool-mode-pill > svg {
+  color: #1f1f1f;
+}
+.prompt-send-btn.tool-send-idle {
+  background: #2f3134 !important;
+  color: #8e918f !important;
+}
+.prompt-send-btn.tool-send-active {
+  background: #2563eb !important;
+  color: #ffffff !important;
+}
+[data-theme="light"] .prompt-send-btn.tool-send-idle {
+  background: #dde3ea !important;
+  color: #5f6368 !important;
+}
+.img-param-pill.sources-on {
+  border-color: rgba(138, 180, 248, 0.42);
+  background: rgba(138, 180, 248, 0.09);
+  color: #e8eaed;
+}
