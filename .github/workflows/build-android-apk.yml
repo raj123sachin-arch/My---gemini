@@ -27,7 +27,9 @@ jobs:
         run: npm install
 
       - name: Prepare web assets into www/
-        run: npm run prepare:www
+        run: |
+          npm run prepare:www
+          rm -f www/build-android-apk.yml
 
       - name: Bundle Offline Vendor Libraries into www/vendor/ (Zero-CDN APK)
         run: |
@@ -149,6 +151,154 @@ jobs:
 
           fs.writeFileSync(idxPath, html, 'utf8');
           console.log(`Bundled ${bundled}/${assets.length} offline vendor libraries into www/vendor/!`);
+          EOF
+
+      - name: Bundle Offline Real Image Studio Style Thumbnails (www/vendor/studio-thumbs/)
+        run: |
+          node << 'EOF'
+          const fs = require('fs');
+          const path = require('path');
+          const { execSync, execFileSync } = require('child_process');
+
+          const outDir = 'www/vendor/studio-thumbs';
+          fs.mkdirSync(outDir, { recursive: true });
+
+          let hasConvert = false;
+          try {
+            execSync('command -v convert', { stdio: 'ignore' });
+            hasConvert = true;
+          } catch (_) {}
+
+          // 36 styles with curated keywords + ImageMagick artistic color-grade filters
+          const styles = [
+            { id: 'violet-edge',    kw: 'skateboard,neon,night',     grade: ['-modulate', '96,135,100', '-fill', '#8b3dff', '-colorize', '22%'] },
+            { id: 'steampunk',      kw: 'steampunk,clockwork,london', grade: ['-modulate', '95,115,100', '-fill', '#9c6628', '-colorize', '24%'] },
+            { id: 'cinematic',      kw: 'cinema,library,moody',      grade: ['-modulate', '94,118,100', '-sigmoidal-contrast', '4,50%'] },
+            { id: 'laser-eyes',     kw: 'portrait,face,dark',        grade: ['-modulate', '92,120,100', '-fill', '#c9184a', '-colorize', '18%'] },
+            { id: 'enamel-pin',     kw: 'badge,illustration,pin',    grade: ['-modulate', '104,130,100', '-sigmoidal-contrast', '3,50%'] },
+            { id: 'cyborg',         kw: 'robot,futuristic,cyberpunk', grade: ['-modulate', '98,120,100', '-fill', '#0096c7', '-colorize', '16%'] },
+            { id: 'close-up',       kw: 'portrait,eyes,closeup',     grade: ['-sigmoidal-contrast', '3,50%'] },
+            { id: 'lineup',         kw: 'people,fashion,studio',     grade: ['-modulate', '100,105,100'] },
+            { id: 'sunrise',        kw: 'sunrise,mountains,golden',  grade: ['-modulate', '104,135,100', '-fill', '#ff7b00', '-colorize', '14%'] },
+            { id: 'mythic-fighter', kw: 'warrior,armor,fantasy',     grade: ['-modulate', '92,125,100', '-sigmoidal-contrast', '5,50%'] },
+            { id: 'soft-portrait',  kw: 'portrait,soft,light',       grade: ['-modulate', '106,92,100', '-fill', '#f4d5cb', '-colorize', '10%'] },
+            { id: 'clones',         kw: 'crowd,symmetry,architecture', grade: ['-modulate', '98,108,100'] },
+            { id: 'kaleidoscope',   kw: 'stainedglass,fractal,colorful', grade: ['-modulate', '105,145,100'] },
+            { id: 'hero-shot',      kw: 'watch,luxury,product',      grade: ['-modulate', '96,110,100', '-sigmoidal-contrast', '5,48%'] },
+            { id: 'surreal',        kw: 'clouds,surreal,dreamy',     grade: ['-modulate', '100,122,100', '-fill', '#5e4b8b', '-colorize', '14%'] },
+            { id: 'colour-block',   kw: 'colorful,wall,geometric',   grade: ['-modulate', '106,155,100'] },
+            { id: 'zoom-out',       kw: 'landscape,canyon,aerial',   grade: ['-modulate', '100,115,100'] },
+            { id: 'cross-stitch',   kw: 'embroidery,fabric,craft',   grade: ['-modulate', '102,120,100'] },
+            { id: 'salon',          kw: 'hairstyle,beauty,portrait', grade: ['-modulate', '104,108,100'] },
+            { id: 'scale',          kw: 'skyscraper,tiny,person',    grade: ['-modulate', '96,105,100', '-sigmoidal-contrast', '4,50%'] },
+            { id: 'gothic-clay',    kw: 'gothic,castle,sculpture',   grade: ['-modulate', '90,85,100', '-fill', '#3b2d5c', '-colorize', '24%'] },
+            { id: 'clean',          kw: 'minimal,white,studio',      grade: ['-modulate', '108,82,100'] },
+            { id: 'technicolour',   kw: 'vintage,retro,cinema',      grade: ['-modulate', '104,165,100'] },
+            { id: 'dynamite',       kw: 'fireworks,sparks,explosion', grade: ['-modulate', '102,135,100', '-sigmoidal-contrast', '5,50%'] },
+            { id: 'flat-lay',       kw: 'flatlay,desk,coffee',       grade: ['-modulate', '102,105,100'] },
+            { id: 'light-beams',    kw: 'sunbeams,forest,rays',      grade: ['-modulate', '98,112,100', '-sigmoidal-contrast', '4,50%'] },
+            { id: 'oil-painting',   kw: 'painting,canvas,art',       grade: ['-paint', '2', '-modulate', '104,132,100'] },
+            { id: 'runway',         kw: 'fashion,model,stage',       grade: ['-modulate', '98,108,100', '-sigmoidal-contrast', '4,50%'] },
+            { id: 'monochrome',     kw: 'blackandwhite,portrait,street', grade: ['-colorspace', 'Gray', '-sigmoidal-contrast', '5,50%'] },
+            { id: 'sketch',         kw: 'drawing,pencil,sketch',     grade: ['-colorspace', 'Gray', '-modulate', '108,100,100', '-sigmoidal-contrast', '4,55%'] },
+            { id: 'moody',          kw: 'rain,night,street',         grade: ['-modulate', '88,78,100', '-fill', '#1d3557', '-colorize', '16%'] },
+            { id: 'scrapbook',      kw: 'polaroid,collage,journal',  grade: ['-modulate', '102,110,100', '-fill', '#b08968', '-colorize', '12%'] },
+            { id: 'materials',      kw: 'metal,wood,texture',        grade: ['-modulate', '98,95,100', '-sigmoidal-contrast', '3,50%'] },
+            { id: 'lifestyle-shot', kw: 'coffee,livingroom,sunlight', grade: ['-modulate', '104,112,100'] },
+            { id: 'old-cartoon',    kw: 'vintage,comic,retro',       grade: ['-modulate', '100,90,100', '-fill', '#a47148', '-colorize', '18%'] },
+            { id: 'film-burn',      kw: 'analog,film,sunset',        grade: ['-modulate', '100,128,100', '-fill', '#e85d04', '-colorize', '20%'] }
+          ];
+
+          const ua = 'LavanyaAI-APK-Builder/1.0 (+https://github.com/raj123sachin-arch/My---gemini)';
+
+          function downloadValidImage(url, destPath) {
+            try {
+              execFileSync('curl', [
+                '-fsSL', '--retry', '2', '--max-time', '12',
+                '-A', ua, '-o', destPath, url
+              ], { stdio: 'ignore' });
+              if (!fs.existsSync(destPath)) return false;
+              const sz = fs.statSync(destPath).size;
+              if (sz < 2500) { fs.unlinkSync(destPath); return false; }
+              const head = fs.readFileSync(destPath).slice(0, 12);
+              const isJpg = head[0] === 0xFF && head[1] === 0xD8;
+              const isPng = head[0] === 0x89 && head[1] === 0x50;
+              const isWebp = head.slice(0, 4).toString('ascii') === 'RIFF' && head.slice(8, 12).toString('ascii') === 'WEBP';
+              if (!isJpg && !isPng && !isWebp) {
+                fs.unlinkSync(destPath);
+                return false;
+              }
+              return true;
+            } catch (_) {
+              try { if (fs.existsSync(destPath)) fs.unlinkSync(destPath); } catch (__) {}
+              return false;
+            }
+          }
+
+          let okCount = 0;
+          for (let idx = 0; idx < styles.length; idx++) {
+            const st = styles[idx];
+            const rawPath = path.join(outDir, `_raw_${st.id}`);
+            const finalPath = path.join(outDir, `${st.id}.jpg`);
+
+            // Tier 1: Topic-matched real photograph via LoremFlickr
+            let got = downloadValidImage(
+              `https://loremflickr.com/420/320/${encodeURIComponent(st.kw)}?lock=${101 + idx}`,
+              rawPath
+            );
+
+            // Tier 2: Seeded real photograph via Picsum fallback
+            if (!got) {
+              got = downloadValidImage(
+                `https://picsum.photos/seed/lavanya-${st.id}/420/320`,
+                rawPath
+              );
+            }
+
+            if (got) {
+              if (hasConvert) {
+                try {
+                  const args = [
+                    rawPath,
+                    '-auto-orient',
+                    '-resize', '360x270^',
+                    '-gravity', 'center',
+                    '-extent', '360x270',
+                    ...(st.grade || []),
+                    '-strip',
+                    '-interlace', 'Plane',
+                    '-quality', '78',
+                    finalPath
+                  ];
+                  execFileSync('convert', args, { stdio: 'ignore' });
+                  fs.unlinkSync(rawPath);
+                  okCount++;
+                } catch (_) {
+                  fs.renameSync(rawPath, finalPath);
+                  okCount++;
+                }
+              } else {
+                fs.renameSync(rawPath, finalPath);
+                okCount++;
+              }
+            } else if (hasConvert) {
+              // Tier 3 guaranteed offline studio art render if external image hosts timeout
+              try {
+                const hue = (idx * 37) % 360;
+                const c1 = `hsl(${hue},68%,24%)`;
+                const c2 = `hsl(${(hue + 52) % 360},72%,12%)`;
+                execFileSync('convert', [
+                  '-size', '360x270', `radial-gradient:${c1}-${c2}`,
+                  '-attenuate', '0.18', '+noise', 'Gaussian',
+                  '-blur', '0x1.2',
+                  ...(st.grade || []),
+                  '-strip', '-quality', '80', finalPath
+                ], { stdio: 'ignore' });
+                okCount++;
+              } catch (_) {}
+            }
+          }
+          console.log(`Bundled ${okCount}/${styles.length} offline real studio thumbnails into ${outDir}!`);
           EOF
 
       - name: Inject Native Android TTS Bridge Shim into www/index.html
@@ -378,6 +528,7 @@ jobs:
             'android.permission.RECORD_AUDIO',
             'android.permission.MODIFY_AUDIO_SETTINGS',
             'android.permission.VIBRATE',
+            'android.permission.POST_NOTIFICATIONS',
             'com.android.alarm.permission.SET_ALARM'
           ];
           for (const p of perms) {
@@ -514,8 +665,14 @@ jobs:
             const javaCode = [
               'package ' + appPkg + ';',
               '',
+              'import android.Manifest;',
               'import android.app.Activity;',
+              'import android.app.Notification;',
+              'import android.app.NotificationChannel;',
+              'import android.app.NotificationManager;',
+              'import android.app.PendingIntent;',
               'import android.content.Context;',
+              'import android.content.pm.PackageManager;',
               'import android.content.Intent;',
               'import android.content.SharedPreferences;',
               'import android.graphics.Bitmap;',
@@ -573,6 +730,7 @@ jobs:
               '                this.bridge.getWebView().addJavascriptInterface(new AndroidSTTBridge(), "AndroidSTT");',
               '                this.bridge.getWebView().addJavascriptInterface(new AndroidChromeBridge(), "AndroidChrome");',
               '                this.bridge.getWebView().addJavascriptInterface(new AndroidSecureVaultBridge(), "AndroidSecureVault");',
+              '                this.bridge.getWebView().addJavascriptInterface(new AndroidNotifyBridge(), "AndroidNotify");',
               '            }',
               '        } catch (Throwable ignored) {}',
               '        try { handleShareIntent(getIntent()); } catch (Throwable ignored) {}',
@@ -1050,6 +1208,59 @@ jobs:
               '            return "data:" + safeMime + ";base64," + Base64.encodeToString(bytes, Base64.NO_WRAP);',
               '        } catch (Exception ignored) {',
               '            return null;',
+              '        }',
+              '    }',
+              '',
+              '    private class AndroidNotifyBridge {',
+              '        private static final String CHANNEL_ID = "lavanya_alerts_v1";',
+              '',
+              '        @JavascriptInterface',
+              '        public boolean hasPermission() {',
+              '            if (Build.VERSION.SDK_INT >= 33) {',
+              '                return checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED;',
+              '            }',
+              '            return true;',
+              '        }',
+              '',
+              '        @JavascriptInterface',
+              '        public void requestPermission() {',
+              '            if (Build.VERSION.SDK_INT >= 33 && !hasPermission()) {',
+              '                runOnUiThread(() -> {',
+              '                    try {',
+              '                        requestPermissions(new String[]{ Manifest.permission.POST_NOTIFICATIONS }, 9205);',
+              '                    } catch (Throwable ignored) {}',
+              '                });',
+              '            }',
+              '        }',
+              '',
+              '        @JavascriptInterface',
+              '        public boolean show(String title, String body, String type) {',
+              '            try {',
+              '                if (!hasPermission()) return false;',
+              '                NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);',
+              '                if (nm == null) return false;',
+              '                if (Build.VERSION.SDK_INT >= 26) {',
+              '                    NotificationChannel ch = new NotificationChannel(CHANNEL_ID, "Lavanya AI Alerts", NotificationManager.IMPORTANCE_DEFAULT);',
+              '                    nm.createNotificationChannel(ch);',
+              '                }',
+              '                Intent openIntent = new Intent(MainActivity.this, MainActivity.class);',
+              '                openIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);',
+              '                int pFlags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);',
+              '                PendingIntent pi = PendingIntent.getActivity(MainActivity.this, 0, openIntent, pFlags);',
+              '                Notification.Builder b = (Build.VERSION.SDK_INT >= 26)',
+              '                    ? new Notification.Builder(MainActivity.this, CHANNEL_ID)',
+              '                    : new Notification.Builder(MainActivity.this);',
+              '                b.setContentTitle(title != null && !title.isEmpty() ? title : "Lavanya AI")',
+              '                 .setContentText(body != null ? body : "")',
+              '                 .setSmallIcon(getApplicationInfo().icon)',
+              '                 .setAutoCancel(true)',
+              '                 .setContentIntent(pi);',
+              '                int nid = (int) (System.currentTimeMillis() & 0x7fffffff);',
+              '                nm.notify(nid, b.build());',
+              '                return true;',
+              '            } catch (Throwable ignored) {',
+              '                return false;',
+              '            }',
               '        }',
               '    }',
               '}'
