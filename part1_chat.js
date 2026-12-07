@@ -1039,6 +1039,159 @@ const ChatUI = {
     this.render();
   },
 
+  _sidebarImgTemplateId: null,
+
+  SIDEBAR_IMAGE_TEMPLATES: [
+    { id: 'clay',       name: 'Clay',       thumbId: 'gothic-clay',   prompt: 'charming 3D handcrafted stop-motion clay figurine portrait, soft matte polymer clay texture, cozy warm studio lighting, miniature tactile details' },
+    { id: 'bento',      name: 'Bento',      thumbId: 'flat-lay',      prompt: 'whimsical miniature diorama inside a wooden Japanese bento box with sushi and tiny cozy details, macro tilt-shift photography' },
+    { id: 'bronze',     name: 'Bronze',     thumbId: 'mythic-fighter', prompt: 'heroic museum-grade ancient cast bronze bust statue with ornate engraved armor patina, dramatic warm gallery spotlight' },
+    { id: 'studio',     name: 'Studio',     thumbId: 'clean',         prompt: 'crisp editorial studio portrait on clean seamless grey backdrop, soft commercial key light, sharp 85mm photography' },
+    { id: 'sitcom',     name: 'Sitcom',     thumbId: 'technicolour',  prompt: '1990s retro TV sitcom kitchen set scene, vibrant nostalgic wardrobe, warm sitcom studio lights, 35mm television still' },
+    { id: 'paint',      name: 'Paint',      thumbId: 'oil-painting',  prompt: 'vibrant sunlit impressionist oil painting on textured canvas, rich expressive brushwork, golden outdoor daylight' },
+    { id: 'cinematic',  name: 'Cinematic',  thumbId: 'cinematic',     prompt: 'anamorphic widescreen movie still, moody teal and amber film color grade, shallow depth of field, 35mm grain' },
+    { id: 'steampunk',  name: 'Steampunk',  thumbId: 'steampunk',     prompt: 'Victorian steampunk portrait with polished brass goggles, copper clockwork gears, warm tungsten steam glow' },
+    { id: 'cyborg',     name: 'Cyborg',     thumbId: 'cyborg',        prompt: 'futuristic sci-fi cyborg artwork with sleek titanium plating and glowing cyan cybernetic accents' },
+    { id: 'sketch',     name: 'Sketch',     thumbId: 'sketch',        prompt: 'detailed hand-drawn graphite pencil and charcoal illustration on textured cream sketchbook paper' },
+    { id: 'retro',      name: 'Retro',      thumbId: 'old-cartoon',   prompt: 'classic 1930s vintage ink-and-paint cartoon illustration, warm cream backdrop, nostalgic cel-shaded charm' },
+    { id: 'monochrome', name: 'Monochrome', thumbId: 'monochrome',    prompt: 'timeless black and white silver-gelatin fine art portrait, deep contrast, Leica monochrome aesthetic' },
+    { id: 'surreal',    name: 'Surreal',    thumbId: 'surreal',       prompt: 'dreamlike surrealist fine art composition, floating clouds and poetic impossible architecture' },
+    { id: 'neon',       name: 'Neon',       thumbId: 'violet-edge',   prompt: 'bold dark neon portrait with electric violet and magenta rim light glow, sleek urban night vibe' }
+  ],
+
+  selectSidebarImageTemplate(tplId) {
+    this._sidebarImgTemplateId = (this._sidebarImgTemplateId === tplId) ? null : tplId;
+    this.renderSidebarImagesPage();
+    setTimeout(() => document.getElementById('sb-img-input')?.focus(), 40);
+  },
+
+  syncSidebarImgBtn() {
+    const inp = document.getElementById('sb-img-input');
+    const btn = document.getElementById('sb-img-send');
+    if (!btn) return;
+    const hasVal = Boolean((inp?.value || '').trim()) || Boolean(this._sidebarImgTemplateId) || this.pendingAttachments.length > 0;
+    btn.className = hasVal ? 'prompt-send-btn tool-send-active' : 'prompt-send-btn tool-send-idle';
+  },
+
+  async submitSidebarImagesPrompt() {
+    const inp = document.getElementById('sb-img-input');
+    const raw = (inp?.value || '').trim();
+    const tpl = (this.SIDEBAR_IMAGE_TEMPLATES || []).find((t) => t.id === this._sidebarImgTemplateId) || null;
+    if (!raw && !tpl && this.pendingAttachments.length === 0) {
+      App.toast('Pick a template or describe your idea first');
+      return;
+    }
+
+    const combinedPrompt = tpl
+      ? `${raw || `Create a stunning ${tpl.name} image`}, ${tpl.prompt}`
+      : raw;
+
+    this._sidebarImgTemplateId = null;
+    this.activeToolMode = null;
+    if (typeof App !== 'undefined') {
+      App.navigate('chat', null, { fromBack: true });
+    }
+    await this.sendMessage(`@ImageGen ${combinedPrompt}`);
+  },
+
+  renderSidebarImagesPage() {
+    const pane = document.getElementById('view-images');
+    if (!pane) return;
+
+    const preset = GeminiAPI.resolvePreset();
+    const thinkLvl = (Store.state.api.thinkingLevel || 'medium');
+    const thinkCap = thinkLvl.charAt(0).toUpperCase() + thinkLvl.slice(1);
+    const isOR = Store.state.api.provider === 'openrouter';
+    const pillTitle = isOR
+      ? `⚡ ${(Store.state.api.openRouterModel || 'openrouter/free').split('/').pop().replace(':free', '')}`
+      : preset.shortLabel;
+    const pillSub = isOR ? 'OR' : thinkCap;
+
+    const selTpl = (this.SIDEBAR_IMAGE_TEMPLATES || []).find((t) => t.id === this._sidebarImgTemplateId) || null;
+    const hasPending = Boolean(selTpl) || this.pendingAttachments.length > 0;
+
+    const cardsHtml = this.SIDEBAR_IMAGE_TEMPLATES.map((t) => {
+      const isSel = t.id === this._sidebarImgTemplateId;
+      return `
+        <button type="button" class="sb-tpl-card ${isSel ? 'selected' : ''}" onclick="ChatUI.selectSidebarImageTemplate('${t.id}')">
+          <img class="sb-tpl-img" src="./vendor/studio-thumbs/${t.thumbId}.jpg" data-style-id="${t.thumbId}" alt="${MD.escapeHtml(t.name)}" loading="lazy" decoding="async" onerror="ChatUI._onStudioThumbError(this)">
+          <div class="sb-tpl-grad"></div>
+          ${isSel ? `<span class="img-style-check"><i data-lucide="check"></i></span>` : ''}
+          <span class="sb-tpl-name">${MD.escapeHtml(t.name)}</span>
+        </button>
+      `;
+    }).join('');
+
+    const badgeSvg = `<svg width="26" height="26" viewBox="0 0 28 28" fill="none" aria-hidden="true"><rect x="3" y="3" width="22" height="22" rx="7" stroke="#E3E3E3" stroke-width="1.7"/><path d="M9.5 18.2C13.6 18.8 18.2 15.9 19.3 11.4C19.6 10.2 18.4 9.5 17.6 10.3C15.9 12.1 13.4 13.5 10.6 14.1C9.2 14.4 8.3 15.8 8.8 17.1C9 17.7 9.2 18.1 9.5 18.2Z" fill="#FBBC04"/></svg>`;
+
+    const chipRowHtml = (selTpl || this.pendingAttachments.length > 0)
+      ? `<div class="sb-img-chip-row">
+          ${selTpl ? `
+            <span class="img-comp-chip style-chip">
+              <img class="img-chip-mini-thumb" src="./vendor/studio-thumbs/${selTpl.thumbId}.jpg" data-style-id="${selTpl.thumbId}" alt="" onerror="ChatUI._onStudioThumbError(this)">
+              <span>${MD.escapeHtml(selTpl.name)}</span>
+              <button type="button" onclick="ChatUI.selectSidebarImageTemplate('${selTpl.id}')">&times;</button>
+            </span>
+          ` : ''}
+          ${this.pendingAttachments.filter((a) => a.kind === 'image').map((a) => `
+            <div class="pending-img-thumb" style="width:44px;height:44px">
+              <img src="${a.dataUrl}" alt="" style="width:44px;height:44px;border-radius:10px">
+              <button type="button" class="pending-img-remove" onclick="ChatUI.removeAttachment('${a.id}');ChatUI.renderSidebarImagesPage()">&times;</button>
+            </div>
+          `).join('')}
+        </div>`
+      : '';
+
+    pane.innerHTML = `
+      <header class="top-bar">
+        <div class="top-bar-left">
+          <button type="button" class="icon-btn" title="Menu" onclick="App.openSidebar()">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="9.5" x2="20" y2="9.5"/><line x1="4" y1="14.5" x2="20" y2="14.5"/></svg>
+          </button>
+          <button type="button" class="model-pill" onclick="${isOR ? 'App.openOpenRouterModal()' : 'ChatUI.openModelSelector(event)'}">
+            <span>${MD.escapeHtml(pillTitle)}</span>
+            <span class="model-sub">${MD.escapeHtml(pillSub)}</span>
+            <i data-lucide="chevron-down"></i>
+          </button>
+        </div>
+        <div class="top-bar-right">
+          <button type="button" class="icon-btn" title="New chat" onclick="App.newChat()"><i data-lucide="square-pen"></i></button>
+        </div>
+      </header>
+
+      <div class="sb-img-body">
+        <div class="sb-img-hero">
+          <div class="sb-img-badge">${badgeSvg}</div>
+          <h1 class="sb-img-title">Try a template<br>or describe an idea in chat</h1>
+          <div class="sb-img-sub">Create with Lavanya Image</div>
+        </div>
+
+        <div class="sb-tpl-carousel">
+          <div class="sb-tpl-grid">${cardsHtml}</div>
+        </div>
+      </div>
+
+      <div class="sb-img-dock">
+        <div class="img-studio-glow" aria-hidden="true"></div>
+        <div class="prompt-capsule sb-img-capsule ${hasPending ? 'has-attachments' : ''}">
+          ${chipRowHtml}
+          <div class="prompt-capsule-row">
+            <button type="button" class="icon-btn prompt-plus-btn" title="Attach reference photo" onclick="ChatUI.openImageStudioPhotoSheet()">
+              <i data-lucide="plus"></i>
+            </button>
+            <input id="sb-img-input" type="text" class="sb-img-input" placeholder="${selTpl ? `Describe your ${selTpl.name} idea...` : 'Describe an idea...'}" oninput="ChatUI.syncSidebarImgBtn()" onkeydown="if(event.key==='Enter'){event.preventDefault();ChatUI.submitSidebarImagesPrompt();}" />
+            <button type="button" class="icon-btn sm" title="Voice input" onclick="ChatUI.toggleVoiceInput()">
+              <i data-lucide="mic"></i>
+            </button>
+            <button type="button" id="sb-img-send" class="prompt-send-btn ${hasPending ? 'tool-send-active' : 'tool-send-idle'}" title="Generate" onclick="ChatUI.submitSidebarImagesPrompt()">
+              <i data-lucide="arrow-up"></i>
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
+    App.refreshIcons();
+  },
+
   _onStudioThumbError(imgEl) {
     if (!imgEl || imgEl.dataset.fallbackDone === '1') return;
     imgEl.dataset.fallbackDone = '1';
@@ -3130,7 +3283,7 @@ ${prevText}` }] }],
 
     setTimeout(() => {
       App.closeModal();
-      this.render();
+      if (typeof App !== 'undefined' && App.currentView === 'images') this.renderSidebarImagesPage(); else this.render();
     }, 90);
   },
 

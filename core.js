@@ -3235,6 +3235,10 @@ const App = {
         ProTools.init();
         this._patchProToolsCleanUI();
       }
+      this._patchStudentsCleanUI();
+      if (this.ScheduledUI && this.ScheduledUI.startTicker) {
+        this.ScheduledUI.startTicker();
+      }
 
       this._ensureGeometricFont();
       this._applyGeminiSidebarLayout();
@@ -3340,6 +3344,576 @@ const App = {
         };
       }
     } catch (_) {}
+  },
+
+  _patchStudentsCleanUI() {
+    try {
+      if (typeof KnowledgeUI === 'undefined' || KnowledgeUI._cleanStudentsPatched) return;
+      KnowledgeUI._cleanStudentsPatched = true;
+      const origRender = KnowledgeUI.renderStudents.bind(KnowledgeUI);
+      KnowledgeUI.renderStudents = function (...args) {
+        const ret = origRender(...args);
+        setTimeout(() => {
+          try {
+            const pane = document.getElementById('view-students');
+            if (!pane) return;
+            pane.classList.add('stu-clean-gemini');
+
+            // Remove redundant auto back arrow if present
+            pane.querySelectorAll('.auto-back-btn').forEach((b) => b.remove());
+
+            // Simplify top title and hero heading
+            pane.querySelectorAll('h1, h2, .view-title').forEach((el) => {
+              const t = (el.textContent || '').trim();
+              if (/^Students Study Mode$/i.test(t)) {
+                el.textContent = 'Study smarter';
+              }
+            });
+
+            // Collapse giant Quiz/Flashcards form card unless a live quiz/flashcard result is currently open
+            const labCard = pane.querySelector('.stu-lab-card');
+            if (labCard) {
+              const hasActiveSession = Boolean(
+                labCard.querySelector('.stu-mcq-list, .stu-fc-scene, .stu-quiz-bar')
+              );
+              // Clean verbose Marathi labels inside labCard while preserving all inputs/handlers!
+              labCard.querySelectorAll('h2, h3, .card-title, div').forEach((el) => {
+                if (el.children.length > 0) return;
+                const txt = (el.textContent || '').trim();
+                if (/Interactive Quiz & Flashcards Lab/i.test(txt)) {
+                  el.textContent = 'Quiz & Flashcards Lab';
+                } else if (/कोणतीही PDF, नोट्स किंवा पुस्तकाच्या/i.test(txt)) {
+                  el.remove();
+                }
+              });
+              labCard.querySelectorAll('button').forEach((btn) => {
+                const txt = (btn.textContent || '').trim();
+                if (/पुस्तकाचा फोटो/.test(txt)) {
+                  const icon = btn.querySelector('svg, i');
+                  btn.innerHTML = (icon ? icon.outerHTML + ' ' : '') + 'Book Photo';
+                }
+              });
+              labCard.querySelectorAll('textarea').forEach((ta) => {
+                if (/[\u0900-\u097F]/.test(ta.placeholder || '')) {
+                  ta.placeholder = 'Enter a topic or paste study notes...';
+                }
+              });
+
+              if (!pane.querySelector('.stu-clean-actions')) {
+                const bar = document.createElement('div');
+                bar.className = 'stu-clean-actions';
+                bar.innerHTML = `
+                  <button type="button" class="stu-quick-pill" data-stu-toggle="quiz">
+                    <i data-lucide="list-checks"></i>
+                    <span>Practice Quiz</span>
+                  </button>
+                  <button type="button" class="stu-quick-pill" data-stu-toggle="flashcards">
+                    <i data-lucide="layers"></i>
+                    <span>Flashcards</span>
+                  </button>
+                  <button type="button" class="stu-quick-pill" data-stu-toggle="guided">
+                    <i data-lucide="book-open-text"></i>
+                    <span>Guided Tutor</span>
+                  </button>
+                `;
+                labCard.parentNode.insertBefore(bar, labCard);
+
+                const toggleLab = () => {
+                  const isOpen = labCard.classList.toggle('stu-lab-open');
+                  bar.querySelectorAll('[data-stu-toggle="quiz"], [data-stu-toggle="flashcards"]').forEach((b) => {
+                    b.classList.toggle('active', isOpen);
+                  });
+                };
+                bar.querySelector('[data-stu-toggle="quiz"]')?.addEventListener('click', toggleLab);
+                bar.querySelector('[data-stu-toggle="flashcards"]')?.addEventListener('click', toggleLab);
+                bar.querySelector('[data-stu-toggle="guided"]')?.addEventListener('click', () => {
+                  if (typeof ChatUI !== 'undefined' && ChatUI.activateTool) {
+                    ChatUI.activateTool('guided');
+                  }
+                });
+              }
+
+              if (hasActiveSession) {
+                labCard.classList.add('stu-lab-open');
+              } else {
+                labCard.classList.remove('stu-lab-open');
+              }
+            }
+
+            // Ensure bottom input never clips placeholder text
+            pane.querySelectorAll('textarea, input[type="text"]').forEach((inp) => {
+              if (/teach any topic/i.test(inp.placeholder || '')) {
+                inp.placeholder = 'Ask Lavanya to teach...';
+                inp.setAttribute('rows', '1');
+              }
+            });
+
+            if (typeof App !== 'undefined' && App.refreshIcons) App.refreshIcons();
+          } catch (_) {}
+        }, 0);
+        return ret;
+      };
+    } catch (_) {}
+  },
+
+  ScheduledUI: {
+    _filter: 'all', // 'all' | 'active' | 'suggested'
+    _tickerId: null,
+    _runningIds: new Set(),
+
+    SUGGESTED: [
+      {
+        id: 'sug-news-mr',
+        title: 'दररोज सकाळी ताज्या बातम्या',
+        desc: 'दररोज सकाळी ०८:०० वाजता भारत, महाराष्ट्र आणि टेक क्षेत्रातील ५ महत्त्वाच्या बातम्या.',
+        prompt: 'आजच्या भारत, महाराष्ट्र आणि तंत्रज्ञान (Tech) क्षेत्रातील ५ सर्वात महत्त्वाच्या ताज्या बातम्या स्वच्छ आणि मुद्देसूद मराठीत दे.',
+        time: '08:00',
+        days: [0, 1, 2, 3, 4, 5, 6]
+      },
+      {
+        id: 'sug-oxford-en',
+        title: 'Daily 5 Oxford words',
+        desc: 'Learn 5 practical everyday English words with clear usage examples every morning.',
+        prompt: 'Teach me 5 practical everyday English words from the Oxford 3000 list with clear meanings, pronunciation tips, and natural daily-life example sentences.',
+        time: '08:30',
+        days: [0, 1, 2, 3, 4, 5, 6]
+      },
+      {
+        id: 'sug-scitech',
+        title: 'Science & tech digest',
+        desc: 'Get a concise briefing on top science and AI breakthroughs three mornings a week.',
+        prompt: 'Give me a crisp 3-item digest of the most useful recent science and AI developments, with practical takeaways.',
+        time: '09:00',
+        days: [1, 3, 5]
+      },
+      {
+        id: 'sug-evening',
+        title: 'Evening 3-min review',
+        desc: 'Reflect on daily progress and set clear priorities for tomorrow every night.',
+        prompt: 'Give me a quick 3-minute evening reflection checklist with 3 focused questions to review today and pick my top 3 priorities for tomorrow.',
+        time: '21:00',
+        days: [0, 1, 2, 3, 4, 5, 6]
+      },
+      {
+        id: 'sug-garden',
+        title: 'Weekly plant & pond check',
+        desc: 'Receive a Sunday morning care checklist for plants, watering, and pond upkeep.',
+        prompt: 'Create a practical weekly Sunday morning checklist for checking garden plants, watering needs, pests, and fish pond water & filter health.',
+        time: '07:30',
+        days: [0]
+      }
+    ],
+
+    _dayNames: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
+
+    _computeNextRun(timeStr = '08:00', days = [0, 1, 2, 3, 4, 5, 6]) {
+      const parts = String(timeStr || '08:00').split(':');
+      const hh = Math.max(0, Math.min(23, parseInt(parts[0], 10) || 8));
+      const mm = Math.max(0, Math.min(59, parseInt(parts[1], 10) || 0));
+      const validDays = (Array.isArray(days) && days.length > 0) ? days : [0, 1, 2, 3, 4, 5, 6];
+      const now = new Date();
+      for (let add = 0; add <= 7; add++) {
+        const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + add, hh, mm, 0, 0);
+        if (d.getTime() > now.getTime() + 15000 && validDays.includes(d.getDay())) {
+          return d.getTime();
+        }
+      }
+      return Date.now() + 24 * 60 * 60 * 1000;
+    },
+
+    _formatScheduleLabel(item) {
+      const time = item.time || '08:00';
+      const days = Array.isArray(item.days) && item.days.length ? item.days : [0, 1, 2, 3, 4, 5, 6];
+      let dayTxt = 'Daily';
+      if (days.length === 7) dayTxt = 'Daily';
+      else if (days.length === 5 && !days.includes(0) && !days.includes(6)) dayTxt = 'Weekdays';
+      else if (days.length === 2 && days.includes(0) && days.includes(6)) dayTxt = 'Weekends';
+      else dayTxt = days.map((d) => this._dayNames[d]).join(', ');
+      return `${dayTxt} • ${time}`;
+    },
+
+    cycleFilter() {
+      const order = ['all', 'active', 'suggested'];
+      const idx = order.indexOf(this._filter);
+      this._filter = order[(idx + 1) % order.length];
+      this.render();
+    },
+
+    render() {
+      const pane = document.getElementById('view-scheduled');
+      if (!pane) return;
+      const items = Array.isArray(Store.state.scheduled) ? Store.state.scheduled : [];
+      const activeList = items.filter(Boolean);
+
+      const filterBadge = this._filter !== 'all'
+        ? `<div class="sched-filter-chip">
+             <span>Filter: ${this._filter === 'active' ? 'Active' : 'Suggested'}</span>
+             <button type="button" onclick="App.ScheduledUI._filter='all';App.ScheduledUI.render()">&times;</button>
+           </div>`
+        : '';
+
+      const showActive = this._filter === 'all' || this._filter === 'active';
+      const showSuggested = this._filter === 'all' || this._filter === 'suggested';
+
+      const activeHtml = (showActive && activeList.length > 0)
+        ? `
+          <div class="sched-section-label">Active</div>
+          <div class="sched-stack">
+            ${activeList.map((r) => {
+              const isRunning = this._runningIds.has(r.id);
+              const metaTxt = this._formatScheduleLabel(r) + (r.lastRunAt ? ` • Last run ${new Date(r.lastRunAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : '');
+              return `
+                <div class="sched-card">
+                  <div class="sched-card-top">
+                    <div class="sched-card-title">${MD.escapeHtml(r.title)}</div>
+                    <button type="button" class="switch ${r.enabled !== false ? 'on' : ''}" title="Toggle routine" onclick="App.ScheduledUI.toggle('${r.id}')"></button>
+                  </div>
+                  <div class="sched-card-desc">${MD.escapeHtml((r.prompt || '').slice(0, 120))}</div>
+                  <div class="sched-card-foot">
+                    <span class="sched-card-meta">${MD.escapeHtml(metaTxt)}</span>
+                    <div class="sched-card-btns">
+                      <button type="button" class="sched-mini-btn primary" ${isRunning ? 'disabled' : ''} onclick="App.ScheduledUI.runNow('${r.id}')">
+                        ${isRunning ? 'Running...' : 'Run now'}
+                      </button>
+                      <button type="button" class="sched-mini-btn" onclick="App.ScheduledUI.openEditor('${r.id}')">Edit</button>
+                      <button type="button" class="sched-mini-btn danger" onclick="App.ScheduledUI.remove('${r.id}')">Delete</button>
+                    </div>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        `
+        : (this._filter === 'active'
+            ? `<div class="sched-empty-note">No active schedules yet. Tap any suggestion or type below.</div>`
+            : '');
+
+      const suggestedHtml = showSuggested
+        ? `
+          <div class="sched-section-label">Suggested</div>
+          <div class="sched-stack">
+            ${this.SUGGESTED.map((s) => `
+              <button type="button" class="sched-card clickable" onclick="App.ScheduledUI.openSuggested('${s.id}')">
+                <div class="sched-card-title">${MD.escapeHtml(s.title)}</div>
+                <div class="sched-card-desc">${MD.escapeHtml(s.desc)}</div>
+              </button>
+            `).join('')}
+          </div>
+        `
+        : '';
+
+      pane.innerHTML = `
+        <header class="top-bar sched-top-bar">
+          <div class="top-bar-left">
+            <button type="button" class="icon-btn" title="Menu" onclick="App.openSidebar()">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="9.5" x2="20" y2="9.5"/><line x1="4" y1="14.5" x2="20" y2="14.5"/></svg>
+            </button>
+          </div>
+          <div class="sched-top-title">Scheduled</div>
+          <div class="top-bar-right">
+            <button type="button" class="icon-btn ${this._filter !== 'all' ? 'active-filter' : ''}" title="Filter schedules" onclick="App.ScheduledUI.cycleFilter()">
+              <i data-lucide="filter"></i>
+            </button>
+          </div>
+        </header>
+
+        <div class="view-scroll sched-clean-scroll">
+          ${filterBadge}
+          ${activeHtml}
+          ${suggestedHtml}
+        </div>
+
+        <div class="sched-float-dock">
+          <div class="prompt-capsule sched-gemini-pill">
+            <input id="sched-quick-input" type="text" class="sched-gemini-input" placeholder="Schedule a task or routine" onkeydown="if(event.key==='Enter'){event.preventDefault();App.ScheduledUI.createFromQuickInput();}" oninput="App.ScheduledUI.syncQuickBtn()" />
+            <button type="button" class="icon-btn sm" title="Voice input" onclick="App.ScheduledUI.startVoiceForInput()">
+              <i data-lucide="mic"></i>
+            </button>
+            <button type="button" id="sched-quick-btn" class="prompt-send-btn live-idle" title="Create schedule" onclick="App.ScheduledUI.onQuickPrimaryTap()">
+              <i data-lucide="audio-lines"></i>
+            </button>
+          </div>
+        </div>
+      `;
+      App.refreshIcons();
+    },
+
+    syncQuickBtn() {
+      const inp = document.getElementById('sched-quick-input');
+      const btn = document.getElementById('sched-quick-btn');
+      if (!btn) return;
+      const hasVal = Boolean((inp?.value || '').trim());
+      btn.className = hasVal ? 'prompt-send-btn' : 'prompt-send-btn live-idle';
+      btn.innerHTML = hasVal ? '<i data-lucide="arrow-up"></i>' : '<i data-lucide="audio-lines"></i>';
+      App.refreshIcons();
+    },
+
+    onQuickPrimaryTap() {
+      const inp = document.getElementById('sched-quick-input');
+      if (inp && inp.value.trim()) {
+        this.createFromQuickInput();
+      } else if (typeof ChatUI !== 'undefined' && ChatUI.openLiveVoice) {
+        ChatUI.openLiveVoice();
+      }
+    },
+
+    startVoiceForInput() {
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SR) return App.toast('Voice typing not supported here');
+      try {
+        const rec = new SR();
+        rec.lang = Store.state.settings.voice?.sttLang || 'mr-IN';
+        rec.onresult = (ev) => {
+          const txt = ev.results?.[0]?.[0]?.transcript || '';
+          const inp = document.getElementById('sched-quick-input');
+          if (inp && txt) {
+            inp.value = txt;
+            this.syncQuickBtn();
+          }
+        };
+        rec.start();
+        App.toast('Listening...', 1800);
+      } catch (_) {}
+    },
+
+    _parseQuickSchedule(rawText) {
+      const text = String(rawText || '').trim();
+      let time = '08:00';
+      let days = [0, 1, 2, 3, 4, 5, 6];
+
+      // Convert Devanagari digits to ASCII for parsing
+      const norm = text.replace(/[०-९]/g, (d) => String('०१२३४५६७८९'.indexOf(d)));
+      const mAmPm = norm.match(/\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/i);
+      const m24 = norm.match(/\b([01]?\d|2[0-3]):([0-5]\d)\b/);
+      const mMar = norm.match(/(\d{1,2})\s*(?:वाजता|vajta|baje)/i);
+
+      if (mAmPm) {
+        let h = parseInt(mAmPm[1], 10);
+        const m = parseInt(mAmPm[2] || '0', 10);
+        const ap = mAmPm[3].toLowerCase();
+        if (ap === 'pm' && h < 12) h += 12;
+        if (ap === 'am' && h === 12) h = 0;
+        time = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+      } else if (m24) {
+        time = `${String(parseInt(m24[1], 10)).padStart(2, '0')}:${m24[2]}`;
+      } else if (mMar) {
+        let h = parseInt(mMar[1], 10);
+        if (/रात्री|संध्याकाळी|दुपारी|evening|night/i.test(norm) && h < 12) h += 12;
+        time = `${String(Math.min(23, h)).padStart(2, '0')}:00`;
+      } else if (/night|evening|रात्री|संध्याकाळी/i.test(norm)) {
+        time = '21:00';
+      }
+
+      if (/sunday|रविवारी/i.test(norm)) days = [0];
+      else if (/monday|सोमवारी/i.test(norm)) days = [1];
+      else if (/weekday/i.test(norm)) days = [1, 2, 3, 4, 5];
+      else if (/weekend/i.test(norm)) days = [0, 6];
+
+      return {
+        title: text.length > 42 ? text.slice(0, 40).trim() + '…' : text,
+        prompt: text,
+        time,
+        days
+      };
+    },
+
+    createFromQuickInput() {
+      const inp = document.getElementById('sched-quick-input');
+      const val = (inp?.value || '').trim();
+      if (!val) return;
+      const parsed = this._parseQuickSchedule(val);
+      const item = {
+        id: Store.uid('sch'),
+        title: parsed.title,
+        prompt: parsed.prompt,
+        time: parsed.time,
+        days: parsed.days,
+        intervalMin: 1440,
+        enabled: true,
+        lastRunAt: null,
+        nextRunAt: this._computeNextRun(parsed.time, parsed.days)
+      };
+      Store.state.scheduled = Array.isArray(Store.state.scheduled) ? Store.state.scheduled : [];
+      Store.state.scheduled.unshift(item);
+      Store.save();
+      if (inp) inp.value = '';
+      this.render();
+      App.toast(`Scheduled (${this._formatScheduleLabel(item)})`);
+    },
+
+    openSuggested(sugId) {
+      const s = this.SUGGESTED.find((x) => x.id === sugId);
+      if (!s) return;
+      this.openEditor(null, s);
+    },
+
+    openEditor(existingId = null, prefill = null) {
+      const items = Array.isArray(Store.state.scheduled) ? Store.state.scheduled : [];
+      const existing = existingId ? items.find((x) => x.id === existingId) : null;
+      const data = existing || prefill || { title: '', prompt: '', time: '08:00', days: [0, 1, 2, 3, 4, 5, 6] };
+      this._editDays = new Set(Array.isArray(data.days) && data.days.length ? data.days : [0, 1, 2, 3, 4, 5, 6]);
+
+      const daysHtml = this._dayNames.map((lbl, idx) => `
+        <button type="button" class="sched-day-pill ${this._editDays.has(idx) ? 'active' : ''}" data-day="${idx}" onclick="App.ScheduledUI._toggleEditDay(this, ${idx})">${lbl}</button>
+      `).join('');
+
+      App.openModal(existing ? 'Edit schedule' : 'Schedule routine', `
+        <div class="field">
+          <label>Title</label>
+          <input id="sched-ed-title" class="input" value="${MD.escapeHtml(data.title || '')}" placeholder="Routine name" />
+        </div>
+        <div class="field">
+          <label>Prompt</label>
+          <textarea id="sched-ed-prompt" class="textarea" rows="3" placeholder="What should Lavanya do?">${MD.escapeHtml(data.prompt || '')}</textarea>
+        </div>
+        <div class="field">
+          <label>Time</label>
+          <input id="sched-ed-time" class="input" type="time" value="${MD.escapeHtml(data.time || '08:00')}" />
+        </div>
+        <div class="field">
+          <label>Repeat days</label>
+          <div class="sched-days-row">${daysHtml}</div>
+        </div>
+        <div style="display:flex;gap:10px;margin-top:14px">
+          <button type="button" class="btn btn-primary" style="flex:1" onclick="App.ScheduledUI.saveFromEditor('${existing ? existing.id : ''}')">Save</button>
+          <button type="button" class="btn btn-secondary" onclick="App.ScheduledUI.saveFromEditor('${existing ? existing.id : ''}', true)">Save &amp; Run</button>
+        </div>
+      `);
+    },
+
+    _toggleEditDay(btn, dayIdx) {
+      if (!this._editDays) this._editDays = new Set([0, 1, 2, 3, 4, 5, 6]);
+      if (this._editDays.has(dayIdx)) {
+        if (this._editDays.size <= 1) return;
+        this._editDays.delete(dayIdx);
+        btn.classList.remove('active');
+      } else {
+        this._editDays.add(dayIdx);
+        btn.classList.add('active');
+      }
+    },
+
+    saveFromEditor(existingId = '', runAfter = false) {
+      const title = (document.getElementById('sched-ed-title')?.value || '').trim();
+      const prompt = (document.getElementById('sched-ed-prompt')?.value || '').trim();
+      const time = (document.getElementById('sched-ed-time')?.value || '08:00').trim();
+      if (!title || !prompt) return App.toast('Enter title and prompt');
+      const days = Array.from(this._editDays || [0, 1, 2, 3, 4, 5, 6]).sort((a, b) => a - b);
+
+      Store.state.scheduled = Array.isArray(Store.state.scheduled) ? Store.state.scheduled : [];
+      let savedId = existingId;
+      if (existingId) {
+        const target = Store.state.scheduled.find((x) => x.id === existingId);
+        if (target) {
+          target.title = title;
+          target.prompt = prompt;
+          target.time = time;
+          target.days = days;
+          target.enabled = true;
+          target.nextRunAt = this._computeNextRun(time, days);
+        }
+      } else {
+        savedId = Store.uid('sch');
+        Store.state.scheduled.unshift({
+          id: savedId,
+          title,
+          prompt,
+          time,
+          days,
+          intervalMin: 1440,
+          enabled: true,
+          lastRunAt: null,
+          nextRunAt: this._computeNextRun(time, days)
+        });
+      }
+      Store.save();
+      App.closeModal();
+      this.render();
+      App.toast('Schedule saved');
+      if (runAfter && savedId) {
+        this.runNow(savedId);
+      }
+    },
+
+    toggle(id) {
+      const item = (Store.state.scheduled || []).find((x) => x.id === id);
+      if (!item) return;
+      item.enabled = item.enabled === false ? true : false;
+      if (item.enabled) item.nextRunAt = this._computeNextRun(item.time, item.days);
+      Store.save();
+      this.render();
+    },
+
+    remove(id) {
+      Store.state.scheduled = (Store.state.scheduled || []).filter((x) => x.id !== id);
+      Store.save();
+      this.render();
+      App.toast('Schedule removed');
+    },
+
+    async runNow(id, isBackground = false) {
+      const item = (Store.state.scheduled || []).find((x) => x.id === id);
+      if (!item || this._runningIds.has(id)) return;
+      this._runningIds.add(id);
+      if (!isBackground) {
+        this.render();
+        App.toast(`Running "${item.title}"...`);
+      }
+      try {
+        const reply = await GeminiAPI.generateContent({
+          contents: [{ role: 'user', parts: [{ text: item.prompt }] }],
+          useSearch: true
+        });
+        const newChat = {
+          id: Store.uid('c'),
+          title: item.title.slice(0, 44),
+          autoTitled: true,
+          pinned: false,
+          unread: true,
+          updatedAt: Date.now(),
+          messages: [
+            { id: Store.uid('m'), role: 'user', text: item.prompt, ts: Date.now() },
+            { id: Store.uid('m'), role: 'model', text: reply, modelLabel: 'Scheduled', ts: Date.now() }
+          ]
+        };
+        Store.state.chats.unshift(newChat);
+        item.lastRunAt = Date.now();
+        item.nextRunAt = this._computeNextRun(item.time, item.days);
+        Store.save();
+        if (typeof ChatUI !== 'undefined' && ChatUI.renderSidebarChats) ChatUI.renderSidebarChats();
+        App.notify(item.title, reply.slice(0, 90), 'scheduled');
+        if (!isBackground && typeof ChatUI !== 'undefined' && ChatUI.openChat) {
+          ChatUI.openChat(newChat.id);
+        }
+      } catch (err) {
+        if (!isBackground) App.toast(`Run failed: ${err.message || 'Check API Key'}`, 3500);
+      } finally {
+        this._runningIds.delete(id);
+        if (App.currentView === 'scheduled') this.render();
+      }
+    },
+
+    checkDue() {
+      const items = Array.isArray(Store.state.scheduled) ? Store.state.scheduled : [];
+      const now = Date.now();
+      for (const item of items) {
+        if (!item || item.enabled === false) continue;
+        if (!item.nextRunAt) {
+          item.nextRunAt = this._computeNextRun(item.time, item.days);
+          Store.save();
+          continue;
+        }
+        if (now >= item.nextRunAt && !this._runningIds.has(item.id)) {
+          this.runNow(item.id, true);
+        }
+      }
+    },
+
+    startTicker() {
+      if (this._tickerId) clearInterval(this._tickerId);
+      setTimeout(() => this.checkDue(), 4000);
+      this._tickerId = setInterval(() => this.checkDue(), 30000);
+    }
   },
 
   _ensureGeometricFont() {
@@ -3934,14 +4508,20 @@ const App = {
     if (view === 'gems' && typeof KnowledgeUI !== 'undefined') KnowledgeUI.renderGems();
     if (view === 'students' && typeof KnowledgeUI !== 'undefined') KnowledgeUI.renderStudents();
     if (view === 'images') {
-      if (typeof ChatUI !== 'undefined' && ChatUI.activateTool) {
-        ChatUI.activateTool('images');
-        return;
+      if (typeof ChatUI !== 'undefined' && ChatUI.renderSidebarImagesPage) {
+        ChatUI.renderSidebarImagesPage();
+      } else if (typeof StudioUI !== 'undefined') {
+        StudioUI.renderImages();
       }
-      if (typeof StudioUI !== 'undefined') StudioUI.renderImages();
     }
     if (view === 'library' && typeof StudioUI !== 'undefined') StudioUI.renderLibrary(subParam);
-    if (view === 'scheduled' && typeof StudioUI !== 'undefined') StudioUI.renderScheduled();
+    if (view === 'scheduled') {
+      if (this.ScheduledUI && this.ScheduledUI.render) {
+        this.ScheduledUI.render();
+      } else if (typeof StudioUI !== 'undefined') {
+        StudioUI.renderScheduled();
+      }
+    }
     if (view === 'canvas') {
       if (!subParam && typeof ChatUI !== 'undefined' && ChatUI.activateTool) {
         ChatUI.activateTool('canvas');
@@ -3958,7 +4538,7 @@ const App = {
     }
     if (view === 'vault' && typeof ProTools !== 'undefined') ProTools.renderVault();
 
-    if (view !== 'chat') this._ensureViewBackButton(target);
+    if (!['chat', 'images', 'scheduled', 'students'].includes(view)) this._ensureViewBackButton(target);
     this.updateSearchPillVisibility();
     this.refreshIcons();
   },
@@ -4438,12 +5018,13 @@ const App = {
           border-color: rgba(0, 0, 0, 0.16);
         }
         #view-chat .prompt-capsule {
-          min-height: 60px !important;
+          min-height: 70px !important;
           align-items: center !important;
-          border-radius: 32px !important;
-          background: rgba(28, 29, 34, 0.92) !important;
+          border-radius: 36px !important;
+          background: rgba(28, 29, 34, 0.94) !important;
           border: 1px solid rgba(255, 255, 255, 0.10) !important;
-          padding: 8px 10px 8px 12px !important;
+          padding: 11px 12px 11px 15px !important;
+          gap: 6px !important;
         }
         [data-theme="light"] #view-chat .prompt-capsule {
           background: #f0f4f9 !important;
