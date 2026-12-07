@@ -230,9 +230,6 @@ const ChatUI = {
         <span class="chat-list-title">${MD.escapeHtml(c.title || 'Untitled chat')}</span>
         ${c.unread ? '<span class="blue-dot" title="Updated"></span>' : ''}
         ${c.pinned ? '<i data-lucide="pin" class="pin-icon"></i>' : ''}
-        <button type="button" class="chat-item-more" title="Options" onclick="ChatUI.openSidebarChatMenu('${c.id}', event)">
-          <i data-lucide="more-vertical" style="width:15px;height:15px"></i>
-        </button>
       </div>
     `).join('');
     App.refreshIcons();
@@ -541,7 +538,7 @@ const ChatUI = {
       <header class="top-bar">
         <div class="top-bar-left">
           <button class="icon-btn" title="Menu" onclick="App.openSidebar()"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="9.5" x2="20" y2="9.5"/><line x1="4" y1="14.5" x2="20" y2="14.5"/></svg></button>
-          <button class="model-pill" onclick="${isOR ? 'App.openOpenRouterModal()' : 'ChatUI.openModelSelector()'}">
+          <button class="model-pill" onclick="${isOR ? 'App.openOpenRouterModal()' : 'ChatUI.openModelSelector(event)'}">
             <span>${MD.escapeHtml(pillTitle)}</span>
             <span class="model-sub">${MD.escapeHtml(pillSub)}</span>
             <i data-lucide="chevron-down"></i>
@@ -1378,57 +1375,100 @@ ${prevText}` }] }],
   },
 
   /* ---------- Model Selector Sheet (Gemini 4 Series + Gemini 3.8 Live) ---------- */
-  openModelSelector() {
+  _thinkMenuExpanded: false,
+
+  openModelSelector(e = null, keepThinkOpen = false) {
+    if (e) e.stopPropagation();
+    const existing = document.getElementById('model-dropdown-menu');
+    if (existing && !keepThinkOpen) {
+      App.closeAllSheets();
+      return;
+    }
+    App.closeAllSheets();
+    if (!keepThinkOpen) this._thinkMenuExpanded = false;
+    if (typeof App !== 'undefined' && App._pushHistory) App._pushHistory('menu');
+
     const activePreset = GeminiAPI.resolvePreset();
     const curPreset = activePreset.id;
-    const curThink = Store.state.api.thinkingLevel || 'high';
-    const curLive = GeminiAPI.resolveLiveModel();
-
-    const presetRows = Object.values(MODEL_PRESETS).map((p) => {
-      const isSelected = p.isLiveOnly ? false : (p.id === curPreset);
-      const badgeColor = p.badge === 'Free' ? '#81c995' : (p.badge === 'Live' ? '#c58af9' : 'var(--accent)');
-      const iconName = p.isLiveOnly ? 'audio-lines' : (isSelected ? 'check-circle-2' : 'circle');
-      const iconColor = p.isLiveOnly ? '#c58af9' : (isSelected ? 'var(--accent)' : 'var(--text-muted)');
-      return `
-        <button class="sheet-row" onclick="ChatUI.selectModelPreset('${p.id}')">
-          <div class="sheet-row-left">
-            <i data-lucide="${iconName}" style="color:${iconColor}"></i>
-            <div style="min-width:0">
-              <div class="sheet-row-title" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-                <span>${MD.escapeHtml(p.label)}</span>
-                <span style="font-size:10.5px;padding:1px 7px;border-radius:999px;background:var(--bg-card);border:1px solid var(--border-subtle);color:${badgeColor};font-weight:600">${MD.escapeHtml(p.badge || p.model)}</span>
-              </div>
-              <div class="sheet-row-sub">${MD.escapeHtml(p.desc)}</div>
-            </div>
-          </div>
-          ${p.isLiveOnly ? `<span style="font-size:11.5px;color:#c58af9;font-weight:600;flex-shrink:0">${curLive === p.model ? 'Start ↗' : 'Use ↗'}</span>` : ''}
-        </button>
-      `;
-    }).join('');
-
-    const levels = [
+    const curThink = String(Store.state.api.thinkingLevel || 'high').toLowerCase();
+    const levelDefs = [
       { id: 'low', lbl: 'Low' },
       { id: 'medium', lbl: 'Medium' },
       { id: 'high', lbl: 'High' },
       { id: 'xhigh', lbl: 'XHigh' }
-    ].map((lv) => `
-      <button class="btn ${curThink === lv.id ? 'btn-primary' : 'btn-secondary'} btn-sm" style="flex:1;padding:7px 4px" onclick="ChatUI.selectThinkingLevel('${lv.id}')">
-        ${lv.lbl}
-      </button>
-    `).join('');
+    ];
+    const curThinkLbl = (levelDefs.find((lv) => lv.id === curThink) || levelDefs[2]).lbl;
 
-    App.openSheet(`
-      <div style="font-size:16px;font-weight:600;margin-bottom:4px">Gemini 4 मॉडेल निवडा</div>
-      <div style="font-size:12px;color:var(--text-secondary);margin-bottom:8px">Free API Key साठी <strong>Gemini 4 Hydrogen</strong> व <strong>3.8 Live</strong> वापरा; Neon/Carbon/Argon साठी Paid Billing आवश्यक.</div>
-      <div class="sheet-list">${presetRows}</div>
-      <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border-subtle)">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
-          <span style="font-size:13px;color:var(--text-secondary)">Thinking level</span>
-          <span style="font-size:11px;color:var(--text-muted)">XHigh: Neon &amp; Hydrogen</span>
-        </div>
-        <div style="display:flex;gap:6px">${levels}</div>
+    const presetRows = Object.values(MODEL_PRESETS).map((p) => {
+      const isSelected = !p.isLiveOnly && (p.id === curPreset);
+      const rightEl = p.isLiveOnly
+        ? `<span class="md-start-pill">Start</span>`
+        : (isSelected ? `<i data-lucide="check" class="md-check-icon"></i>` : '');
+      return `
+        <button type="button" class="md-item ${isSelected ? 'selected' : ''}" onclick="ChatUI.selectModelPreset('${p.id}')">
+          <div class="md-item-text">
+            <div class="md-item-title">${MD.escapeHtml(p.label)}</div>
+            <div class="md-item-sub">${MD.escapeHtml(p.desc)}</div>
+          </div>
+          ${rightEl}
+        </button>
+      `;
+    }).join('');
+
+    const thinkSubRows = levelDefs.map((lv) => {
+      const active = lv.id === curThink;
+      return `
+        <button type="button" class="md-think-opt ${active ? 'selected' : ''}" onclick="ChatUI.selectThinkingLevel('${lv.id}', event)">
+          <span>${lv.lbl}</span>
+          ${active ? '<i data-lucide="check" class="md-check-icon sm"></i>' : ''}
+        </button>
+      `;
+    }).join('');
+
+    const card = document.createElement('div');
+    card.id = 'model-dropdown-menu';
+    card.className = 'dropdown-menu model-dropdown-card';
+    card.onclick = (ev) => ev.stopPropagation();
+    card.innerHTML = `
+      <div class="md-list">${presetRows}</div>
+      <div class="md-divider"></div>
+      <button type="button" class="md-think-trigger" onclick="ChatUI.toggleThinkingSubmenu(event)">
+        <span class="md-think-label">Thinking level</span>
+        <span class="md-think-val">
+          <span>${MD.escapeHtml(curThinkLbl)}</span>
+          <i data-lucide="${this._thinkMenuExpanded ? 'chevron-down' : 'chevron-right'}"></i>
+        </span>
+      </button>
+      <div id="md-think-sublist" class="md-think-sublist ${this._thinkMenuExpanded ? '' : 'hidden'}">
+        ${thinkSubRows}
       </div>
-    `);
+    `;
+
+    // Position cleanly directly below the top-bar model pill
+    const pillEl = document.querySelector('#view-chat .model-pill');
+    if (pillEl) {
+      const r = pillEl.getBoundingClientRect();
+      const topPx = Math.max(54, Math.round(r.bottom + 6));
+      const leftPx = Math.max(12, Math.min(Math.round(r.left), Math.max(12, window.innerWidth - 304)));
+      card.style.top = `${topPx}px`;
+      card.style.left = `${leftPx}px`;
+      card.style.right = 'auto';
+    }
+
+    document.body.appendChild(card);
+    document.getElementById('sheet-backdrop').classList.remove('hidden');
+    App.refreshIcons();
+  },
+
+  toggleThinkingSubmenu(e) {
+    if (e) e.stopPropagation();
+    this._thinkMenuExpanded = !this._thinkMenuExpanded;
+    const sub = document.getElementById('md-think-sublist');
+    if (sub) sub.classList.toggle('hidden', !this._thinkMenuExpanded);
+    const chev = document.querySelector('#model-dropdown-menu .md-think-val svg');
+    if (chev) {
+      chev.style.transform = this._thinkMenuExpanded ? 'rotate(90deg)' : '';
+    }
   },
 
   selectModelPreset(id) {
@@ -1438,7 +1478,6 @@ ${prevText}` }] }],
       Store.state.api.liveModel = p.model;
       Store.save();
       App.closeAllSheets();
-      App.toast(`Live Model: ${p.label} (${p.model})`);
       this.openLiveVoice();
       return;
     }
@@ -1446,13 +1485,13 @@ ${prevText}` }] }],
     Store.save();
     App.closeAllSheets();
     this.render();
-    App.toast(`Model: ${p.label} (${p.model})`);
   },
 
-  selectThinkingLevel(lvl) {
+  selectThinkingLevel(lvl, e = null) {
+    if (e) e.stopPropagation();
     Store.state.api.thinkingLevel = lvl;
     Store.save();
-    this.openModelSelector();
+    App.closeAllSheets();
     this.render();
   },
 
@@ -1562,6 +1601,8 @@ ${prevText}` }] }],
     const val = document.getElementById('rename-chat-input')?.value.trim();
     if (chat && val) {
       chat.title = val;
+      chat.customTitle = true;
+      chat.autoTitled = true;
       Store.save();
       this.renderSidebarChats();
       App.closeModal();
@@ -2425,6 +2466,139 @@ ${prevText}` }] }],
     return /(माझं\s*नाव|माझे\s*नाव|माझा\s*व्यवसाय|माझं\s*काम|मी\s+.{2,30}\s+(आहे|करतो|करते|राहतो|राहते)|मला\s+.{2,35}\s+(आवडत|आवडते|आवडतो|हवं|पाहिजे)|लक्षात\s*ठेव|नेहमी\s+.{2,30}\s+(उत्तर|बोल|लिही)|माझी\s*भाषा|\bmy\s+name\s+is\b|\bi\s+am\s+a\b|\bi\s+work\s+(?:as|in|at)\b|\bi\s+live\s+in\b|\bremember\s+(?:that|this|my)\b|\balways\s+(?:reply|respond|answer)\s+in\b|\bmy\s+(?:profession|business|job|goal|hobby)\b)/i.test(t);
   },
 
+  _isTrivialGreeting(text) {
+    const clean = String(text || '')
+      .trim()
+      .toLowerCase()
+      .replace(/[.,!?;:~'"()\[\]{}]+/g, '')
+      .replace(/\s+/g, ' ');
+    if (!clean) return true;
+    const trivial = /^(hi+|hello+|hey+|hii+|helo|namaskar|namaste|good\s*(morning|afternoon|evening|night)|gm|gn|ok+|okay|yes|no|ho|nahi|thanks|thank\s*you|marathit\s*bol|marathi\s*madhye\s*bol|मराठीत\s*बोल|हॅलो|हाय|नमस्कार|नमस्ते)$/;
+    return trivial.test(clean);
+  },
+
+  _buildLocalFallbackTitle(userText, replyText = '') {
+    const rawUser = String(userText || '')
+      .replace(/https?:\/\/\S+/g, '')
+      .replace(/@[A-Za-z0-9_]+/g, '')
+      .replace(/[*#`_~>]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (this._isTrivialGreeting(rawUser)) {
+      const hasDev = /[\u0900-\u097F]/.test(replyText || rawUser);
+      return hasDev ? 'नवीन चर्चेची सुरुवात' : 'New conversation';
+    }
+    const words = rawUser.split(' ').filter(Boolean);
+    if (words.length <= 5) return words.join(' ').slice(0, 44);
+    return words.slice(0, 5).join(' ').slice(0, 44);
+  },
+
+  async _maybeAutoGenerateTitle(chat, userText, replyText = '') {
+    if (!chat || chat.temporary || chat.customTitle || chat.autoTitled) return;
+    if (this._titleGenInFlight && this._titleGenInFlight.has(chat.id)) return;
+    if (!this._titleGenInFlight) this._titleGenInFlight = new Set();
+
+    const isGreeting = this._isTrivialGreeting(userText);
+    // If user only said "Hi", set a clean friendly starter title without locking autoTitled yet
+    // so the very next real question automatically upgrades the title to the true topic!
+    if (isGreeting) {
+      const hasDev = /[\u0900-\u097F]/.test(replyText || userText);
+      const starter = hasDev ? 'नवीन चर्चेची सुरुवात' : 'New conversation';
+      if (!chat.title || this._isTrivialGreeting(chat.title) || chat.title === 'New chat') {
+        chat.title = starter;
+        Store.save();
+        this.renderSidebarChats();
+      }
+      return;
+    }
+
+    this._titleGenInFlight.add(chat.id);
+    const applyTitle = (rawTitle, markDone = true) => {
+      if (chat.customTitle) return;
+      const cleaned = String(rawTitle || '')
+        .split(/\r?\n/)[0]
+        .replace(/^["'“”‘’*#\-•\s]+|["'“”‘’*#\-•.:;!?\s]+$/g, '')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 52);
+      if (cleaned && cleaned.length >= 2) {
+        chat.title = cleaned;
+        if (markDone) chat.autoTitled = true;
+        Store.save();
+        this.renderSidebarChats();
+      }
+    };
+
+    try {
+      const snippetUser = String(userText || '').trim().slice(0, 320);
+      const snippetReply = String(replyText || '').trim().slice(0, 320);
+      const titlePrompt = `Create a short, meaningful 3 to 5 word title summarizing this conversation topic.
+Match the language of the reply (use natural Devanagari Marathi if the reply is in Marathi, otherwise English).
+Return ONLY the plain title text with no quotes, no markdown, and no trailing punctuation.
+
+User: ${snippetUser}
+Assistant: ${snippetReply}`;
+
+      let generated = '';
+      const isOR = Store.state.api.provider === 'openrouter';
+
+      if (isOR && (Store.state.api.openRouterKey || '').trim()) {
+        const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${(Store.state.api.openRouterKey || '').trim()}`,
+            'HTTP-Referer': window.location.origin || 'https://raj123sachin-arch.github.io',
+            'X-Title': 'Lavanya AI'
+          },
+          body: JSON.stringify({
+            model: (Store.state.api.openRouterModel || 'openrouter/free').trim(),
+            messages: [{ role: 'user', content: titlePrompt }],
+            max_tokens: 32,
+            temperature: 0.2
+          })
+        });
+        if (res.ok) {
+          const data = await res.json().catch(() => ({}));
+          generated = data?.choices?.[0]?.message?.content || '';
+        }
+      } else {
+        const keys = typeof GeminiAPI !== 'undefined' ? GeminiAPI.getOrderedKeys() : [];
+        if (keys.length > 0) {
+          const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen:generateContent?key=${encodeURIComponent(keys[0].key)}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [{ role: 'user', parts: [{ text: titlePrompt }] }],
+              generationConfig: {
+                maxOutputTokens: 32,
+                thinkingConfig: { thinkingLevel: 'LOW' }
+              }
+            })
+          });
+          if (res.ok) {
+            const data = await res.json().catch(() => ({}));
+            generated = (data?.candidates?.[0]?.content?.parts || [])
+              .filter((p) => typeof p.text === 'string' && !p.thought)
+              .map((p) => p.text)
+              .join(' ')
+              .trim();
+          }
+        }
+      }
+
+      if (generated && generated.trim().length >= 2) {
+        applyTitle(generated, true);
+      } else {
+        applyTitle(this._buildLocalFallbackTitle(userText, replyText), true);
+      }
+    } catch (_) {
+      applyTitle(this._buildLocalFallbackTitle(userText, replyText), true);
+    } finally {
+      this._titleGenInFlight.delete(chat.id);
+    }
+  },
+
   async _maybeAutoExtractMemory(userText) {
     if (!this._shouldAutoExtractMemory(userText)) return;
     if (Store.state.api.provider === 'openrouter') return;
@@ -2836,9 +3010,10 @@ Supported types: "bar", "line", "pie", "doughnut". Keep labels concise and numbe
 
         App.haptic([12, 30, 12]);
 
-        // Background Auto Long-Term Memory extraction (skip during Temporary Chat!)
+        // Background Auto Long-Term Memory extraction & Smart Chat Title (skip during Temporary Chat!)
         if (text && !this.isTempChat) {
           this._maybeAutoExtractMemory(text);
+          this._maybeAutoGenerateTitle(chat, text, reply);
         }
 
         // Auto-open Split-Screen Canvas if user explicitly requested Canvas or code/article in Canvas

@@ -203,7 +203,7 @@ button {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 16px 14px 12px 22px;
+  padding: 16px 14px 12px 24px;
 }
 
 .sidebar-brand {
@@ -312,14 +312,19 @@ button {
 .chat-list-item {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 11.5px 14px;
+  gap: 10px;
+  padding: 12px 14px;
+  margin: 1px 0;
   border-radius: 999px;
   cursor: pointer;
-  font-size: 16px;
+  font-size: 15.5px;
   font-weight: 400;
+  line-height: 1.4;
   letter-spacing: 0.008em;
   color: var(--text-primary);
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
   transition: background 0.15s;
 }
 .chat-list-item:hover { background: var(--bg-card); }
@@ -338,7 +343,14 @@ button {
   background: var(--accent);
   flex-shrink: 0;
 }
-.pin-icon { width: 13px; height: 13px; color: var(--text-secondary); flex-shrink: 0; }
+.pin-icon {
+  width: 15px;
+  height: 15px;
+  stroke-width: 1.5px !important;
+  color: var(--text-secondary);
+  flex-shrink: 0;
+  opacity: 0.82;
+}
 
 .sidebar-footer {
   display: flex;
@@ -1558,7 +1570,7 @@ button {
   font-weight: 400;
   letter-spacing: 0.01em;
   color: var(--text-secondary);
-  padding: 5px 8px 5px 2px;
+  padding: 5px 8px 5px 0;
   border-radius: 10px;
   transition: background 0.15s, color 0.15s;
 }
@@ -3431,4 +3443,169 @@ button {
 @keyframes gemLiveFadeIn {
   from { opacity: 0; transform: translateY(3px); }
   to { opacity: 1; transform: translateY(0); }
+}
+
+/* ===== GEMINI-STYLE FLOATING MODEL DROPDOWN CARD (v60) ===== */
+.model-dropdown-card {
+  position: fixed;
+  top: calc(56px + env(safe-area-inset-top));
+  left: 14px;
+  right: auto;
+  width: min(296px, calc(100vw - 28px));
+  background: var(--bg-elevated, #1e1f22);
+  border: 1px solid var(--border-subtle);
+  border-radius: 20px;
+  padding: 8px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.52), 0 2px 8px rgba(0, 0, 0, 0.3);
+  z-index: 70;
+  animation: mdPopIn 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+  transform-origin: top left;
+}
+[data-theme="light"] .model-dropdown-card {
+  background: #ffffff;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.14), 0 2px 6px rgba(0, 0, 0, 0.08);
+}
+@keyframes mdPopIn {
+  from { opacity: 0; transform: translateY(-6px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.md-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.md-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 13px;
+  text-align: left;
+  background: transparent;
+  color: var(--text-primary);
+  transition: background 0.14s ease;
+}
+.md-item:hover,
+.md-item:active {
+  background: rgba(255, 255, 255, 0.07);
+}
+[data-theme="light"] .md-item:hover,
+[data-theme="light"] .md-item:active {
+  background: rgba(0, 0, 0, 0.05);
+}
+.md-item-text {
+  min-width: 0;
+  flex: 1;
+}
+.md-item-title {
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 1.32;
+  letter-spacing: 0.008em;
+  color: var(--text-primary);
+}
+.md-item-sub {
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.35;
+  letter-spacing: 0.006em;
+  color: var(--text-secondary);
+  margin-top: 2px;
+}
+.md-check-icon {
+  width: 18px;
+  height: 18px;
+  stroke-width: 1.85px;
+  color: var(--accent);
+  flex-shrink: 0;
+}
+.md-check-icon.sm {
+  width: 16px;
+  height: 16px;
+}
+.md-start-pill {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--accent);
+  background: rgba(138, 180, 248, 0.12);
+  padding: 4px 11px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+[data-theme="light"] .md-start-pill {
+  background: rgba(26, 115, 232, 0.10);
+}
+.md-divider {
+  height: 1px;
+  background: var(--border-subtle);
+  margin: 6px 8px;
+}
+.md-think-trigger {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 13px;
+  background: transparent;
+  color: var(--text-primary);
+  transition: background 0.14s ease;
+}
+.md-think-trigger:hover,
+.md-think-trigger:active {
+  background: rgba(255, 255, 255, 0.07);
+}
+[data-theme="light"] .md-think-trigger:hover,
+[data-theme="light"] .md-think-trigger:active {
+  background: rgba(0, 0, 0, 0.05);
+}
+.md-think-label {
+  font-size: 15px;
+  font-weight: 400;
+  color: var(--text-primary);
+}
+.md-think-val {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--text-secondary);
+}
+.md-think-val svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.65px;
+  transition: transform 0.16s ease;
+}
+.md-think-sublist {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 2px 4px 2px 12px;
+}
+.md-think-opt {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px;
+  border-radius: 10px;
+  font-size: 14.5px;
+  font-weight: 400;
+  color: var(--text-secondary);
+  background: transparent;
+  text-align: left;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+.md-think-opt:hover,
+.md-think-opt:active {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-primary);
+}
+.md-think-opt.selected {
+  color: var(--text-primary);
 }
