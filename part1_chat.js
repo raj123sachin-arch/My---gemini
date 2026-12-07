@@ -1328,7 +1328,7 @@ const ChatUI = {
             ` : `
               <button type="button" class="img-comp-chip avatar-pill" onclick="ChatUI.openImageStudioPhotoSheet()">
                 ${avatarSvg}
-                <span>Add avatar</span>
+                <span>Add photo</span>
               </button>
             `}
           </div>
@@ -4402,16 +4402,89 @@ Supported types: "bar", "line", "pie", "doughnut". Keep labels concise and numbe
           reply = toolRes.text;
           if (toolRes.toolCards?.length) aiMsg.toolCards = toolRes.toolCards;
           if (toolRes.toolsUsed?.length) aiMsg.toolsUsed = toolRes.toolsUsed;
+        } else if (this.activeToolMode === 'research' && (text || '').trim().length >= 3) {
+          const useWeb = Boolean(this._researchSourcesOn);
+          aiMsg.toolsUsed = [useWeb ? 'Deep Research (Web)' : 'Deep Research'];
+          setRunningPill('Planning research angles...');
+
+          // Stage 1: Generate 3 focused research sub-questions
+          let angles = [];
+          try {
+            const planRaw = await GeminiAPI.generateContent({
+              contents: [{ role: 'user', parts: [{ text: `Topic: ${text}\n\nCreate exactly 3 concise, distinct research sub-questions that together cover facts, data/comparisons, and practical implications of this topic. Output ONLY a JSON array of 3 strings.` }] }],
+              useSearch: false,
+              signal: this.abortController.signal
+            });
+            const mArr = String(planRaw || '').match(/\[[\s\S]*\]/);
+            if (mArr) {
+              const parsed = JSON.parse(mArr[0]);
+              if (Array.isArray(parsed)) {
+                angles = parsed.map((q) => String(q || '').trim()).filter(Boolean).slice(0, 3);
+              }
+            }
+          } catch (planErr) {
+            if (planErr?.name === 'AbortError') throw planErr;
+          }
+          if (angles.length === 0) {
+            angles = [
+              `Core facts, data, and latest verified developments on: ${text}`,
+              `Key comparisons, trade-offs, pros/cons, and practical analysis of: ${text}`
+            ];
+          }
+
+          // Stage 2: Execute grounded research per angle
+          const findings = [];
+          for (let aIdx = 0; aIdx < angles.length; aIdx++) {
+            if (this.abortController?.signal?.aborted) {
+              const ab = new Error('Aborted');
+              ab.name = 'AbortError';
+              throw ab;
+            }
+            setRunningPill(useWeb ? `Searching sources (${aIdx + 1}/${angles.length})...` : `Analyzing angle (${aIdx + 1}/${angles.length})...`);
+            try {
+              const stepNotes = await GeminiAPI.generateContent({
+                contents: [{ role: 'user', parts: [{ text: `Research focus (${aIdx + 1}/${angles.length}): ${angles[aIdx]}\nMain topic: ${text}\nProvide concise, verified facts, concrete numbers, dates, and source links where available.` }] }],
+                useSearch: useWeb,
+                signal: this.abortController.signal
+              });
+              if (stepNotes && stepNotes.trim()) {
+                findings.push(`### Angle ${aIdx + 1}: ${angles[aIdx]}\n${stepNotes.trim()}`);
+              }
+            } catch (stepErr) {
+              if (stepErr?.name === 'AbortError') throw stepErr;
+            }
+          }
+
+          // Stage 3: Synthesize final structured Deep Research report (streamed live)
+          setRunningPill('Synthesizing final report...');
+          const synthPrompt = findings.length > 0
+            ? `User Research Topic: ${text}\n\nVerified Research Findings:\n${findings.join('\n\n')}\n\nNow write a comprehensive, clear, well-structured Deep Research report answering the user's request in their exact language. Include an executive summary, organized sections, concrete data/comparisons, practical takeaways, and preserve verified clickable source links at the end.`
+            : text;
+
+          const synthHistory = [...history.slice(0, -1), { role: 'user', parts: [...userParts.filter((p) => !p.text), { text: synthPrompt }] }];
+          reply = typeof GeminiAPI.streamGenerateContent === 'function'
+            ? await GeminiAPI.streamGenerateContent({
+                contents: synthHistory,
+                systemInstruction: extraSystem,
+                useSearch: useWeb,
+                onChunk,
+                onThought,
+                signal: this.abortController.signal
+              })
+            : await GeminiAPI.generateContent({
+                contents: synthHistory,
+                systemInstruction: extraSystem,
+                useSearch: useWeb
+              });
         } else {
           const useStream = typeof GeminiAPI.streamGenerateContent === 'function';
-          const forcedSearch = toolPlan.forced?.includes('search') || (this.activeToolMode === 'research' && this._researchSourcesOn);
-          const disableSearch = (this.activeToolMode === 'research' && !this._researchSourcesOn);
-          if (forcedSearch) aiMsg.toolsUsed = [this.activeToolMode === 'research' ? 'Deep Research' : '@Search'];
+          const forcedSearch = toolPlan.forced?.includes('search');
+          if (forcedSearch) aiMsg.toolsUsed = ['@Search'];
           reply = useStream
             ? await GeminiAPI.streamGenerateContent({
                 contents: history,
                 systemInstruction: extraSystem,
-                useSearch: forcedSearch ? true : (disableSearch ? false : null),
+                useSearch: forcedSearch ? true : null,
                 onChunk,
                 onThought,
                 signal: this.abortController.signal

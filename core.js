@@ -3802,6 +3802,12 @@ const App = {
       if (this._tickerId) clearInterval(this._tickerId);
       setTimeout(() => this.checkDue(), 4000);
       this._tickerId = setInterval(() => this.checkDue(), 30000);
+      if (!this._visHooked) {
+        this._visHooked = true;
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'visible') this.checkDue();
+        });
+      }
     }
   },
 
@@ -5514,11 +5520,18 @@ const App = {
 
   notify(title, body, type = 'responses') {
     if (!Store.state.settings.notifications[type]) return;
-    if ('Notification' in window && Notification.permission === 'granted') {
-      try { new Notification(title, { body, icon: './icon-192.png?v=5' }); } catch (_) {}
-    } else {
-      this.toast(`${title}: ${body}`);
+    const cleanTitle = String(title || 'Lavanya AI').slice(0, 80);
+    const cleanBody = String(body || '').replace(/[*#`_~]/g, '').trim().slice(0, 180);
+    if (window.AndroidNotify && typeof window.AndroidNotify.show === 'function') {
+      try {
+        const shown = window.AndroidNotify.show(cleanTitle, cleanBody, String(type || 'general'));
+        if (shown) return;
+      } catch (_) {}
     }
+    if ('Notification' in window && Notification.permission === 'granted') {
+      try { new Notification(cleanTitle, { body: cleanBody, icon: './icon-192.png?v=6' }); return; } catch (_) {}
+    }
+    this.toast(`${cleanTitle}: ${cleanBody}`);
   }
 };
 

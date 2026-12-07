@@ -66,7 +66,7 @@ const CONNECTOR_DEFS = [
     aliases: ['@Agri'],
     name: 'Google Earth & Agri',
     group: 'google',
-    desc: 'Satellite farm map, polygon area tool (Acres/Guntha), soil moisture, slope, 7-day spray weather, Mahabhulekh & APMC mandi rates.',
+    desc: 'Satellite farm map, area tool (Acres/Guntha), 7-day spray weather, mandi search & direct Mahabhulekh (7/12) website link.',
     needs: 'none',
     badge: 'Free Mode',
     color: '#22c55e',
@@ -197,7 +197,7 @@ const CONNECTOR_DEFS = [
     aliases: ['@Call', '@WhatsApp', '@Alarm', '@SMS'],
     name: 'Phone Actions (Call / WA / Alarm)',
     group: 'open',
-    desc: 'चॅटमधून थेट फोन कॉल, WhatsApp मेसेज, SMS किंवा अलार्म (Android Intent) लावा आणि जवळील नंबर सेव्ह ठेवा.',
+    desc: 'Creates 1-tap Call, WhatsApp & SMS action buttons in chat using numbers saved inside Lavanya.',
     needs: 'phone_contacts',
     badge: 'Android Intent',
     color: '#34a853',
@@ -3810,37 +3810,42 @@ const ConnectorsUI = {
         <div class="conn-grid">${gOpen.map(renderCard).join('')}</div>
       ` : ''}
 
-      ${gWork.length > 0 ? `
-        <div class="conn-group-label" style="margin-top:20px">Google Workspace (OAuth 2.0)</div>
-        <div class="conn-oauth-banner">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
-            <div>
-              <div style="font-size:14.5px;font-weight:600;color:var(--text-primary)">
-                ${signedIn ? '✓ Google Account Connected' : 'Google Account Sign-In (OAuth 2.0)'}
-              </div>
-              <div style="font-size:12px;color:var(--text-secondary);margin-top:2px">
-                ${signedIn
-                  ? `Session active (~${GoogleAuth.getRemainingMin()} min left) — Gmail, Drive, Calendar & Docs ready.`
-                  : (hasClientId
-                      ? 'Client ID set! Tap Sign in to connect Gmail, Drive, Calendar & Docs.'
-                      : `Set your Google OAuth Client ID (Origin: ${originHint}) to connect Workspace apps.`)}
+      ${(gWork.length > 0 || gThird.length > 0) ? `
+        <details class="conn-adv-details">
+          <summary class="conn-adv-summary">
+            <span>Advanced / External Setup (OAuth &amp; Proxy)</span>
+            <span class="conn-adv-sub">Gmail, Drive, Calendar, Docs, Notion</span>
+          </summary>
+          ${gWork.length > 0 ? `
+            <div class="conn-group-label" style="margin-top:14px">Google Workspace (Web OAuth 2.0 — requires Client ID)</div>
+            <div class="conn-oauth-banner">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+                <div>
+                  <div style="font-size:14px;font-weight:500;color:var(--text-primary)">
+                    ${signedIn ? '✓ Google Account Connected' : 'Google Account Sign-In (OAuth 2.0)'}
+                  </div>
+                  <div style="font-size:12px;color:var(--text-secondary);margin-top:2px">
+                    ${signedIn
+                      ? `Session active (~${GoogleAuth.getRemainingMin()} min left).`
+                      : `Requires Google OAuth Client ID (works best in desktop/web browser; Android WebView may restrict OAuth popups).`}
+                  </div>
+                </div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap">
+                  <button type="button" class="btn btn-secondary btn-sm" onclick="ConnectorsUI.openWorkspaceOAuthModal()">OAuth ID</button>
+                  ${signedIn
+                    ? `<button type="button" class="btn btn-danger btn-sm" onclick="ConnectorsUI.signOutGoogle()">Disconnect</button>`
+                    : `<button type="button" class="btn btn-primary btn-sm" onclick="ConnectorsUI.signInGoogle()">Sign in</button>`
+                  }
+                </div>
               </div>
             </div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap">
-              <button type="button" class="btn btn-secondary btn-sm" onclick="ConnectorsUI.openWorkspaceOAuthModal()">OAuth ID</button>
-              ${signedIn
-                ? `<button type="button" class="btn btn-danger btn-sm" onclick="ConnectorsUI.signOutGoogle()">Disconnect</button>`
-                : `<button type="button" class="btn btn-primary btn-sm" onclick="ConnectorsUI.signInGoogle()">Sign in with Google</button>`
-              }
-            </div>
-          </div>
-        </div>
-        <div class="conn-grid">${gWork.map(renderCard).join('')}</div>
-      ` : ''}
-
-      ${gThird.length > 0 ? `
-        <div class="conn-group-label" style="margin-top:20px">Third-Party Plugins</div>
-        <div class="conn-grid">${gThird.map(renderCard).join('')}</div>
+            <div class="conn-grid">${gWork.map(renderCard).join('')}</div>
+          ` : ''}
+          ${gThird.length > 0 ? `
+            <div class="conn-group-label" style="margin-top:16px">External Proxy Plugins (Requires Token + CORS Proxy)</div>
+            <div class="conn-grid">${gThird.map(renderCard).join('')}</div>
+          ` : ''}
+        </details>
       ` : ''}
 
       <div class="conn-env-box">

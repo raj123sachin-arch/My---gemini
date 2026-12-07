@@ -112,7 +112,9 @@ const StudioUI = {
   schedulerTimer: null,
 
   init() {
-    this.startSchedulerLoop();
+    if (typeof App === 'undefined' || !App.ScheduledUI) {
+      this.startSchedulerLoop();
+    }
   },
 
   /* =========================================================================

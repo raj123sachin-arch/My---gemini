@@ -653,6 +653,68 @@ const KnowledgeUI = {
     return new Blob([buffer], { type: 'audio/wav' });
   },
 
+  async _synthesizeGeminiMultiSpeakerAudio(scriptLines, onProgress = null) {
+    if (!Array.isArray(scriptLines) || scriptLines.length === 0) return null;
+    if (typeof GeminiAPI === 'undefined') return null;
+    const keys = GeminiAPI.getOrderedKeys();
+    if (!keys || keys.length === 0) return null;
+
+    if (typeof onProgress === 'function') {
+      onProgress('Generating natural 2-host studio audio...');
+    }
+
+    const turns = scriptLines.slice(0, 14);
+    const dialogueText = 'TTS the following natural conversational podcast between Host 1 and Host 2:\n' +
+      turns.map((t) => `${t.speaker === 'Host 2' ? 'Host 2' : 'Host 1'}: ${String(t.text || '').trim()}`).join('\n');
+
+    const ttsModels = ['gemini-2.5-flash-preview-tts', 'gemini-2.5-pro-preview-tts'];
+    for (let k = 0; k < keys.length; k++) {
+      const apiKey = keys[k].key;
+      for (const modelName of ttsModels) {
+        try {
+          const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${encodeURIComponent(apiKey)}`;
+          const res = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: dialogueText }] }],
+              generationConfig: {
+                responseModalities: ['AUDIO'],
+                speechConfig: {
+                  multiSpeakerVoiceConfig: {
+                    speakerVoiceConfigs: [
+                      { speaker: 'Host 1', voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Kore' } } },
+                      { speaker: 'Host 2', voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Puck' } } }
+                    ]
+                  }
+                }
+              }
+            })
+          });
+          if (!res.ok) continue;
+          const data = await res.json();
+          const parts = data?.candidates?.[0]?.content?.parts || [];
+          const audioPart = parts.find((p) => p?.inlineData?.data);
+          if (!audioPart) continue;
+          const b64 = audioPart.inlineData.data;
+          const mime = String(audioPart.inlineData.mimeType || '');
+          const rateMatch = mime.match(/rate=(\d+)/i);
+          const sampleRate = rateMatch ? (parseInt(rateMatch[1], 10) || 24000) : 24000;
+          const rawBin = atob(b64);
+          const startOff = (rawBin.length > 44 && rawBin.slice(0, 4) === 'RIFF') ? 44 : 0;
+          const pcm = new Uint8Array(rawBin.length - startOff);
+          for (let j = startOff; j < rawBin.length; j++) {
+            pcm[j - startOff] = rawBin.charCodeAt(j);
+          }
+          if (pcm.byteLength > 1000) {
+            return this._buildWavFromPcmChunks([pcm], sampleRate);
+          }
+        } catch (_) {}
+      }
+    }
+    return null;
+  },
+
   async _synthesizeCloudTtsMergedAudio(scriptLines, lang, ttsKey, onProgress = null) {
     const isMarathi = /marathi|mr/i.test(lang || '');
     const voiceHost1 = isMarathi ? { languageCode: 'mr-IN', name: 'mr-IN-Wavenet-B' } : { languageCode: 'en-US', name: 'en-US-Studio-O' };
@@ -722,23 +784,35 @@ Return ONLY a valid JSON array of objects with exact keys "speaker" ("Host 1" or
       const script = this._parsePodcastJsonScript(rawReply);
       let audioBlobId = null;
 
-      const ttsKey = this._getCloudTtsKey();
-      if (ttsKey) {
-        try {
-          const wavBlob = await this._synthesizeCloudTtsMergedAudio(script, lang, ttsKey, (msg) => App.toast(msg, 2200));
-          if (wavBlob) {
-            const reader = new FileReader();
-            const dataUrl = await new Promise((resolve, reject) => {
-              reader.onload = () => resolve(reader.result);
-              reader.onerror = reject;
-              reader.readAsDataURL(wavBlob);
-            });
-            audioBlobId = Store.uid('audio');
-            await MediaDB.put('blobs', { id: audioBlobId, base64: String(dataUrl).split(',')[1], mimeType: 'audio/wav' });
+      let wavBlob = null;
+      // Tier 1: Real Studio-Grade Gemini Native Multi-Speaker TTS (uses existing Free/Paid Gemini API Key!)
+      try {
+        wavBlob = await this._synthesizeGeminiMultiSpeakerAudio(script, (msg) => App.toast(msg, 2200));
+      } catch (_) {
+        wavBlob = null;
+      }
+
+      // Tier 2: Optional Google Cloud TTS fallback (if configured)
+      if (!wavBlob) {
+        const ttsKey = this._getCloudTtsKey();
+        if (ttsKey) {
+          try {
+            wavBlob = await this._synthesizeCloudTtsMergedAudio(script, lang, ttsKey, (msg) => App.toast(msg, 2200));
+          } catch (ttsErr) {
+            App.toast(`Using Dual-Voice Speech: ${ttsErr.message}`, 3000);
           }
-        } catch (ttsErr) {
-          App.toast(`Cloud TTS fallback to Dual-Voice Speech: ${ttsErr.message}`, 3500);
         }
+      }
+
+      if (wavBlob) {
+        const reader = new FileReader();
+        const dataUrl = await new Promise((resolve, reject) => {
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = reject;
+          reader.readAsDataURL(wavBlob);
+        });
+        audioBlobId = Store.uid('audio');
+        await MediaDB.put('blobs', { id: audioBlobId, base64: String(dataUrl).split(',')[1], mimeType: 'audio/wav' });
       }
 
       if (!nb.studio) nb.studio = {};

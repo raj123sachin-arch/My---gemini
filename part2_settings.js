@@ -774,15 +774,21 @@ const SettingsUI = {
   /* ---------- 3. NOTIFICATIONS ---------- */
   _renderNotifications() {
     const n = Store.state.settings.notifications;
-    const perm = ('Notification' in window) ? Notification.permission : 'unsupported';
+    const hasNative = Boolean(window.AndroidNotify && typeof window.AndroidNotify.show === 'function');
+    const nativeGranted = hasNative
+      ? (typeof window.AndroidNotify.hasPermission === 'function' ? Boolean(window.AndroidNotify.hasPermission()) : true)
+      : false;
+    const perm = hasNative
+      ? (nativeGranted ? 'granted' : 'default')
+      : (('Notification' in window) ? Notification.permission : 'unsupported');
 
     return `
       ${this._topBar('Notifications')}
       <div class="page-scroll">
         <div class="card" style="display:flex;align-items:center;justify-content:space-between;gap:12px">
           <div>
-            <div style="font-size:14px;font-weight:500">Browser notification status: ${perm}</div>
-            <div style="font-size:12px;color:var(--text-secondary)">Alerts work while this PWA tab is active or open in background.</div>
+            <div style="font-size:14px;font-weight:500">${hasNative ? 'Android notification status' : 'Notification status'}: ${perm}</div>
+            <div style="font-size:12px;color:var(--text-secondary)">${hasNative ? 'Native Android status-bar alerts for completed responses &amp; schedules.' : 'Alerts work while the app is active.'}</div>
           </div>
           ${perm !== 'granted' && perm !== 'unsupported'
             ? `<button class="btn btn-primary btn-sm" onclick="SettingsUI.requestNotifPermission()">Enable</button>`
@@ -815,6 +821,13 @@ const SettingsUI = {
   },
 
   async requestNotifPermission() {
+    if (window.AndroidNotify && typeof window.AndroidNotify.requestPermission === 'function') {
+      try {
+        window.AndroidNotify.requestPermission();
+        setTimeout(() => this.render('notifications'), 900);
+        return;
+      } catch (_) {}
+    }
     if (!('Notification' in window)) return App.toast('Notifications not supported');
     const res = await Notification.requestPermission();
     App.toast(`Notification permission: ${res}`);
