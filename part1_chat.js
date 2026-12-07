@@ -69,6 +69,333 @@ const ChatUI = {
     { id: 'film-burn', name: 'Film burn', cat: 'Creators', anim: 'pulse-glow', prompt: 'analog 35mm film photography with authentic warm amber and crimson light leaks, organic film burn edge glow, nostalgic Kodak Portra 400 grain' }
   ],
 
+  editingMsgIdx: null,
+  homeTab: 'chat', // 'chat' | 'task'
+  isTempChat: false,
+  tempChat: null,
+  _quickChips: [
+    { id: 'translate', icon: '🌐', label: 'मराठीत भाषांतर करा', mode: 'prefix', prompt: 'याचा नैसर्गिक मराठीत भाषांतर कर:\n' },
+    { id: 'letter', icon: '📝', label: 'अर्ज लिहा', mode: 'prefix', prompt: 'या विषयावर औपचारिक मराठी अर्ज लिहून दे: ' },
+    { id: 'hisob', icon: '📒', label: 'आजचा हिशोब', mode: 'send', prompt: '@Hisob आजचा आणि या महिन्याचा पूर्ण हिशोब व चार्ट दाखव' },
+    { id: 'summary', icon: '✨', label: 'सारांश द्या', mode: 'prefix', prompt: 'खालील मजकुराचा मुद्देसूद मराठी सारांश दे:\n' },
+    { id: 'weather', icon: '☀️', label: 'नागपूर हवामान', mode: 'send', prompt: '@Weather नागपूरचं आजचं हवामान आणि पुढील ३ दिवसांचा अंदाज सांग' },
+    { id: 'english', icon: '🗣️', label: 'इंग्रजी सुधारा', mode: 'prefix', prompt: 'हे इंग्रजी वाक्य नैसर्गिक आणि अचूक करून मराठीत समजावून सांग:\n' }
+  ],
+  _holdTimer: null,
+  _suppressNextClick: false,
+
+  init() {
+    const photoIn = document.getElementById('input-photos');
+    const camIn = document.getElementById('input-camera-fallback');
+    const fileIn = document.getElementById('input-files');
+
+    if (photoIn) photoIn.addEventListener('change', (e) => this.handleImageFiles(e.target.files, e.target));
+    if (camIn) camIn.addEventListener('change', (e) => this.handleImageFiles(e.target.files, e.target));
+    if (fileIn) fileIn.addEventListener('change', (e) => this.handleDocFiles(e.target.files, e.target));
+
+    this.renderSidebarChats();
+  },
+
+  getActiveChat() {
+    if (this.isTempChat) return this.tempChat;
+    if (!Store.state.activeChatId) return null;
+    return Store.state.chats.find((c) => c.id === Store.state.activeChatId) || null;
+  },
+
+  getChatById(chatId = null) {
+    if (chatId) return Store.state.chats.find((c) => c.id === chatId) || null;
+    return this.getActiveChat();
+  },
+
+  toggleTempChat() {
+    if (this.isGenerating) return App.toast('आधी चालू उत्तर पूर्ण होऊ दे.');
+    this.isTempChat = !this.isTempChat;
+    this.tempChat = null;
+    this.pendingAttachments = [];
+    if (typeof ProTools !== 'undefined') ProTools.dismissEnhanceBar();
+    this.editingMsgIdx = null;
+    if (this.isTempChat) {
+      Store.state.activeChatId = null;
+      App.toast('🕵️ Temporary Chat ON — ही चॅट हिस्ट्रीमध्ये सेव्ह होणार नाही');
+    } else {
+      App.toast('Temporary Chat बंद केली (नेहमीचा मोड सुरू)');
+    }
+    this.render();
+    this.renderSidebarChats();
+  },
+
+  useQuickChip(chipId) {
+    const chip = (this._quickChips || []).find((c) => c.id === chipId);
+    if (!chip) return;
+    const inp = document.getElementById('chat-input');
+    const existing = (inp?.value || '').trim();
+    if (chip.mode === 'send') {
+      this.sendMessage(chip.prompt);
+      return;
+    }
+    if (existing) {
+      this.sendMessage(chip.prompt + existing);
+    } else if (inp) {
+      inp.value = chip.prompt;
+      this.autoGrow(inp);
+      inp.focus();
+      inp.setSelectionRange(inp.value.length, inp.value.length);
+    }
+  },
+
+  startNewChat(opts = {}) {
+    this.isTempChat = Boolean(opts.temp);
+    this.tempChat = null;
+    Store.state.activeChatId = null;
+    this.pendingAttachments = [];
+    this.editingMsgIdx = null;
+    this.activeToolMode = opts.mode || null;
+    this._pendingGemId = opts.gemId || null;
+    this._pendingStylePrompt = opts.stylePrompt || null;
+    this._homeGreeting = null;
+    this._visibleMsgLimit = 30;
+    this.render();
+    this.renderSidebarChats();
+  },
+
+  openChat(chatId) {
+    const chat = Store.state.chats.find((c) => c.id === chatId);
+    if (!chat) return;
+    this.isTempChat = false;
+    this.tempChat = null;
+    chat.unread = false;
+    Store.state.activeChatId = chatId;
+    this.pendingAttachments = [];
+    this.editingMsgIdx = null;
+    this._visibleMsgLimit = 30;
+    this.activeToolMode = chat.mode || null;
+    this._pendingGemId = chat.gemId || null;
+    Store.save();
+    this.renderSidebarChats();
+    if (typeof App !== 'undefined' && App._pushHistory) App._pushHistory(`chat:${chatId}`);
+    App.navigate('chat', null, { fromBack: true });
+  },
+
+  showMoreMessages() {
+    const feed = document.getElementById('chat-feed');
+    const prevHeight = feed ? feed.scrollHeight : 0;
+    this._visibleMsgLimit = (this._visibleMsgLimit || 30) + 30;
+    this.render();
+    const feedAfter = document.getElementById('chat-feed');
+    if (feedAfter && prevHeight > 0) {
+      feedAfter.scrollTop = Math.max(0, feedAfter.scrollHeight - prevHeight);
+    }
+  },
+
+  toggleSidebarSearch() {
+    const wrap = document.getElementById('sidebar-search-wrap');
+    const inp = document.getElementById('sidebar-search-input');
+    wrap.classList.toggle('hidden');
+    if (!wrap.classList.contains('hidden')) {
+      if (Store.state.settings.sidebarChatsCollapsed) {
+        Store.state.settings.sidebarChatsCollapsed = false;
+        Store.save();
+        this.renderSidebarChats();
+      }
+      inp.focus();
+    } else {
+      inp.value = '';
+      this.renderSidebarChats();
+    }
+  },
+
+  toggleSidebarChatsCollapse() {
+    Store.state.settings.sidebarChatsCollapsed = !Store.state.settings.sidebarChatsCollapsed;
+    Store.save();
+    this.renderSidebarChats();
+  },
+
+  cycleChatFilter() {
+    const order = ['all', 'pinned', 'unread'];
+    this.chatFilter = order[(order.indexOf(this.chatFilter) + 1) % order.length];
+    if (Store.state.settings.sidebarChatsCollapsed) {
+      Store.state.settings.sidebarChatsCollapsed = false;
+      Store.save();
+    }
+    const badge = document.getElementById('sidebar-filter-badge');
+    if (this.chatFilter === 'all') {
+      badge.classList.add('hidden');
+    } else {
+      badge.textContent = `Filter: ${this.chatFilter === 'pinned' ? 'Pinned' : 'Updated'}`;
+      badge.classList.remove('hidden');
+    }
+    this.renderSidebarChats();
+  },
+
+  renderSidebarChats() {
+    const list = document.getElementById('sidebar-chats-list');
+    if (!list) return;
+    const query = (document.getElementById('sidebar-search-input')?.value || '').trim().toLowerCase();
+    const isCollapsed = Boolean(Store.state.settings.sidebarChatsCollapsed) && !query;
+    const toggleBtn = document.getElementById('btn-sidebar-all-toggle');
+    const badge = document.getElementById('sidebar-filter-badge');
+
+    if (toggleBtn) {
+      toggleBtn.setAttribute('aria-expanded', isCollapsed ? 'false' : 'true');
+      toggleBtn.innerHTML = `<span>All</span><i data-lucide="${isCollapsed ? 'chevron-right' : 'chevron-down'}"></i>`;
+    }
+    if (isCollapsed) {
+      list.classList.add('hidden');
+      if (badge) badge.classList.add('hidden');
+      App.refreshIcons();
+      return;
+    }
+    list.classList.remove('hidden');
+    if (badge && this.chatFilter !== 'all') badge.classList.remove('hidden');
+
+    let chats = [...Store.state.chats];
+    if (this.chatFilter === 'pinned') chats = chats.filter((c) => c.pinned);
+    if (this.chatFilter === 'unread') chats = chats.filter((c) => c.unread);
+    if (query) {
+      chats = chats.filter((c) =>
+        (c.title || '').toLowerCase().includes(query) ||
+        (c.messages || []).some((m) => (m.text || '').toLowerCase().includes(query))
+      );
+    }
+
+    chats.sort((a, b) => {
+      if (!!b.pinned !== !!a.pinned) return b.pinned ? 1 : -1;
+      return (b.updatedAt || 0) - (a.updatedAt || 0);
+    });
+
+    if (chats.length === 0) {
+      list.innerHTML = `<div style="padding:10px 12px;font-size:13px;color:var(--text-muted)">No chats yet</div>`;
+      return;
+    }
+
+    list.innerHTML = chats.map((c) => `
+      <div class="chat-list-item ${c.id === Store.state.activeChatId ? 'active' : ''}"
+           onclick="ChatUI._handleSidebarChatClick('${c.id}')"
+           oncontextmenu="ChatUI.openSidebarChatMenu('${c.id}', event)"
+           ontouchstart="ChatUI._startChatHold('${c.id}', event)"
+           ontouchend="ChatUI._endChatHold()"
+           ontouchmove="ChatUI._endChatHold()"
+           ontouchcancel="ChatUI._endChatHold()">
+        <span class="chat-list-title">${MD.escapeHtml(c.title || 'Untitled chat')}</span>
+        ${c.unread ? '<span class="blue-dot" title="Updated"></span>' : ''}
+        ${c.pinned ? '<i data-lucide="pin" class="pin-icon"></i>' : ''}
+      </div>
+    `).join('');
+    App.refreshIcons();
+  },
+
+  _startChatHold(chatId, e) {
+    if (e?.target?.closest?.('.chat-item-more')) return;
+    this._endChatHold();
+    this._holdTimer = setTimeout(() => {
+      this._holdTimer = null;
+      this._suppressNextClick = true;
+      try { if (navigator.vibrate) navigator.vibrate(18); } catch (_) {}
+      this.openSidebarChatMenu(chatId, null);
+    }, 450);
+  },
+
+  _endChatHold() {
+    if (this._holdTimer) {
+      clearTimeout(this._holdTimer);
+      this._holdTimer = null;
+    }
+  },
+
+  _handleSidebarChatClick(chatId) {
+    if (this._suppressNextClick) {
+      this._suppressNextClick = false;
+      return;
+    }
+    this.openChat(chatId);
+  },
+
+  openSidebarChatMenu(chatId, e) {
+    if (e) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+    this._endChatHold();
+    const chat = this.getChatById(chatId);
+    if (!chat) return;
+    App.openSheet(`
+      <div style="font-size:14.5px;font-weight:600;margin-bottom:10px;opacity:0.88;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
+        ${MD.escapeHtml(chat.title || 'Untitled chat')}
+      </div>
+      <div class="sheet-list">
+        <button class="sheet-row" onclick="ChatUI.actionShare('${chat.id}')">
+          <div class="sheet-row-left">
+            <i data-lucide="share-2"></i>
+            <div class="sheet-row-title">Share conversation</div>
+          </div>
+        </button>
+        <button class="sheet-row" onclick="ChatUI.actionPin('${chat.id}')">
+          <div class="sheet-row-left">
+            <i data-lucide="pin"></i>
+            <div class="sheet-row-title">${chat.pinned ? 'Unpin' : 'Pin'}</div>
+          </div>
+        </button>
+        <button class="sheet-row" onclick="ChatUI.actionRename('${chat.id}')">
+          <div class="sheet-row-left">
+            <i data-lucide="pencil"></i>
+            <div class="sheet-row-title">Rename</div>
+          </div>
+        </button>
+        <button class="sheet-row" onclick="ChatUI.actionAddToNotebook('${chat.id}')">
+          <div class="sheet-row-left">
+            <i data-lucide="book-open"></i>
+            <div class="sheet-row-title">Add to notebook</div>
+          </div>
+        </button>
+        <button class="sheet-row danger" onclick="ChatUI.actionDelete('${chat.id}')">
+          <div class="sheet-row-left">
+            <i data-lucide="trash-2"></i>
+            <div class="sheet-row-title">Delete</div>
+          </div>
+        </button>
+      </div>
+    `);
+  },
+
+  setHomeTab(tab) {
+    this.homeTab = tab === 'task' ? 'task' : 'chat';
+    this.render();
+  },
+
+  handlePrimaryAction() {
+    if (this.isGenerating && this.abortController) {
+      this.stopGeneration();
+      return;
+    }
+    const inp = document.getElementById('chat-input');
+    const hasText = Boolean((inp && inp.value || '').trim());
+    if (hasText || this.pendingAttachments.length > 0) {
+      this.sendMessage();
+    } else {
+      this.openLiveVoice();
+    }
+  },
+
+  syncSendButton() {
+    const btn = document.getElementById('btn-send');
+    if (!btn || this.isGenerating) return;
+    const inp = document.getElementById('chat-input');
+    const hasContent = Boolean((inp && inp.value || '').trim()) || this.pendingAttachments.length > 0;
+    const nextMode = hasContent ? 'send' : 'live';
+    if (btn.dataset.mode === nextMode) return;
+    btn.dataset.mode = nextMode;
+    if (hasContent) {
+      btn.className = 'prompt-send-btn';
+      btn.title = 'Send';
+      btn.innerHTML = '<i data-lucide="arrow-up"></i>';
+    } else {
+      btn.className = 'prompt-send-btn live-idle';
+      btn.title = 'Live Voice Mode (Hands-Free)';
+      btn.innerHTML = '<i data-lucide="audio-lines"></i>';
+    }
+    App.refreshIcons();
+  },
+
   _getStudioThumbUrl(styleId) {
     if (this._imgThumbCache[styleId]) return this._imgThumbCache[styleId];
     try {
@@ -78,6 +405,16 @@ const ChatUI = {
       const ctx = c.getContext('2d');
       const W = 300, H = 320;
 
+      const rRect = (x, y, w, h, r) => {
+        const rr = Math.min(r, w / 2, h / 2);
+        ctx.beginPath();
+        ctx.moveTo(x + rr, y);
+        ctx.arcTo(x + w, y, x + w, y + h, rr);
+        ctx.arcTo(x + w, y + h, x, y + h, rr);
+        ctx.arcTo(x, y + h, x, y, rr);
+        ctx.arcTo(x, y, x + w, y, rr);
+        ctx.closePath();
+      };
       const grad = (x0, y0, x1, y1, stops) => {
         const g = ctx.createLinearGradient(x0, y0, x1, y1);
         for (const [p, col] of stops) g.addColorStop(p, col);
@@ -177,7 +514,7 @@ const ChatUI = {
           ctx.fillStyle = '#1d2633';
           ctx.beginPath(); ctx.ellipse(150, 224, 96, 22, 0, 0, Math.PI * 2); ctx.fill();
           ctx.fillStyle = grad(96, 62, 204, 212, [[0, '#e2e8f0'], [0.5, '#94a3b8'], [1, '#334155']]);
-          ctx.beginPath(); ctx.roundRect(102, 64, 96, 150, 22); ctx.fill();
+          rRect(102, 64, 96, 150, 22); ctx.fill();
           ctx.strokeStyle = '#bae6fd'; ctx.lineWidth = 2; ctx.stroke();
           break;
         }
@@ -290,7 +627,7 @@ const ChatUI = {
           ctx.fillStyle = grad(0, 0, W, H, [[0, '#2a1a27'], [0.55, '#6e4260'], [1, '#d496ba']]);
           ctx.fillRect(0, 0, W, H);
           ctx.strokeStyle = '#ffe5f4'; ctx.lineWidth = 3.5;
-          ctx.beginPath(); ctx.roundRect(78, 34, 144, 212, 72); ctx.stroke();
+          rRect(78, 34, 144, 212, 72); ctx.stroke();
           drawPerson(150, 184, 1.18, '#f7d1e6', '#ffffff');
           break;
         }
@@ -298,7 +635,7 @@ const ChatUI = {
           ctx.fillStyle = grad(0, 0, 0, H, [[0, '#132230'], [0.6, '#2d5773'], [1, '#84b6d1']]);
           ctx.fillRect(0, 0, W, H);
           ctx.fillStyle = 'rgba(219,234,254,0.34)';
-          ctx.beginPath(); ctx.roundRect(156, 32, 92, 232, 18); ctx.fill();
+          rRect(156, 32, 92, 232, 18); ctx.fill();
           ctx.strokeStyle = '#e0f2fe'; ctx.lineWidth = 2; ctx.stroke();
           drawPerson(86, 224, 0.42, '#ffffff');
           break;
@@ -317,7 +654,7 @@ const ChatUI = {
           ctx.fillRect(0, 0, W, H);
           ctx.fillStyle = '#ffffff';
           ctx.shadowColor = 'rgba(0,0,0,0.22)'; ctx.shadowBlur = 22; ctx.shadowOffsetY = 12;
-          ctx.beginPath(); ctx.roundRect(82, 68, 136, 136, 32); ctx.fill();
+          rRect(82, 68, 136, 136, 32); ctx.fill();
           ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
           ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 2.5;
           ctx.beginPath(); ctx.arc(150, 136, 32, 0, Math.PI * 2); ctx.stroke();
@@ -346,10 +683,10 @@ const ChatUI = {
         }
         case 'flat-lay': {
           ctx.fillStyle = '#2d3238'; ctx.fillRect(0, 0, W, H);
-          ctx.fillStyle = '#e2e8f0'; ctx.beginPath(); ctx.roundRect(42, 42, 92, 124, 14); ctx.fill();
+          ctx.fillStyle = '#e2e8f0'; rRect(42, 42, 92, 124, 14); ctx.fill();
           ctx.fillStyle = '#94a3b8'; ctx.beginPath(); ctx.arc(204, 96, 44, 0, Math.PI * 2); ctx.fill();
-          ctx.fillStyle = '#cbd5e1'; ctx.beginPath(); ctx.roundRect(156, 162, 102, 72, 14); ctx.fill();
-          ctx.fillStyle = '#64748b'; ctx.beginPath(); ctx.roundRect(42, 184, 92, 50, 12); ctx.fill();
+          ctx.fillStyle = '#cbd5e1'; rRect(156, 162, 102, 72, 14); ctx.fill();
+          ctx.fillStyle = '#64748b'; rRect(42, 184, 92, 50, 12); ctx.fill();
           break;
         }
         case 'violet-edge': {
@@ -452,7 +789,7 @@ const ChatUI = {
           ctx.beginPath(); ctx.arc(114, 136, 48, 0, Math.PI * 2); ctx.fill();
           ctx.fillStyle = 'rgba(148,163,184,0.45)';
           ctx.strokeStyle = '#e2e8f0'; ctx.lineWidth = 2;
-          ctx.beginPath(); ctx.roundRect(142, 98, 88, 88, 18); ctx.fill(); ctx.stroke();
+          rRect(142, 98, 88, 88, 18); ctx.fill(); ctx.stroke();
           break;
         }
         case 'lifestyle-shot': {
@@ -461,7 +798,7 @@ const ChatUI = {
           ctx.fillStyle = 'rgba(254,240,138,0.28)';
           ctx.beginPath(); ctx.arc(216, 68, 42, 0, Math.PI * 2); ctx.fill();
           ctx.fillStyle = '#f5ebe0';
-          ctx.beginPath(); ctx.roundRect(92, 108, 116, 86, 20); ctx.fill();
+          rRect(92, 108, 116, 86, 20); ctx.fill();
           ctx.strokeStyle = '#e6ccb2'; ctx.lineWidth = 3;
           ctx.beginPath(); ctx.moveTo(34, 198); ctx.lineTo(266, 198); ctx.stroke();
           break;
