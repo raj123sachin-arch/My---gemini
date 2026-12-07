@@ -4514,3 +4514,39 @@ button {
   stroke-width: 1.65px;
   color: #c4c7c5;
 }
+
+/* ===== ATTACHMENTS INSIDE INPUT CAPSULE (v72) ===== */
+.prompt-capsule-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+#view-chat .prompt-capsule.has-attachments {
+  flex-direction: column !important;
+  align-items: stretch !important;
+  border-radius: 26px !important;
+  padding: 10px 10px 8px 12px !important;
+  gap: 4px !important;
+}
+.prompt-capsule .pending-attachments,
+.tool-mode-composer .pending-attachments {
+  padding: 7px 6px 4px 2px;
+  gap: 10px;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.prompt-capsule .pending-attachments::-webkit-scrollbar,
+.tool-mode-composer .pending-attachments::-webkit-scrollbar {
+  display: none;
+}
+.prompt-capsule .pending-img-remove,
+.tool-mode-composer .pending-img-remove {
+  border-color: #1c1d22;
+}
+[data-theme="light"] .prompt-capsule .pending-img-remove,
+[data-theme="light"] .tool-mode-composer .pending-img-remove {
+  border-color: #f0f4f9;
+  background: #dadce0;
+  color: #1f1f1f;
+}

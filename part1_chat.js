@@ -1568,7 +1568,6 @@ const ChatUI = {
         ${bannerHtml}
         <div id="voice-rec-slot"></div>
         <div id="at-mention-menu" class="at-mention-menu hidden"></div>
-        ${attStrip}
         <div id="magic-enhance-slot"></div>
         ${homeTabsHtml}
         ${isToolCard ? (() => {
@@ -1604,6 +1603,7 @@ const ChatUI = {
                   <button type="button" class="img-white-x-dot sm" title="Exit ${toolMeta.label} mode" onclick="ChatUI.clearMode()">${whiteXSvg}</button>
                 </span>
               </div>
+              ${attStrip}
               <textarea id="chat-input" class="img-comp-textarea" rows="1" lang="mr" autocomplete="on" autocorrect="on" autocapitalize="sentences" spellcheck="true" enterkeyhint="enter" placeholder="${toolMeta.placeholder}" oninput="ChatUI.autoGrow(this)" onkeydown="ChatUI.handleKeydown(event)"></textarea>
               <div class="img-comp-controls">
                 <button type="button" class="icon-btn prompt-plus-btn" title="Add tools &amp; files" onclick="ChatUI.openToolsSheet()"><i data-lucide="plus"></i></button>
@@ -1617,14 +1617,17 @@ const ChatUI = {
               ${researchBottom}
             </div>`;
         })() : `
-        <div class="prompt-capsule">
-          <button class="icon-btn prompt-plus-btn" title="Add tools & files" onclick="ChatUI.openToolsSheet()"><i data-lucide="plus"></i></button>
-          <textarea id="chat-input" class="prompt-textarea" rows="1" lang="mr" autocomplete="on" autocorrect="on" autocapitalize="sentences" spellcheck="true" enterkeyhint="enter" placeholder="Ask Lavanya" oninput="ChatUI.autoGrow(this)" onkeydown="ChatUI.handleKeydown(event)"></textarea>
-          <button type="button" class="icon-btn sm magic-enhance-btn" id="btn-magic-enhance" title="Magic Prompt Enhancer (✨)" onclick="ProTools.enhancePrompt()"><i data-lucide="sparkles"></i></button>
-          <button class="icon-btn sm mic-btn ${this.isRecording ? 'recording' : ''}" id="btn-mic" title="Voice input" onclick="ChatUI.toggleVoiceInput()"><i data-lucide="mic"></i></button>
-          <button class="prompt-send-btn ${primaryBtnClass}" id="btn-send" data-mode="${primaryBtnMode}" title="${primaryBtnTitle}" onclick="ChatUI.handlePrimaryAction()">
-            <i data-lucide="${primaryBtnIcon}"></i>
-          </button>
+        <div class="prompt-capsule ${this.pendingAttachments.length > 0 ? 'has-attachments' : ''}">
+          ${attStrip}
+          <div class="prompt-capsule-row">
+            <button class="icon-btn prompt-plus-btn" title="Add tools & files" onclick="ChatUI.openToolsSheet()"><i data-lucide="plus"></i></button>
+            <textarea id="chat-input" class="prompt-textarea" rows="1" lang="mr" autocomplete="on" autocorrect="on" autocapitalize="sentences" spellcheck="true" enterkeyhint="enter" placeholder="Ask Lavanya" oninput="ChatUI.autoGrow(this)" onkeydown="ChatUI.handleKeydown(event)"></textarea>
+            <button type="button" class="icon-btn sm magic-enhance-btn" id="btn-magic-enhance" title="Magic Prompt Enhancer (✨)" onclick="ProTools.enhancePrompt()"><i data-lucide="sparkles"></i></button>
+            <button class="icon-btn sm mic-btn ${this.isRecording ? 'recording' : ''}" id="btn-mic" title="Voice input" onclick="ChatUI.toggleVoiceInput()"><i data-lucide="mic"></i></button>
+            <button class="prompt-send-btn ${primaryBtnClass}" id="btn-send" data-mode="${primaryBtnMode}" title="${primaryBtnTitle}" onclick="ChatUI.handlePrimaryAction()">
+              <i data-lucide="${primaryBtnIcon}"></i>
+            </button>
+          </div>
         </div>`}
       </div>
     `;
