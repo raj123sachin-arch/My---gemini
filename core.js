@@ -3235,7 +3235,6 @@ const App = {
         ProTools.init();
         this._patchProToolsCleanUI();
       }
-      this._patchStudentsCleanUI();
       if (this.ScheduledUI && this.ScheduledUI.startTicker) {
         this.ScheduledUI.startTicker();
       }
@@ -3343,116 +3342,6 @@ const App = {
           return ret;
         };
       }
-    } catch (_) {}
-  },
-
-  _patchStudentsCleanUI() {
-    try {
-      if (typeof KnowledgeUI === 'undefined' || KnowledgeUI._cleanStudentsPatched) return;
-      KnowledgeUI._cleanStudentsPatched = true;
-      const origRender = KnowledgeUI.renderStudents.bind(KnowledgeUI);
-      KnowledgeUI.renderStudents = function (...args) {
-        const ret = origRender(...args);
-        setTimeout(() => {
-          try {
-            const pane = document.getElementById('view-students');
-            if (!pane) return;
-            pane.classList.add('stu-clean-gemini');
-
-            // Remove redundant auto back arrow if present
-            pane.querySelectorAll('.auto-back-btn').forEach((b) => b.remove());
-
-            // Simplify top title and hero heading
-            pane.querySelectorAll('h1, h2, .view-title').forEach((el) => {
-              const t = (el.textContent || '').trim();
-              if (/^Students Study Mode$/i.test(t)) {
-                el.textContent = 'Study smarter';
-              }
-            });
-
-            // Collapse giant Quiz/Flashcards form card unless a live quiz/flashcard result is currently open
-            const labCard = pane.querySelector('.stu-lab-card');
-            if (labCard) {
-              const hasActiveSession = Boolean(
-                labCard.querySelector('.stu-mcq-list, .stu-fc-scene, .stu-quiz-bar')
-              );
-              // Clean verbose Marathi labels inside labCard while preserving all inputs/handlers!
-              labCard.querySelectorAll('h2, h3, .card-title, div').forEach((el) => {
-                if (el.children.length > 0) return;
-                const txt = (el.textContent || '').trim();
-                if (/Interactive Quiz & Flashcards Lab/i.test(txt)) {
-                  el.textContent = 'Quiz & Flashcards Lab';
-                } else if (/कोणतीही PDF, नोट्स किंवा पुस्तकाच्या/i.test(txt)) {
-                  el.remove();
-                }
-              });
-              labCard.querySelectorAll('button').forEach((btn) => {
-                const txt = (btn.textContent || '').trim();
-                if (/पुस्तकाचा फोटो/.test(txt)) {
-                  const icon = btn.querySelector('svg, i');
-                  btn.innerHTML = (icon ? icon.outerHTML + ' ' : '') + 'Book Photo';
-                }
-              });
-              labCard.querySelectorAll('textarea').forEach((ta) => {
-                if (/[\u0900-\u097F]/.test(ta.placeholder || '')) {
-                  ta.placeholder = 'Enter a topic or paste study notes...';
-                }
-              });
-
-              if (!pane.querySelector('.stu-clean-actions')) {
-                const bar = document.createElement('div');
-                bar.className = 'stu-clean-actions';
-                bar.innerHTML = `
-                  <button type="button" class="stu-quick-pill" data-stu-toggle="quiz">
-                    <i data-lucide="list-checks"></i>
-                    <span>Practice Quiz</span>
-                  </button>
-                  <button type="button" class="stu-quick-pill" data-stu-toggle="flashcards">
-                    <i data-lucide="layers"></i>
-                    <span>Flashcards</span>
-                  </button>
-                  <button type="button" class="stu-quick-pill" data-stu-toggle="guided">
-                    <i data-lucide="book-open-text"></i>
-                    <span>Guided Tutor</span>
-                  </button>
-                `;
-                labCard.parentNode.insertBefore(bar, labCard);
-
-                const toggleLab = () => {
-                  const isOpen = labCard.classList.toggle('stu-lab-open');
-                  bar.querySelectorAll('[data-stu-toggle="quiz"], [data-stu-toggle="flashcards"]').forEach((b) => {
-                    b.classList.toggle('active', isOpen);
-                  });
-                };
-                bar.querySelector('[data-stu-toggle="quiz"]')?.addEventListener('click', toggleLab);
-                bar.querySelector('[data-stu-toggle="flashcards"]')?.addEventListener('click', toggleLab);
-                bar.querySelector('[data-stu-toggle="guided"]')?.addEventListener('click', () => {
-                  if (typeof ChatUI !== 'undefined' && ChatUI.activateTool) {
-                    ChatUI.activateTool('guided');
-                  }
-                });
-              }
-
-              if (hasActiveSession) {
-                labCard.classList.add('stu-lab-open');
-              } else {
-                labCard.classList.remove('stu-lab-open');
-              }
-            }
-
-            // Ensure bottom input never clips placeholder text
-            pane.querySelectorAll('textarea, input[type="text"]').forEach((inp) => {
-              if (/teach any topic/i.test(inp.placeholder || '')) {
-                inp.placeholder = 'Ask Lavanya to teach...';
-                inp.setAttribute('rows', '1');
-              }
-            });
-
-            if (typeof App !== 'undefined' && App.refreshIcons) App.refreshIcons();
-          } catch (_) {}
-        }, 0);
-        return ret;
-      };
     } catch (_) {}
   },
 
@@ -4102,6 +3991,12 @@ const App = {
     // 6c. Offline Vault detail -> Vault list
     if (this.currentView === 'vault' && typeof ProTools !== 'undefined' && ProTools._vaultActiveId) {
       ProTools.closeVaultItem();
+      return true;
+    }
+    // 6d. Students sub-view (Immersive Explorations / Quiz / Flashcards) -> Students main
+    if (this.currentView === 'students' && typeof KnowledgeUI !== 'undefined' && KnowledgeUI.stuLab && KnowledgeUI.stuLab.activeView && KnowledgeUI.stuLab.activeView !== 'home') {
+      KnowledgeUI.stuLab.activeView = 'home';
+      KnowledgeUI.renderStudents();
       return true;
     }
     // 7. Any non-chat view -> previous view (or Home chat)

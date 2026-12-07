@@ -4870,3 +4870,290 @@ button {
 .sched-gemini-input::placeholder {
   color: #9aa0a6;
 }
+
+/* ===== GEMINI-EXACT STUDENTS & IMMERSIVE EXPLORATIONS (v74) ===== */
+.stu-menu-circle {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-right: 4px;
+}
+[data-theme="light"] .stu-menu-circle {
+  background: rgba(0, 0, 0, 0.06);
+}
+.stu-gem-hero {
+  padding: 10px 12px 18px !important;
+  gap: 8px !important;
+}
+.stu-gem-hero .stu-cap-icon svg {
+  width: 24px;
+  height: 24px;
+  stroke-width: 1.55px;
+  color: var(--text-primary);
+}
+.stu-gem-title {
+  font-size: 25px !important;
+  font-weight: 400 !important;
+  letter-spacing: -0.015em !important;
+}
+.stu-gem-capsule {
+  min-height: 68px !important;
+  border-radius: 34px !important;
+  align-items: center !important;
+  background: rgba(28, 29, 34, 0.94) !important;
+  border: 1px solid rgba(255, 255, 255, 0.10) !important;
+  padding: 10px 12px 10px 14px !important;
+  gap: 6px !important;
+}
+[data-theme="light"] .stu-gem-capsule {
+  background: #f0f4f9 !important;
+  border-color: rgba(0, 0, 0, 0.10) !important;
+}
+.stu-gem-capsule .prompt-textarea {
+  min-height: 46px !important;
+  padding: 10px 6px !important;
+  font-size: 18.5px !important;
+}
+.stu-gem-capsule .prompt-textarea::placeholder {
+  font-size: 18.5px !important;
+  color: #9aa0a6;
+}
+.stu-gem-capsule .prompt-send-btn {
+  width: 46px !important;
+  height: 46px !important;
+}
+
+/* Immersive Explorations Page */
+.imm-top-bar {
+  display: grid;
+  grid-template-columns: 44px 1fr 44px;
+  align-items: center;
+  background: var(--bg-pure) !important;
+  padding-top: 8px;
+}
+.imm-top-center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+.imm-top-title {
+  font-size: 18.5px;
+  font-weight: 500;
+  color: var(--text-primary);
+  line-height: 1.2;
+}
+.imm-beta-badge {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: #232528;
+  color: #c4c7c5;
+  font-size: 12px;
+  font-weight: 500;
+}
+[data-theme="light"] .imm-beta-badge {
+  background: #e1e5ec;
+  color: #444746;
+}
+.imm-scroll {
+  padding: 10px 14px 32px !important;
+}
+.imm-hero {
+  padding: 8px 4px 16px;
+}
+.imm-hero-title {
+  margin: 0 0 8px;
+  font-size: 25px;
+  font-weight: 400;
+  line-height: 1.26;
+  letter-spacing: -0.015em;
+  color: var(--text-primary);
+}
+.imm-hero-sub {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.48;
+  color: var(--text-secondary);
+}
+.imm-cat-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 2px 0 16px;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.imm-cat-bar::-webkit-scrollbar { display: none; }
+.imm-cat-pill {
+  flex-shrink: 0;
+  padding: 9px 18px;
+  border-radius: 999px;
+  font-size: 14.5px;
+  font-weight: 400;
+  color: #E3E3E3;
+  background: #1a1c1e;
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  transition: background 0.14s ease, color 0.14s ease;
+}
+.imm-cat-pill.active {
+  background: #2b2e33;
+  border-color: rgba(255, 255, 255, 0.24);
+  color: #ffffff;
+}
+[data-theme="light"] .imm-cat-pill {
+  background: #f0f4f9;
+  color: #1f1f1f;
+  border-color: rgba(0, 0, 0, 0.12);
+}
+[data-theme="light"] .imm-cat-pill.active {
+  background: #d3e3fd;
+  border-color: #8ab4f8;
+  color: #0b57d0;
+}
+.imm-featured-card {
+  position: relative;
+  width: 100%;
+  height: 236px;
+  border-radius: 24px;
+  overflow: hidden;
+  display: flex;
+  align-items: flex-end;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  text-align: left;
+  margin-bottom: 14px;
+  transition: transform 0.14s ease;
+}
+.imm-featured-card:active { transform: scale(0.985); }
+.imm-featured-bg {
+  position: absolute;
+  inset: 0;
+}
+.imm-featured-bg svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.imm-featured-grad {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to top, rgba(16, 17, 20, 0.94) 0%, rgba(16, 17, 20, 0.52) 48%, rgba(16, 17, 20, 0.08) 100%);
+}
+.imm-expand-dot {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  z-index: 2;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: rgba(18, 20, 24, 0.62);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  backdrop-filter: blur(6px);
+}
+.imm-expand-dot svg {
+  width: 15px;
+  height: 15px;
+  stroke-width: 1.8px;
+}
+.imm-featured-foot {
+  position: relative;
+  z-index: 2;
+  padding: 16px 18px;
+  width: 100%;
+}
+.imm-step-pill {
+  display: inline-block;
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: rgba(34, 36, 40, 0.86);
+  color: #e8eaed;
+  font-size: 12px;
+  font-weight: 500;
+  margin-bottom: 8px;
+}
+.imm-featured-title {
+  font-size: 20px;
+  font-weight: 500;
+  color: #ffffff;
+  margin-bottom: 4px;
+}
+.imm-featured-desc {
+  font-size: 13.5px;
+  line-height: 1.4;
+  color: #d0d3d8;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.imm-list-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.imm-list-card {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px;
+  border-radius: 22px;
+  background: #17181b;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  text-align: left;
+  transition: background 0.14s ease, transform 0.12s ease;
+}
+.imm-list-card:active {
+  background: #202226;
+  transform: scale(0.99);
+}
+[data-theme="light"] .imm-list-card {
+  background: #f0f4f9;
+  border-color: rgba(0, 0, 0, 0.08);
+}
+.imm-list-thumb {
+  width: 126px;
+  height: 112px;
+  border-radius: 16px;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.imm-list-thumb svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.imm-list-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.imm-list-title {
+  font-size: 17.5px;
+  font-weight: 500;
+  line-height: 1.28;
+  color: var(--text-primary);
+}
+.imm-list-desc {
+  font-size: 13.5px;
+  line-height: 1.42;
+  color: var(--text-secondary);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}

@@ -4572,7 +4572,7 @@ const LiveVoice = {
   loopTimer: null,
   _cancelled: false,
 
-  open() {
+  open(opts = {}) {
     if (this.isOpen) return;
     Voice.stop();
     Voice.unlock();
@@ -4601,7 +4601,13 @@ const LiveVoice = {
     this.aiTranscript = '';
     this._mountOverlay();
 
-    if (this.engine === 'ws') {
+    if (opts && opts.autoStart) {
+      setTimeout(() => {
+        if (this.isOpen && this.state === 'idle') {
+          this.onOrbTap();
+        }
+      }, 60);
+    } else if (this.engine === 'ws') {
       this._updateUI('Tap to start', '');
     } else {
       this._updateUI('Tap to talk', '');

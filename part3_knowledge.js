@@ -2539,11 +2539,218 @@ ${goal}`;
     fcFlipped: false
   },
 
+  _immCategory: 'All',
+
+  IMMERSIVE_CATEGORIES: ['All', 'History', 'How Things Work', 'Human Biology', 'Space', 'Nature'],
+
+  IMMERSIVE_EXPLORATIONS: [
+    {
+      id: 'quasars',
+      title: 'Quasars',
+      cat: 'Space',
+      desc: 'These are the brightest objects in the universe, powered by supermassive black holes.',
+      bg: 'linear-gradient(140deg, #0b0f2a 0%, #261b56 48%, #7c3aed 82%, #f59e0b 100%)',
+      svg: '<ellipse cx="160" cy="90" rx="115" ry="26" fill="none" stroke="#fde68a" stroke-width="5" opacity="0.72" transform="rotate(-14 160 90)"/><ellipse cx="160" cy="90" rx="82" ry="16" fill="none" stroke="#c4b5fd" stroke-width="3" opacity="0.8" transform="rotate(-14 160 90)"/><circle cx="160" cy="90" r="24" fill="#09090b" stroke="#fbbf24" stroke-width="3"/><line x1="160" y1="6" x2="160" y2="174" stroke="#e0f2fe" stroke-width="5" opacity="0.65" transform="rotate(-14 160 90)"/><circle cx="48" cy="34" r="2.2" fill="#fff"/><circle cx="268" cy="46" r="2.5" fill="#fff"/><circle cx="242" cy="148" r="2" fill="#fde68a"/>',
+      prompt: 'Take me on an interactive "Step Inside" exploration of Quasars. Explain how supermassive black holes power them, why they outshine entire galaxies, use clear everyday analogies, and end with 3 clickable follow-up paths to explore deeper.'
+    },
+    {
+      id: 'mesozoic',
+      title: 'Mesozoic Era',
+      cat: 'History',
+      desc: 'This ancient age was the incredible era of dinosaurs, lush ferns, and shifting continents.',
+      bg: 'linear-gradient(145deg, #1b2a1e 0%, #3d4f24 45%, #c2410c 88%, #fbbf24 100%)',
+      svg: '<path d="M210 22 L292 6 L248 56 Z" fill="#fef08a" opacity="0.82"/><circle cx="226" cy="46" r="14" fill="#fb923c"/><path d="M0 142 Q85 96 172 132 T320 120 L320 180 L0 180 Z" fill="#14261c"/><path d="M46 146 L68 96 L88 146 Z" fill="#1e3a29"/><path d="M120 140 Q135 112 152 132 Q166 106 186 142 Z" fill="#234730"/>',
+      prompt: 'Take me on an interactive "Step Inside" exploration of the Mesozoic Era (Triassic, Jurassic, Cretaceous). Walk me through how Pangaea split, how dinosaurs dominated, what ended the era, and end with 3 deep-dive paths I can pick next.'
+    },
+    {
+      id: 'penicillin',
+      title: 'The Discovery Of Penicillin',
+      cat: 'History',
+      desc: 'How an accidental 1928 laboratory mold changed modern medicine and saved millions of lives.',
+      bg: 'linear-gradient(140deg, #132a36 0%, #1d4d61 52%, #52b788 100%)',
+      svg: '<circle cx="160" cy="90" r="62" fill="rgba(255,255,255,0.12)" stroke="#a7f3d0" stroke-width="3"/><circle cx="136" cy="76" r="18" fill="#6ee7b7" opacity="0.85"/><circle cx="136" cy="76" r="30" fill="none" stroke="#d1fae5" stroke-width="2" stroke-dasharray="4 4"/><circle cx="186" cy="112" r="5" fill="#fde68a"/><circle cx="196" cy="96" r="4" fill="#fde68a"/><circle cx="174" cy="124" r="4.5" fill="#fde68a"/><circle cx="192" cy="74" r="3.5" fill="#fde68a"/>',
+      prompt: 'Take me on an interactive "Step Inside" exploration of The Discovery Of Penicillin. Recreate Alexander Fleming’s 1928 petri dish moment, how Howard Florey & Ernst Chain scaled it for WWII, how antibiotics defeat bacteria, and end with 3 paths to explore next.'
+    },
+    {
+      id: 'mri-machine',
+      title: 'Inside Of An MRI Machine',
+      cat: 'How Things Work',
+      desc: 'An MRI machine uses a giant superconducting magnet and radio waves to see inside the body.',
+      bg: 'linear-gradient(135deg, #1e293b 0%, #334155 50%, #0ea5e9 100%)',
+      svg: '<rect x="52" y="28" width="216" height="124" rx="28" fill="#e2e8f0" opacity="0.9"/><circle cx="160" cy="90" r="42" fill="#0f172a" stroke="#38bdf8" stroke-width="6"/><circle cx="160" cy="90" r="26" fill="none" stroke="#7dd3fc" stroke-width="2.5" stroke-dasharray="5 4"/><rect x="128" y="102" width="64" height="14" rx="5" fill="#94a3b8"/>',
+      prompt: 'Take me on an interactive "Step Inside" exploration of Inside Of An MRI Machine. Explain superconducting magnets, liquid helium cooling, how hydrogen protons align and echo radio waves to create 3D scans without X-rays, and offer 3 follow-up paths.'
+    },
+    {
+      id: 'boreal-taiga',
+      title: 'The Boreal Taiga Forest',
+      cat: 'Nature',
+      desc: 'This massive green ring of pine and spruce circles the northern hemisphere.',
+      bg: 'linear-gradient(145deg, #0d2622 0%, #1b4332 52%, #52796f 100%)',
+      svg: '<path d="M40 164 L74 68 L108 164 Z" fill="#2d6a4f"/><path d="M98 164 L142 44 L186 164 Z" fill="#40916c"/><path d="M166 164 L208 62 L250 164 Z" fill="#2d6a4f"/><path d="M226 164 L264 84 L302 164 Z" fill="#1b4332"/><rect x="0" y="156" width="320" height="24" fill="#081c15"/>',
+      prompt: 'Take me on an interactive "Step Inside" exploration of The Boreal Taiga Forest. Explore how conifers survive sub-zero winters, permafrost carbon storage, wildlife adaptations, and give 3 follow-up exploration paths.'
+    },
+    {
+      id: 'mangrove-coast',
+      title: 'The Mangrove Coast',
+      cat: 'Nature',
+      desc: 'These specialized salt-filtering trees thrive where ocean tides meet tropical shores.',
+      bg: 'linear-gradient(145deg, #0b2530 0%, #134e4a 52%, #2dd4bf 100%)',
+      svg: '<rect x="0" y="118" width="320" height="62" fill="#0f3d47"/><ellipse cx="160" cy="64" rx="88" ry="38" fill="#15803d" opacity="0.9"/><path d="M126 92 C116 118 104 134 94 156 M146 94 C144 122 138 142 132 162 M172 94 C178 122 184 142 192 162 M194 92 C206 116 218 134 228 156" stroke="#78350f" stroke-width="5" fill="none" stroke-linecap="round"/>',
+      prompt: 'Take me on an interactive "Step Inside" exploration of The Mangrove Coast. Explain prop roots, salt excretion, how mangroves protect coastlines from cyclones and serve as fish nurseries, plus 3 paths to explore next.'
+    },
+    {
+      id: 'dwarf-planets',
+      title: 'Dwarf Planets',
+      cat: 'Space',
+      desc: 'Explore Pluto, Ceres, Eris, and the icy worlds orbiting the edge of our solar system.',
+      bg: 'linear-gradient(145deg, #090d1f 0%, #1e293b 52%, #6366f1 100%)',
+      svg: '<circle cx="116" cy="96" r="40" fill="#cbd5e1"/><ellipse cx="106" cy="86" rx="16" ry="12" fill="#94a3b8" opacity="0.65"/><circle cx="222" cy="66" r="20" fill="#a5b4fc"/><circle cx="242" cy="128" r="11" fill="#fde68a"/><circle cx="52" cy="40" r="2" fill="#fff"/><circle cx="278" cy="36" r="2.2" fill="#fff"/>',
+      prompt: 'Take me on an interactive "Step Inside" exploration of Dwarf Planets (Pluto, Ceres, Eris, Haumea, Makemake). Explain what separates a planet from a dwarf planet, Pluto’s nitrogen glaciers, and offer 3 follow-up paths.'
+    },
+    {
+      id: 'water-cycle',
+      title: "Earth's Water Cycle",
+      cat: 'Nature',
+      desc: 'Water on Earth is constantly moving between oceans, clouds, rainfall, and rivers.',
+      bg: 'linear-gradient(155deg, #0c4a6e 0%, #0284c7 48%, #7dd3fc 100%)',
+      svg: '<ellipse cx="110" cy="54" rx="46" ry="22" fill="#f8fafc" opacity="0.92"/><ellipse cx="146" cy="58" rx="34" ry="18" fill="#e0f2fe" opacity="0.92"/><line x1="94" y1="84" x2="88" y2="108" stroke="#bae6fd" stroke-width="3" stroke-linecap="round"/><line x1="118" y1="84" x2="112" y2="108" stroke="#bae6fd" stroke-width="3" stroke-linecap="round"/><line x1="142" y1="84" x2="136" y2="108" stroke="#bae6fd" stroke-width="3" stroke-linecap="round"/><path d="M0 144 Q90 124 180 142 T320 136 L320 180 L0 180 Z" fill="#0369a1"/>',
+      prompt: 'Take me on an interactive "Step Inside" exploration of Earth’s Water Cycle. Follow a single water molecule through evaporation, transpiration, cloud condensation, precipitation, groundwater aquifers, and rivers, plus 3 follow-up paths.'
+    },
+    {
+      id: 'city-water-system',
+      title: 'City Water System',
+      cat: 'How Things Work',
+      desc: 'This hidden underground network filters, pressurizes, and delivers safe water to every tap.',
+      bg: 'linear-gradient(145deg, #1e293b 0%, #0f4c5c 52%, #38bdf8 100%)',
+      svg: '<rect x="34" y="42" width="44" height="66" rx="4" fill="#cbd5e1"/><rect x="94" y="28" width="52" height="80" rx="4" fill="#94a3b8"/><rect x="164" y="52" width="46" height="56" rx="4" fill="#cbd5e1"/><rect x="228" y="36" width="56" height="72" rx="4" fill="#e2e8f0"/><path d="M20 136 H300 M80 108 V136 M186 108 V136 M256 108 V136" stroke="#38bdf8" stroke-width="7" stroke-linecap="round"/>',
+      prompt: 'Take me on an interactive "Step Inside" exploration of a City Water System. Trace water from reservoirs through coagulation, sand filtration, chlorination, water towers, underground pressure mains, and wastewater treatment, plus 3 follow-up paths.'
+    },
+    {
+      id: 'jet-engine',
+      title: 'Inside Of A Jet Engine',
+      cat: 'How Things Work',
+      desc: 'A giant front fan pulls air through compressor blades, igniting fuel for massive thrust.',
+      bg: 'linear-gradient(135deg, #0f172a 0%, #1e3a8a 46%, #ea580c 84%, #fbbf24 100%)',
+      svg: '<path d="M36 46 Q160 28 286 64 L286 116 Q160 152 36 134 Z" fill="none" stroke="#93c5fd" stroke-width="4"/><line x1="66" y1="48" x2="66" y2="132" stroke="#e2e8f0" stroke-width="7"/><line x1="94" y1="54" x2="94" y2="126" stroke="#cbd5e1" stroke-width="5"/><line x1="120" y1="58" x2="120" y2="122" stroke="#94a3b8" stroke-width="5"/><ellipse cx="182" cy="90" rx="34" ry="20" fill="#f97316" opacity="0.88"/><ellipse cx="192" cy="90" rx="18" ry="10" fill="#fef08a"/>',
+      prompt: 'Take me on an interactive "Step Inside" exploration of Inside Of A Jet Engine (High-Bypass Turbofan). Walk through Suck, Squeeze, Bang, Blow — intake fan, axial compressors, combustion chamber, turbine blades, and bypass thrust — plus 3 next paths.'
+    },
+    {
+      id: 'human-heart',
+      title: 'The Human Heart',
+      cat: 'Human Biology',
+      desc: 'Four muscular chambers pumping rhythmically 100,000 times a day to fuel every cell.',
+      bg: 'linear-gradient(145deg, #2a0a14 0%, #7f1d1d 52%, #ef4444 100%)',
+      svg: '<path d="M160 144 C112 114 88 84 96 58 C102 38 128 32 148 48 L160 60 L172 48 C192 32 218 38 224 58 C232 84 208 114 160 144 Z" fill="#fca5a5" opacity="0.88"/><path d="M40 96 H112 L126 70 L142 118 L156 84 L168 96 H280" fill="none" stroke="#fef2f2" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>',
+      prompt: 'Take me on an interactive "Step Inside" exploration of The Human Heart. Trace blood through all four chambers, valves, lungs, and the SA node electrical pacemaker with clear everyday analogies, plus 3 follow-up paths.'
+    },
+    {
+      id: 'neurons-fire',
+      title: 'How Neurons Fire',
+      cat: 'Human Biology',
+      desc: 'Electrical impulses race across microscopic synapses in milliseconds to create thoughts.',
+      bg: 'linear-gradient(145deg, #0b1026 0%, #312e81 50%, #06b6d4 100%)',
+      svg: '<circle cx="110" cy="90" r="20" fill="#38bdf8" opacity="0.9"/><line x1="130" y1="90" x2="236" y2="90" stroke="#a5f3fc" stroke-width="5"/><circle cx="244" cy="90" r="8" fill="#fde047"/><line x1="110" y1="70" x2="82" y2="38" stroke="#67e8f9" stroke-width="3"/><line x1="94" y1="84" x2="54" y2="76" stroke="#67e8f9" stroke-width="3"/><line x1="102" y1="108" x2="72" y2="142" stroke="#67e8f9" stroke-width="3"/><line x1="244" y1="90" x2="278" y2="62" stroke="#fde047" stroke-width="3"/><line x1="244" y1="90" x2="278" y2="118" stroke="#fde047" stroke-width="3"/>',
+      prompt: 'Take me on an interactive "Step Inside" exploration of How Neurons Fire. Explain resting potential, sodium-potassium ion channels, action potentials, myelin sheaths, and synaptic neurotransmitters simply, plus 3 follow-up paths.'
+    }
+  ],
+
+  setImmersiveCategory(cat) {
+    this._immCategory = cat || 'All';
+    this.renderStudents();
+  },
+
+  openImmersiveTopic(topicId) {
+    const item = (this.IMMERSIVE_EXPLORATIONS || []).find((x) => x.id === topicId);
+    if (!item) return;
+    this.stuLab.activeView = 'home';
+    App.newChat({ mode: 'guided' });
+    setTimeout(() => ChatUI.sendMessage(item.prompt), 80);
+  },
+
+  _renderImmersiveExplorationsView(pane) {
+    const activeCat = this._immCategory || 'All';
+    const list = activeCat === 'All'
+      ? this.IMMERSIVE_EXPLORATIONS
+      : this.IMMERSIVE_EXPLORATIONS.filter((x) => x.cat === activeCat);
+    const featured = list[0] || this.IMMERSIVE_EXPLORATIONS[0];
+    const rest = list.slice(1);
+
+    const pillsHtml = this.IMMERSIVE_CATEGORIES.map((cat) => `
+      <button type="button" class="imm-cat-pill ${activeCat === cat ? 'active' : ''}" onclick="KnowledgeUI.setImmersiveCategory('${cat}')">
+        ${MD.escapeHtml(cat)}
+      </button>
+    `).join('');
+
+    const cardsHtml = rest.map((item) => `
+      <button type="button" class="imm-list-card" onclick="KnowledgeUI.openImmersiveTopic('${item.id}')">
+        <div class="imm-list-thumb" style="background:${item.bg}">
+          <svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${item.svg}</svg>
+        </div>
+        <div class="imm-list-meta">
+          <div class="imm-list-title">${MD.escapeHtml(item.title)}</div>
+          <div class="imm-list-desc">${MD.escapeHtml(item.desc)}</div>
+        </div>
+      </button>
+    `).join('');
+
+    pane.innerHTML = `
+      <header class="top-bar imm-top-bar">
+        <div class="top-bar-left">
+          <button type="button" class="icon-btn" title="Back" onclick="KnowledgeUI.openStuLabView('home')">
+            <i data-lucide="arrow-left"></i>
+          </button>
+        </div>
+        <div class="imm-top-center">
+          <div class="imm-top-title">Immersive explorations</div>
+          <span class="imm-beta-badge">Beta</span>
+        </div>
+        <div class="top-bar-right">
+          <button type="button" class="icon-btn" title="New chat" onclick="KnowledgeUI.stuLab.activeView='home';App.newChat()">
+            <i data-lucide="square-pen"></i>
+          </button>
+        </div>
+      </header>
+
+      <div class="page-scroll imm-scroll">
+        <div class="imm-hero">
+          <h1 class="imm-hero-title">Step inside with immersive explorations</h1>
+          <p class="imm-hero-sub">Go anywhere and explore deeper, from microscopic systems to deep space</p>
+        </div>
+
+        <div class="imm-cat-bar">${pillsHtml}</div>
+
+        ${featured ? `
+          <button type="button" class="imm-featured-card" onclick="KnowledgeUI.openImmersiveTopic('${featured.id}')">
+            <div class="imm-featured-bg" style="background:${featured.bg}">
+              <svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${featured.svg}</svg>
+            </div>
+            <div class="imm-featured-grad"></div>
+            <span class="imm-expand-dot"><i data-lucide="maximize-2"></i></span>
+            <div class="imm-featured-foot">
+              <span class="imm-step-pill">Step inside</span>
+              <div class="imm-featured-title">${MD.escapeHtml(featured.title)}</div>
+              <div class="imm-featured-desc">${MD.escapeHtml(featured.desc)}</div>
+            </div>
+          </button>
+        ` : ''}
+
+        <div class="imm-list-stack">
+          ${cardsHtml}
+        </div>
+      </div>
+    `;
+    App.refreshIcons();
+  },
+
   renderStudents() {
     const pane = document.getElementById('view-students');
     if (!pane) return;
     pane.classList.add('is-studio-glow');
 
+    if (this.stuLab.activeView === 'explorations') {
+      this._renderImmersiveExplorationsView(pane);
+      return;
+    }
     if (this.stuLab.activeView === 'quiz') {
       this._renderStudentQuizView(pane);
       return;
@@ -2552,6 +2759,15 @@ ${goal}`;
       this._renderStudentFlashcardsView(pane);
       return;
     }
+
+    const preset = GeminiAPI.resolvePreset();
+    const thinkLvl = (Store.state.api.thinkingLevel || 'medium');
+    const thinkCap = thinkLvl.charAt(0).toUpperCase() + thinkLvl.slice(1);
+    const isOR = Store.state.api.provider === 'openrouter';
+    const pillTitle = isOR
+      ? `⚡ ${(Store.state.api.openRouterModel || 'openrouter/free').split('/').pop().replace(':free', '')}`
+      : preset.shortLabel;
+    const pillSub = isOR ? 'OR' : thinkCap;
 
     const nbs = [...(Store.state.notebooks || [])].sort((a, b) => {
       const aStu = a.category === 'study' ? 1 : 0;
@@ -2562,8 +2778,8 @@ ${goal}`;
     const nbRowsHtml = nbs.length === 0
       ? `<div class="stu-nb-empty">
            <div style="font-size:14.5px;font-weight:500;margin-bottom:4px">No study notebooks yet</div>
-           <div style="font-size:13px;color:var(--text-secondary);margin-bottom:12px">Upload PDFs, notes, or syllabus files to chat strictly from your study sources.</div>
-           <button type="button" class="btn btn-primary btn-sm" onclick="KnowledgeUI.openNewNotebookModal()">+ Create your first notebook</button>
+           <div style="font-size:13px;color:var(--text-secondary);margin-bottom:12px">Upload PDFs, notes, or syllabus files to study directly from your class materials.</div>
+           <button type="button" class="btn btn-primary btn-sm" onclick="KnowledgeUI.openNewNotebookModal('study')">+ Create your first notebook</button>
          </div>`
       : nbs.map((nb, idx) => {
           const goalText = (nb.studyGoal || '').trim();
@@ -2591,86 +2807,25 @@ ${goal}`;
           `;
         }).join('');
 
-    const lab = this.stuLab;
-    const filesChips = (lab.sourceFiles || []).map((f) => `
-      <span class="stu-file-chip">
-        ${f.kind === 'image' ? '🖼️' : (f.kind === 'pdf' ? '📄' : '📝')}
-        <span>${MD.escapeHtml(f.name.slice(0, 24))}</span>
-        <button type="button" onclick="KnowledgeUI.removeStuLabFile('${f.id}')">&times;</button>
-      </span>
-    `).join('');
-
     pane.innerHTML = `
-      <header class="top-bar" style="background:transparent">
+      <header class="top-bar stu-gem-header" style="background:transparent">
         <div class="top-bar-left">
-          <button class="icon-btn" onclick="App.openSidebar()"><i data-lucide="menu"></i></button>
-          <span class="top-bar-title">Students</span>
+          <button type="button" class="stu-menu-circle" title="Menu" onclick="App.openSidebar()">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="9.5" x2="20" y2="9.5"/><line x1="4" y1="14.5" x2="20" y2="14.5"/></svg>
+          </button>
+          <button type="button" class="model-pill" onclick="${isOR ? 'App.openOpenRouterModal()' : 'ChatUI.openModelSelector(event)'}">
+            <span>${MD.escapeHtml(pillTitle)}</span>
+            <span class="model-sub">${MD.escapeHtml(pillSub)}</span>
+            <i data-lucide="chevron-down"></i>
+          </button>
         </div>
-        <div class="top-bar-right">
-          <button class="icon-btn" title="New chat" onclick="App.newChat()"><i data-lucide="square-pen"></i></button>
-        </div>
+        <div class="top-bar-right"></div>
       </header>
 
-      <div class="page-scroll" style="padding-top:2px;padding-bottom:18px">
-        <div class="studio-hero-head" style="padding-bottom:12px">
+      <div class="page-scroll" style="padding-top:4px;padding-bottom:18px">
+        <div class="studio-hero-head stu-gem-hero">
           <div class="stu-cap-icon"><i data-lucide="graduation-cap"></i></div>
-          <div class="studio-hero-title" style="font-size:24px">Students Study Mode</div>
-        </div>
-
-        <!-- Interactive MCQ Quiz & Flip Flashcards Generator Card -->
-        <div class="card stu-lab-card">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;flex-wrap:wrap">
-            <div style="font-size:15.5px;font-weight:600">🎯 Interactive Quiz &amp; Flashcards Lab</div>
-            <div style="display:flex;gap:6px">
-              ${lab.quizItems.length ? `<button type="button" class="btn btn-secondary btn-sm" onclick="KnowledgeUI.openStuLabView('quiz')">Last Quiz (${lab.quizItems.length})</button>` : ''}
-              ${lab.fcCards.length ? `<button type="button" class="btn btn-secondary btn-sm" onclick="KnowledgeUI.openStuLabView('flashcards')">Flashcards (${lab.fcCards.length})</button>` : ''}
-            </div>
-          </div>
-          <div style="font-size:12.5px;color:var(--text-secondary);margin-bottom:10px;line-height:1.45">
-            कोणतीही <strong>PDF, नोट्स किंवा पुस्तकाच्या पानाचा फोटो</strong> अपलोड करा (किंवा विषय लिहा) आणि एका क्लिकवर <strong>MCQ Quiz</strong> किंवा <strong>Flip Flashcards</strong> बनवा.
-          </div>
-
-          <div class="stu-upload-row">
-            <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('stu-lab-file-in')?.click()">
-              <i data-lucide="file-up" style="width:14px;height:14px"></i> PDF / Notes
-            </button>
-            <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('stu-lab-cam-in')?.click()">
-              <i data-lucide="camera" style="width:14px;height:14px"></i> पुस्तकाचा फोटो
-            </button>
-            <select class="select" style="width:auto;padding:6px 9px;font-size:12.5px" onchange="KnowledgeUI.stuLab.lang=this.value">
-              <option value="Marathi" ${lab.lang === 'Marathi' ? 'selected' : ''}>मराठी</option>
-              <option value="English" ${lab.lang === 'English' ? 'selected' : ''}>English</option>
-              <option value="Hindi" ${lab.lang === 'Hindi' ? 'selected' : ''}>हिन्दी</option>
-            </select>
-            <select class="select" style="width:auto;padding:6px 9px;font-size:12.5px" onchange="KnowledgeUI.stuLab.count=Number(this.value)">
-              <option value="5" ${lab.count === 5 ? 'selected' : ''}>5 items</option>
-              <option value="6" ${lab.count === 6 ? 'selected' : ''}>6 items</option>
-              <option value="8" ${lab.count === 8 ? 'selected' : ''}>8 items</option>
-              <option value="10" ${lab.count === 10 ? 'selected' : ''}>10 items</option>
-            </select>
-          </div>
-
-          <input type="file" id="stu-lab-file-in" class="hidden" accept=".pdf,.txt,.md,image/*,application/pdf,text/plain" multiple onchange="KnowledgeUI.handleStuLabFiles(this.files, this)" />
-          <input type="file" id="stu-lab-cam-in" class="hidden" accept="image/*" capture="environment" onchange="KnowledgeUI.handleStuLabFiles(this.files, this)" />
-
-          ${filesChips ? `<div class="stu-files-strip">${filesChips}</div>` : ''}
-
-          <textarea id="stu-lab-text" class="textarea" style="min-height:66px;margin-top:8px;margin-bottom:10px" placeholder="अभ्यासाचा विषय किंवा नोट्स इथे लिहा/पेस्ट करा (उदा. Photosynthesis, English Tenses, Indian Constitution)..." oninput="KnowledgeUI.stuLab.sourceText=this.value">${MD.escapeHtml(lab.sourceText || '')}</textarea>
-
-          ${lab.generating
-            ? `<div style="text-align:center;padding:10px;font-size:13.5px;color:var(--accent)">
-                 अभ्यास साहित्य वाचून प्रश्न/कार्ड्स तयार करत आहे...
-                 <div class="typing-dots"><span></span><span></span><span></span></div>
-               </div>`
-            : `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
-                 <button type="button" class="btn btn-primary btn-sm" onclick="KnowledgeUI.generateStudentStudy('quiz')">
-                   <i data-lucide="list-checks" style="width:15px;height:15px"></i> Generate MCQ Quiz
-                 </button>
-                 <button type="button" class="btn btn-secondary btn-sm" onclick="KnowledgeUI.generateStudentStudy('flashcards')">
-                   <i data-lucide="layers" style="width:15px;height:15px"></i> Flip Flashcards
-                 </button>
-               </div>`
-          }
+          <div class="studio-hero-title stu-gem-title">Level up your studying</div>
         </div>
 
         <div class="stu-cards-scroll">
@@ -2698,11 +2853,11 @@ ${goal}`;
       </div>
 
       <div class="prompt-dock" style="background:transparent">
-        <div class="prompt-capsule studio-capsule">
-          <button type="button" class="icon-btn sm" title="Upload PDF / Photo" onclick="document.getElementById('stu-lab-file-in')?.click()"><i data-lucide="plus"></i></button>
-          <textarea id="student-topic-input" class="prompt-textarea" rows="1" placeholder="Ask Lavanya to teach any topic..." oninput="KnowledgeUI.syncStudentPromptBtn(this)" onkeydown="if(event.key==='Enter'&&!event.shiftKey&&window.innerWidth>=768){event.preventDefault();KnowledgeUI.startGuidedTopic();}"></textarea>
+        <div class="prompt-capsule stu-gem-capsule">
+          <button type="button" class="icon-btn prompt-plus-btn" title="Add tools &amp; files" onclick="ChatUI.openToolsSheet()"><i data-lucide="plus"></i></button>
+          <textarea id="student-topic-input" class="prompt-textarea" rows="1" placeholder="Ask Lavanya" oninput="KnowledgeUI.syncStudentPromptBtn(this)" onkeydown="if(event.key==='Enter'&&!event.shiftKey&&window.innerWidth>=768){event.preventDefault();KnowledgeUI.startGuidedTopic();}"></textarea>
           <button type="button" class="icon-btn sm" title="Voice input" onclick="KnowledgeUI.toggleStudentMic()"><i data-lucide="mic"></i></button>
-          <button type="button" class="prompt-send-btn live-idle" id="btn-stu-primary" data-mode="live" title="Live Voice / Start Studying" onclick="KnowledgeUI.handleStudentPrimaryAction()">
+          <button type="button" class="prompt-send-btn live-idle" id="btn-stu-primary" data-mode="live" title="Live Voice" onclick="KnowledgeUI.handleStudentPrimaryAction()">
             <i data-lucide="audio-lines"></i>
           </button>
         </div>
@@ -3051,51 +3206,42 @@ Return ONLY a valid JSON object (no markdown fences, no commentary) with this ex
 
   handleStudentCard(action) {
     if (action === 'upload') {
-      document.getElementById('stu-lab-file-in')?.click();
+      App.newChat();
+      setTimeout(() => ChatUI.sendMessage('Create a study notebook to help me get organized for class'), 80);
       return;
     }
     if (action === 'live') {
-      if (typeof LiveVoice !== 'undefined') LiveVoice.open();
-      else App.toast('Live Voice उपलब्ध नाही.');
+      if (typeof LiveVoice !== 'undefined') LiveVoice.open({ autoStart: true });
+      else App.toast('Live Voice unavailable');
       return;
     }
-    if (action === 'quiz' || action === 'flashcards') {
-      const ta = document.getElementById('stu-lab-text');
-      if (ta) {
-        ta.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        ta.focus();
-      }
-      App.toast(action === 'quiz' ? 'PDF/फोटो जोडा किंवा विषय लिहून "Generate MCQ Quiz" दाबा!' : 'PDF/फोटो जोडा किंवा विषय लिहून "Flip Flashcards" दाबा!');
+    if (action === 'explore') {
+      this._immCategory = 'All';
+      this.stuLab.activeView = 'explorations';
+      if (typeof App !== 'undefined' && App._pushHistory) App._pushHistory('students:explorations');
+      this.renderStudents();
       return;
     }
-    const prompts = {
-      explore: {
-        title: 'Immersive Exploration',
-        placeholder: 'कोणत्या विषयाचा खोलवर (First-Principles) अभ्यास करायचा आहे?',
-        build: (t) => `Give me an immersive, visual first-principles exploration of "${t}". Use vivid real-world analogies, a clear breakdown of the underlying mechanism, and end with 2 thought-provoking follow-up paths I can explore next.`
-      },
-      guided: {
-        title: 'Guided Learning',
-        placeholder: 'आज कोणती संकल्पना स्टेप-बाय-स्टेप शिकायची आहे?',
-        build: (t) => `Teach me "${t}" in Guided Learning mode: show a short 4-step roadmap first, then teach ONLY Step 1 with a simple everyday example and ask me one quick check-in question before moving to Step 2.`
-      }
-    };
-    const cfg = prompts[action];
-    if (!cfg) return;
-    App.openModal(cfg.title, `
-      <div class="field">
-        <label>${cfg.placeholder}</label>
-        <input id="stu-card-topic" class="input" placeholder="विषय लिहा..." onkeydown="if(event.key==='Enter')KnowledgeUI.submitStudentCardModal('${action}')" />
-      </div>
-      <button class="btn btn-primary btn-block" onclick="KnowledgeUI.submitStudentCardModal('${action}')">Start</button>
-    `);
-    this._activeStuCardBuild = cfg.build;
-    setTimeout(() => document.getElementById('stu-card-topic')?.focus(), 50);
+    if (action === 'quiz') {
+      App.newChat();
+      setTimeout(() => ChatUI.sendMessage('Quiz me on the topic or material I provide'), 80);
+      return;
+    }
+    if (action === 'flashcards') {
+      App.newChat();
+      setTimeout(() => ChatUI.sendMessage('Create flashcards based on the upload or topic that I provide'), 80);
+      return;
+    }
+    if (action === 'guided') {
+      App.newChat({ mode: 'guided' });
+      setTimeout(() => ChatUI.sendMessage('Help me learn'), 80);
+      return;
+    }
   },
 
   submitStudentCardModal(action) {
     const topic = document.getElementById('stu-card-topic')?.value.trim();
-    if (!topic) return App.toast('आधी विषय लिहा.');
+    if (!topic) return App.toast('Enter a topic first.');
     App.closeModal();
     const prompt = typeof this._activeStuCardBuild === 'function' ? this._activeStuCardBuild(topic) : topic;
     this.launchGuidedPrompt(prompt);
@@ -3106,8 +3252,8 @@ Return ONLY a valid JSON object (no markdown fences, no commentary) with this ex
     if (!nb) return;
     App.openModal(`Study goal — ${nb.title}`, `
       <div class="field">
-        <label>या नोटबुकसाठी तुमचं अभ्यासाचं उद्दिष्ट (Study Goal) सेट करा</label>
-        <input id="stu-goal-input" class="input" value="${MD.escapeHtml(nb.studyGoal || '')}" placeholder="उदा. दररोज १५ नवीन शब्द आणि १ क्विझ पूर्ण करणे" onkeydown="if(event.key==='Enter')KnowledgeUI.saveStudyGoal('${nb.id}')" />
+        <label>Set a study goal for this notebook</label>
+        <input id="stu-goal-input" class="input" value="${MD.escapeHtml(nb.studyGoal || '')}" placeholder="e.g. Review 15 words and 1 quiz daily" onkeydown="if(event.key==='Enter')KnowledgeUI.saveStudyGoal('${nb.id}')" />
       </div>
       <div style="display:flex;gap:8px">
         <button class="btn btn-primary" style="flex:1" onclick="KnowledgeUI.saveStudyGoal('${nb.id}')">Save Goal</button>
@@ -3125,7 +3271,7 @@ Return ONLY a valid JSON object (no markdown fences, no commentary) with this ex
     Store.save();
     App.closeModal();
     this.renderStudents();
-    App.toast(nb.studyGoal ? 'Study goal सेव्ह झालं!' : 'Study goal काढलं');
+    App.toast(nb.studyGoal ? 'Study goal saved' : 'Study goal cleared');
   },
 
   syncStudentPromptBtn(el) {
@@ -3151,17 +3297,17 @@ Return ONLY a valid JSON object (no markdown fences, no commentary) with this ex
     if (topic) {
       this.startGuidedTopic();
     } else if (typeof LiveVoice !== 'undefined') {
-      LiveVoice.open();
+      LiveVoice.open({ autoStart: true });
     }
   },
 
   toggleStudentMic() {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SR) return App.toast('Voice input या ब्राउझरमध्ये उपलब्ध नाही.');
+    if (!SR) return App.toast('Voice input unavailable');
     const rec = new SR();
     rec.lang = Store.state.settings.voice.sttLang || 'mr-IN';
     rec.interimResults = false;
-    rec.onstart = () => App.toast('ऐकत आहे (Listening)...');
+    rec.onstart = () => App.toast('Listening...', 1800);
     rec.onresult = (ev) => {
       const text = ev.results?.[0]?.[0]?.transcript || '';
       const inp = document.getElementById('student-topic-input');
@@ -3170,14 +3316,14 @@ Return ONLY a valid JSON object (no markdown fences, no commentary) with this ex
         this.syncStudentPromptBtn(inp);
       }
     };
-    rec.onerror = () => App.toast('माईक एरर — परवानगी तपासा.');
+    rec.onerror = () => App.toast('Mic permission needed');
     try { rec.start(); } catch (_) {}
   },
 
   startGuidedTopic() {
     const topic = document.getElementById('student-topic-input')?.value.trim();
-    if (!topic) return App.toast('अभ्यासाचा विषय लिहा.');
-    this.launchGuidedPrompt(`Teach me "${topic}" in Guided Learning mode: break it into a short structured roadmap, explain Step 1 clearly with a simple everyday example, and check my understanding before moving to Step 2.`);
+    if (!topic) return;
+    this.launchGuidedPrompt(topic);
   },
 
   launchGuidedPrompt(prompt) {
