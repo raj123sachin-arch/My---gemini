@@ -4280,16 +4280,94 @@ button {
   color: #e8eaed;
 }
 
-/* ===== GEMINI-STYLE FULL-SCREEN IN-APP CAMERA (v70) ===== */
-.cam-fs-wrap {
+/* ===== GEMINI-STYLE ROUNDED CAMERA SHEET & CLEAN PHOTO THUMBS (v71) ===== */
+.pending-img-thumb {
   position: relative;
-  width: 100%;
-  height: 100%;
-  min-height: 100dvh;
-  background: #000000;
-  overflow: hidden;
+  width: 64px;
+  height: 64px;
+  border-radius: 14px;
+  overflow: visible;
+  flex-shrink: 0;
+}
+.pending-img-thumb img {
+  width: 64px;
+  height: 64px;
+  border-radius: 14px;
+  object-fit: cover;
+  display: block;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  cursor: pointer;
+}
+.pending-img-thumb.marked img {
+  border-color: #8ab4f8;
+}
+.pending-img-remove {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #282a2d;
+  border: 1.5px solid #000000;
+  color: #e8eaed;
+  font-size: 14px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 2;
+}
+.pending-img-edit {
+  position: absolute;
+  left: 4px;
+  bottom: 4px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.62);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  backdrop-filter: blur(4px);
+}
+.pending-img-edit svg {
+  width: 11px;
+  height: 11px;
+  stroke-width: 2px;
+}
+
+.cam-sheet-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.44);
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
   user-select: none;
   -webkit-user-select: none;
+}
+.cam-sheet-card {
+  position: relative;
+  width: 100%;
+  max-width: 640px;
+  height: 69dvh;
+  background: #000000;
+  border-radius: 28px 28px 0 0;
+  overflow: hidden;
+  box-shadow: 0 -10px 36px rgba(0, 0, 0, 0.65);
+  transition: height 0.24s cubic-bezier(0.22, 1, 0.36, 1), border-radius 0.24s ease;
+  animation: camSheetSlideUp 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.cam-sheet-card.expanded {
+  height: 100dvh;
+  border-radius: 0;
+}
+@keyframes camSheetSlideUp {
+  from { transform: translateY(100%); }
+  to { transform: translateY(0); }
 }
 .cam-fs-video {
   position: absolute;
@@ -4309,42 +4387,59 @@ button {
   background: #ffffff;
   opacity: 0;
   pointer-events: none;
-  z-index: 6;
+  z-index: 8;
   transition: opacity 0.12s ease;
 }
 .cam-fs-flash.on {
   opacity: 0.72;
 }
-.cam-fs-top {
+.cam-sheet-handle-zone {
   position: absolute;
   top: 0;
   left: 0;
   right: 0;
-  z-index: 4;
+  height: 36px;
+  z-index: 5;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: calc(14px + env(safe-area-inset-top)) 18px 28px;
-  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.62) 0%, transparent 100%);
+  justify-content: center;
+  cursor: pointer;
+}
+.cam-sheet-pill {
+  width: 40px;
+  height: 4px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.58);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+}
+.cam-right-stack {
+  position: absolute;
+  right: 20px;
+  bottom: calc(108px + env(safe-area-inset-bottom));
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
 }
 .cam-fs-bottom {
   position: absolute;
   left: 0;
   right: 0;
   bottom: 0;
-  z-index: 4;
+  z-index: 5;
   display: flex;
   align-items: center;
-  justify-content: space-around;
-  padding: 32px 24px calc(26px + env(safe-area-inset-bottom));
-  background: linear-gradient(to top, rgba(0, 0, 0, 0.78) 0%, rgba(0, 0, 0, 0.34) 60%, transparent 100%);
+  justify-content: space-between;
+  padding: 24px 20px calc(22px + env(safe-area-inset-bottom));
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.56) 0%, transparent 100%);
 }
 .cam-fs-circle {
   width: 46px;
   height: 46px;
   border-radius: 50%;
-  background: rgba(24, 26, 30, 0.56);
-  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(22, 24, 28, 0.58);
+  border: 1px solid rgba(255, 255, 255, 0.14);
   color: #ffffff;
   display: inline-flex;
   align-items: center;
@@ -4358,51 +4453,64 @@ button {
   background: rgba(255, 255, 255, 0.22);
 }
 .cam-fs-circle.active {
-  background: rgba(251, 188, 4, 0.26);
-  border-color: rgba(251, 188, 4, 0.7);
+  background: rgba(251, 188, 4, 0.28);
+  border-color: rgba(251, 188, 4, 0.72);
   color: #fdd663;
 }
 .cam-fs-circle svg {
   width: 21px;
   height: 21px;
-  stroke-width: 1.65px;
+  stroke-width: 1.75px;
 }
-.cam-fs-side-btn {
-  display: inline-flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  background: transparent;
-  color: #ffffff;
-  min-width: 60px;
-}
-.cam-fs-side-lbl {
-  font-size: 12px;
-  font-weight: 400;
-  letter-spacing: 0.01em;
-  color: rgba(255, 255, 255, 0.86);
-  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.65);
-}
-.cam-fs-shutter {
-  width: 74px;
-  height: 74px;
-  border-radius: 50%;
-  background: transparent;
-  border: 3.5px solid #ffffff;
-  padding: 4px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.45);
-  transition: transform 0.12s ease;
-}
-.cam-fs-shutter:active {
-  transform: scale(0.92);
-}
-.cam-fs-shutter-inner {
-  width: 100%;
-  height: 100%;
+.cam-gem-shutter {
+  width: 68px;
+  height: 68px;
   border-radius: 50%;
   background: #ffffff;
-  display: block;
+  border: none;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.42);
+  transition: transform 0.12s ease, opacity 0.12s ease;
+}
+.cam-gem-shutter:active {
+  transform: scale(0.9);
+  opacity: 0.9;
+}
+.cam-more-pop {
+  position: absolute;
+  right: 20px;
+  bottom: calc(92px + env(safe-area-inset-bottom));
+  z-index: 7;
+  width: 186px;
+  background: rgba(28, 30, 34, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 16px;
+  padding: 6px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.cam-more-opt {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 11px;
+  background: transparent;
+  color: #e8eaed;
+  font-size: 14px;
+  font-weight: 400;
+  text-align: left;
+}
+.cam-more-opt:active {
+  background: rgba(255, 255, 255, 0.1);
+}
+.cam-more-opt svg {
+  width: 17px;
+  height: 17px;
+  stroke-width: 1.65px;
+  color: #c4c7c5;
 }

@@ -1486,23 +1486,25 @@ const ChatUI = {
 
     const attStrip = this.pendingAttachments.length > 0
       ? `<div class="pending-attachments">
-          ${this.pendingAttachments.map((a) => `
-            <div class="pending-chip">
-              ${a.kind === 'image'
-                ? `<img src="${a.dataUrl}" alt="" style="cursor:pointer" title="Tap to Draw / Markup" onclick="ProTools.openPhotoMarkup('${a.id}')">`
-                : `<i data-lucide="${a.kind === 'large' ? 'cloud-upload' : 'file-text'}" style="width:16px;height:16px;flex-shrink:0;${a.kind === 'large' ? 'color:#34a853' : ''}"></i>`}
-              <span>${MD.escapeHtml(a.name)}${a.sizeLabel ? ` (${a.sizeLabel})` : ''}</span>
-              ${a.kind === 'image'
-                ? `<button type="button" class="pending-markup-btn ${a.annotated ? 'marked' : ''}" title="Draw / Circle on photo" onclick="ProTools.openPhotoMarkup('${a.id}')">${a.annotated ? '✓ Marked' : '✏️ Draw'}</button>`
-                : ''}
-              <button class="pending-remove" onclick="ChatUI.removeAttachment('${a.id}')">&times;</button>
-            </div>
-          `).join('')}
+          ${this.pendingAttachments.map((a) => a.kind === 'image'
+            ? `<div class="pending-img-thumb ${a.annotated ? 'marked' : ''}">
+                 <img src="${a.dataUrl}" alt="Photo" title="Tap to Draw / Markup" onclick="ProTools.openPhotoMarkup('${a.id}')">
+                 <button type="button" class="pending-img-edit" title="Draw / Markup" onclick="ProTools.openPhotoMarkup('${a.id}')">
+                   <i data-lucide="${a.annotated ? 'check' : 'pencil'}"></i>
+                 </button>
+                 <button type="button" class="pending-img-remove" title="Remove photo" onclick="ChatUI.removeAttachment('${a.id}')">&times;</button>
+               </div>`
+            : `<div class="pending-chip">
+                 <i data-lucide="${a.kind === 'large' ? 'cloud-upload' : 'file-text'}" style="width:16px;height:16px;flex-shrink:0;${a.kind === 'large' ? 'color:#34a853' : ''}"></i>
+                 <span>${MD.escapeHtml(a.name)}${a.sizeLabel ? ` (${a.sizeLabel})` : ''}</span>
+                 <button class="pending-remove" onclick="ChatUI.removeAttachment('${a.id}')">&times;</button>
+               </div>`
+          ).join('')}
         </div>`
       : '';
 
     const isToolCard = this.activeToolMode === 'canvas' || this.activeToolMode === 'research' || this.activeToolMode === 'guided';
-    const homeTabsHtml = (isHome && !this.isTempChat && !isToolCard)
+    const homeTabsHtml = (isHome && !this.isTempChat && !isToolCard && this.pendingAttachments.length === 0)
       ? `<div class="gem-mode-tabs">
            <button type="button" class="gem-mode-tab ${this.homeTab === 'chat' ? 'active' : ''}" onclick="ChatUI.setHomeTab('chat')">Chat</button>
            <button type="button" class="gem-mode-tab ${this.homeTab === 'task' ? 'active' : ''}" onclick="ChatUI.setHomeTab('task')">Task</button>
@@ -2899,6 +2901,8 @@ ${prevText}` }] }],
   },
 
   _cameraTorchOn: false,
+  _cameraExpanded: false,
+  _camDragStartY: null,
 
   async openLiveCamera() {
     App.closeAllSheets();
@@ -2907,44 +2911,109 @@ ${prevText}` }] }],
       return;
     }
     this._cameraTorchOn = false;
+    this._cameraExpanded = false;
 
     App.openFullscreenModal(`
-      <div class="cam-fs-wrap" onclick="event.stopPropagation()">
-        <video id="live-cam-video" class="cam-fs-video ${this.cameraFacing === 'user' ? 'mirrored' : ''}" autoplay playsinline muted></video>
-        <div id="cam-fs-flash" class="cam-fs-flash" aria-hidden="true"></div>
+      <div id="cam-sheet-overlay" class="cam-sheet-overlay" onclick="App.closeModal()">
+        <div id="cam-sheet-card" class="cam-sheet-card" onclick="event.stopPropagation();ChatUI.closeCameraMoreMenu()">
+          <video id="live-cam-video" class="cam-fs-video ${this.cameraFacing === 'user' ? 'mirrored' : ''}" autoplay playsinline muted></video>
+          <div id="cam-fs-flash" class="cam-fs-flash" aria-hidden="true"></div>
 
-        <div class="cam-fs-top">
-          <button type="button" class="cam-fs-circle" title="Close camera" onclick="App.closeModal()">
-            <i data-lucide="x"></i>
-          </button>
-          <button type="button" id="cam-fs-torch-btn" class="cam-fs-circle hidden" title="Flash" onclick="ChatUI.toggleCameraTorch()">
-            <i data-lucide="zap-off"></i>
-          </button>
-        </div>
+          <div class="cam-sheet-handle-zone"
+               onclick="ChatUI.toggleCameraExpand(event)"
+               ontouchstart="ChatUI._onCamDragStart(event)"
+               ontouchend="ChatUI._onCamDragEnd(event)">
+            <div class="cam-sheet-pill"></div>
+          </div>
 
-        <div class="cam-fs-bottom">
-          <button type="button" class="cam-fs-side-btn" title="Flip camera" onclick="ChatUI.flipCamera()">
-            <span class="cam-fs-circle"><i data-lucide="refresh-cw"></i></span>
-            <span class="cam-fs-side-lbl">Flip</span>
-          </button>
+          <div class="cam-right-stack">
+            <button type="button" id="cam-fs-torch-btn" class="cam-fs-circle ${this.cameraFacing === 'user' ? 'hidden' : ''}" title="Flash" onclick="event.stopPropagation();ChatUI.toggleCameraTorch()">
+              <i data-lucide="zap-off"></i>
+            </button>
+            <button type="button" class="cam-fs-circle" title="Flip camera" onclick="event.stopPropagation();ChatUI.flipCamera()">
+              <i data-lucide="refresh-cw"></i>
+            </button>
+          </div>
 
-          <button type="button" class="cam-fs-shutter" title="Capture photo" onclick="ChatUI.captureCameraPhoto()">
-            <span class="cam-fs-shutter-inner"></span>
-          </button>
+          <div id="cam-more-pop" class="cam-more-pop hidden" onclick="event.stopPropagation()">
+            <button type="button" class="cam-more-opt" onclick="ChatUI.useNativeCameraFallback()">
+              <i data-lucide="aperture"></i><span>Device Camera</span>
+            </button>
+            <button type="button" class="cam-more-opt" onclick="ChatUI.openGalleryFromCamera()">
+              <i data-lucide="image"></i><span>Gallery</span>
+            </button>
+            <button type="button" class="cam-more-opt" onclick="ChatUI.toggleCameraExpand(event);ChatUI.closeCameraMoreMenu()">
+              <i data-lucide="maximize-2"></i><span id="cam-expand-lbl">Full screen</span>
+            </button>
+          </div>
 
-          <button type="button" class="cam-fs-side-btn" title="Open Device Camera" onclick="ChatUI.useNativeCameraFallback()">
-            <span class="cam-fs-circle"><i data-lucide="aperture"></i></span>
-            <span class="cam-fs-side-lbl">Device</span>
-          </button>
+          <div class="cam-fs-bottom">
+            <button type="button" class="cam-fs-circle" title="Close camera" onclick="event.stopPropagation();App.closeModal()">
+              <i data-lucide="chevron-left"></i>
+            </button>
+
+            <button type="button" class="cam-gem-shutter" title="Capture photo" onclick="event.stopPropagation();ChatUI.captureCameraPhoto()"></button>
+
+            <button type="button" class="cam-fs-circle" title="More options" onclick="event.stopPropagation();ChatUI.toggleCameraMoreMenu()">
+              <i data-lucide="more-horizontal"></i>
+            </button>
+          </div>
         </div>
       </div>
     `);
 
+    const root = document.getElementById('modal-root');
+    if (root) root.style.background = 'transparent';
+
     await this._startCameraStream();
   },
 
+  _onCamDragStart(e) {
+    if (e?.touches?.[0]) this._camDragStartY = e.touches[0].clientY;
+  },
+
+  _onCamDragEnd(e) {
+    if (this._camDragStartY === null) return;
+    const endY = e?.changedTouches?.[0]?.clientY;
+    const dy = typeof endY === 'number' ? endY - this._camDragStartY : 0;
+    this._camDragStartY = null;
+    if (dy > 55) {
+      if (this._cameraExpanded) {
+        this.toggleCameraExpand();
+      } else {
+        App.closeModal();
+      }
+    } else if (dy < -45 && !this._cameraExpanded) {
+      this.toggleCameraExpand();
+    }
+  },
+
+  toggleCameraExpand(e = null) {
+    if (e) e.stopPropagation();
+    this._cameraExpanded = !this._cameraExpanded;
+    const card = document.getElementById('cam-sheet-card');
+    if (card) card.classList.toggle('expanded', this._cameraExpanded);
+    const lbl = document.getElementById('cam-expand-lbl');
+    if (lbl) lbl.textContent = this._cameraExpanded ? 'Compact view' : 'Full screen';
+  },
+
+  toggleCameraMoreMenu() {
+    const pop = document.getElementById('cam-more-pop');
+    if (pop) pop.classList.toggle('hidden');
+  },
+
+  closeCameraMoreMenu() {
+    const pop = document.getElementById('cam-more-pop');
+    if (pop) pop.classList.add('hidden');
+  },
+
+  openGalleryFromCamera() {
+    App.closeModal();
+    document.getElementById('input-photos')?.click();
+  },
+
   async _startCameraStream() {
-    this.stopCameraStream();
+    this.stopCameraStream(false);
     try {
       try {
         this.cameraStream = await navigator.mediaDevices.getUserMedia({
@@ -2968,13 +3037,11 @@ ${prevText}` }] }],
         vid.classList.toggle('mirrored', this.cameraFacing === 'user');
       }
 
-      // Show Flash/Torch button only if hardware track supports torch
+      // Always show Flash button on rear camera (matches Gemini right-side stack)
       const torchBtn = document.getElementById('cam-fs-torch-btn');
       if (torchBtn) {
-        const track = this.cameraStream.getVideoTracks()[0];
-        const caps = (track && typeof track.getCapabilities === 'function') ? track.getCapabilities() : null;
-        const hasTorch = Boolean(caps && caps.torch && this.cameraFacing === 'environment');
-        torchBtn.classList.toggle('hidden', !hasTorch);
+        const isRear = this.cameraFacing === 'environment';
+        torchBtn.classList.toggle('hidden', !isRear);
         torchBtn.classList.remove('active');
         torchBtn.innerHTML = '<i data-lucide="zap-off"></i>';
         App.refreshIcons();
@@ -2988,7 +3055,10 @@ ${prevText}` }] }],
   async toggleCameraTorch() {
     if (!this.cameraStream) return;
     const track = this.cameraStream.getVideoTracks()[0];
-    if (!track || typeof track.applyConstraints !== 'function') return;
+    if (!track || typeof track.applyConstraints !== 'function') {
+      App.toast('या कॅमेऱ्यात Flash समर्थित नाही');
+      return;
+    }
     const next = !this._cameraTorchOn;
     try {
       await track.applyConstraints({ advanced: [{ torch: next }] });
@@ -3000,12 +3070,16 @@ ${prevText}` }] }],
         App.refreshIcons();
       }
     } catch (_) {
-      App.toast('Flash not supported here');
+      App.toast('या वेब कॅमेऱ्यात Flash नाही — ... मधून Device Camera वापरा');
     }
   },
 
-  stopCameraStream() {
+  stopCameraStream(resetRootBg = true) {
     this._cameraTorchOn = false;
+    if (resetRootBg) {
+      const root = document.getElementById('modal-root');
+      if (root) root.style.background = '';
+    }
     if (this.cameraStream) {
       this.cameraStream.getTracks().forEach((t) => t.stop());
       this.cameraStream = null;
