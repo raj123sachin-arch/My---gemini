@@ -2350,6 +2350,310 @@ const GeminiAPI = {
     throw lastErr || new Error('इमेज तयार होऊ शकली नाही — सध्याच्या Free API Key वर इमेज मॉडेल समर्थित नाही किंवा Billing आवश्यक आहे.');
   },
 
+  _base64ToBlob(b64, mimeType = 'application/octet-stream') {
+    const clean = String(b64 || '').replace(/\s+/g, '');
+    const bin = atob(clean);
+    const len = bin.length;
+    const bytes = new Uint8Array(len);
+    for (let i = 0; i < len; i++) bytes[i] = bin.charCodeAt(i);
+    return new Blob([bytes], { type: mimeType });
+  },
+
+  _extractInteractionOutputs(data, wantKind) {
+    const blocks = [];
+    if (Array.isArray(data?.steps)) {
+      for (const st of data.steps) {
+        if (Array.isArray(st?.content)) blocks.push(...st.content);
+        if (Array.isArray(st?.outputs)) blocks.push(...st.outputs);
+      }
+    }
+    if (Array.isArray(data?.outputs)) blocks.push(...data.outputs);
+    if (data?.output_video) blocks.push({ type: 'video', ...data.output_video });
+    if (data?.output_audio) blocks.push({ type: 'audio', ...data.output_audio });
+
+    let mediaBlock = null;
+    const textParts = [];
+    for (const b of blocks) {
+      if (!b || typeof b !== 'object') continue;
+      const t = String(b.type || '').toLowerCase();
+      const mt = String(b.mime_type || b.mimeType || '').toLowerCase();
+      if (t === wantKind || mt.startsWith(`${wantKind}/`)) {
+        if (b.data || b.uri) mediaBlock = b;
+      } else if (t === 'text' && typeof b.text === 'string' && b.text.trim()) {
+        textParts.push(b.text.trim());
+      }
+    }
+    return { mediaBlock, text: textParts.join('\n\n') };
+  },
+
+  async _downloadInteractionUri(uri, apiKey, fallbackMime, signal = null) {
+    const headers = { 'x-goog-api-key': apiKey };
+    let dlUrl = String(uri || '');
+    if (!dlUrl.includes('alt=media') && dlUrl.includes('/files/')) {
+      dlUrl += (dlUrl.includes('?') ? '&' : '?') + 'alt=media';
+    }
+    const res = await fetch(dlUrl, { method: 'GET', headers, signal });
+    if (!res.ok) throw new Error(`Media download failed (HTTP ${res.status})`);
+    const rawBlob = await res.blob();
+    if (!rawBlob || rawBlob.size < 256) throw new Error('Downloaded media file was empty');
+    const finalMime = (rawBlob.type && !rawBlob.type.includes('octet-stream')) ? rawBlob.type : fallbackMime;
+    return finalMime === rawBlob.type ? rawBlob : new Blob([rawBlob], { type: finalMime });
+  },
+
+  async _callInteractionsApi(apiKey, payload, opts = {}) {
+    const url = 'https://generativelanguage.googleapis.com/v1beta/interactions';
+    const headers = {
+      'Content-Type': 'application/json',
+      'x-goog-api-key': apiKey,
+      'Api-Revision': '2026-05-20'
+    };
+    const res = await fetch(url, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload),
+      signal: opts.signal || undefined
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const msg = data?.error?.message || data?.errors?.[0]?.message || `HTTP ${res.status}`;
+      const err = new Error(msg);
+      err.status = res.status;
+      throw err;
+    }
+
+    let cur = data;
+    const interactionId = cur?.id || '';
+    let polls = 0;
+    while (
+      interactionId &&
+      ['in_progress', 'queued', 'pending'].includes(String(cur?.status || '').toLowerCase()) &&
+      polls < 75
+    ) {
+      polls += 1;
+      if (typeof opts.onProgress === 'function') {
+        opts.onProgress(polls);
+      }
+      await new Promise((resolve, reject) => {
+        const tm = setTimeout(resolve, 4000);
+        if (opts.signal) {
+          if (opts.signal.aborted) {
+            clearTimeout(tm);
+            const ab = new Error('Aborted');
+            ab.name = 'AbortError';
+            reject(ab);
+            return;
+          }
+          opts.signal.addEventListener('abort', () => {
+            clearTimeout(tm);
+            const ab = new Error('Aborted');
+            ab.name = 'AbortError';
+            reject(ab);
+          }, { once: true });
+        }
+      });
+      const pollRes = await fetch(`${url}/${encodeURIComponent(interactionId)}`, {
+        method: 'GET',
+        headers: { 'x-goog-api-key': apiKey, 'Api-Revision': '2026-05-20' },
+        signal: opts.signal || undefined
+      });
+      const pollData = await pollRes.json().catch(() => ({}));
+      if (!pollRes.ok) {
+        const pMsg = pollData?.error?.message || `Polling error HTTP ${pollRes.status}`;
+        const pErr = new Error(pMsg);
+        pErr.status = pollRes.status;
+        throw pErr;
+      }
+      cur = pollData;
+    }
+
+    const finalStatus = String(cur?.status || '').toLowerCase();
+    if (finalStatus === 'failed' || finalStatus === 'cancelled') {
+      const failMsg = cur?.errors?.[0]?.message || cur?.error?.message || `Generation ${finalStatus}`;
+      throw new Error(failMsg);
+    }
+    return cur;
+  },
+
+  async generateVideo(prompt, refImages = [], opts = {}) {
+    const keys = this.getOrderedKeys();
+    if (keys.length === 0) throw new Error('NO_API_KEY');
+
+    const validDurs = ['5s', '10s', '15s'];
+    let duration = validDurs.includes(opts.duration) ? opts.duration : '5s';
+    const aspectRatio = opts.aspectRatio === '9:16' ? '9:16' : '16:9';
+    const validRes = ['360p', '720p', '1080p'];
+    const resolution = validRes.includes(opts.resolution) ? opts.resolution : '720p';
+
+    const imgs = (Array.isArray(refImages) ? refImages : (refImages ? [refImages] : []))
+      .filter((im) => im && im.base64)
+      .slice(0, 6);
+    if (imgs.length === 2 && duration === '15s') {
+      duration = '10s';
+    }
+
+    let inputPayload = String(prompt || '').trim();
+    if (imgs.length > 0) {
+      inputPayload = [
+        ...imgs.map((im) => ({
+          type: 'image',
+          mime_type: im.mimeType || 'image/jpeg',
+          data: im.base64
+        })),
+        { type: 'text', text: inputPayload || 'Animate this photo smoothly with natural motion and matching ambient audio.' }
+      ];
+    }
+
+    const payload = {
+      model: 'gemini-omni-1.2-flash',
+      input: inputPayload,
+      background: true,
+      response_format: {
+        type: 'video',
+        duration,
+        aspect_ratio: aspectRatio,
+        resolution
+      }
+    };
+    if (imgs.length > 0) {
+      payload.generation_config = {
+        video_config: { task: imgs.length <= 2 ? 'image_to_video' : 'reference_to_video' }
+      };
+    }
+    if (opts.previousInteractionId) {
+      payload.previous_interaction_id = opts.previousInteractionId;
+    }
+
+    let lastErr = null;
+    let billingErr = null;
+    for (let i = 0; i < keys.length; i++) {
+      const { key } = keys[i];
+      try {
+        const resData = await this._callInteractionsApi(key, payload, {
+          signal: opts.signal,
+          onProgress: (pollN) => {
+            if (typeof opts.onProgress === 'function') {
+              opts.onProgress(`Rendering ${duration} ${resolution} video (${pollN * 4}s)...`);
+            }
+          }
+        });
+        const { mediaBlock, text } = this._extractInteractionOutputs(resData, 'video');
+        if (!mediaBlock) {
+          throw new Error(text || 'व्हिडिओ आउटपुट मिळाले नाही (safety filter किंवा रिकामे उत्तर).');
+        }
+        const mimeType = mediaBlock.mime_type || mediaBlock.mimeType || 'video/mp4';
+        const blob = mediaBlock.data
+          ? this._base64ToBlob(mediaBlock.data, mimeType)
+          : await this._downloadInteractionUri(mediaBlock.uri, key, mimeType, opts.signal);
+        return {
+          blob,
+          mimeType,
+          interactionId: resData?.id || '',
+          caption: text || '',
+          duration,
+          aspectRatio,
+          resolution,
+          model: 'gemini-omni-1.2-flash'
+        };
+      } catch (err) {
+        if (err?.name === 'AbortError') throw err;
+        const low = String(err?.message || '').toLowerCase();
+        if (err?.status === 429 || err?.status === 402 || low.includes('quota') || low.includes('billing') || low.includes('paid') || low.includes('tier')) {
+          billingErr = err;
+          lastErr = err;
+          continue;
+        }
+        lastErr = err;
+        break;
+      }
+    }
+    if (billingErr) {
+      throw new Error('फ्री Gemini API Key वर व्हिडिओ जनरेशन (Gemini Omni 1.2 Flash) उपलब्ध नाही — त्यासाठी Paid Gemini API Billing आवश्यक आहे.');
+    }
+    throw lastErr || new Error('व्हिडिओ तयार होऊ शकला नाही.');
+  },
+
+  async generateMusic(prompt, refImage = null, opts = {}) {
+    const keys = this.getOrderedKeys();
+    if (keys.length === 0) throw new Error('NO_API_KEY');
+
+    const isFull = opts.mode === 'full';
+    const format = opts.format === 'wav' ? 'wav' : 'mp3';
+    const modelCandidates = isFull
+      ? ['lyria-3.5', 'lyria-3-pro-preview', 'lyria-3-clip-preview']
+      : ['lyria-3-clip-preview', 'lyria-3.5'];
+
+    let inputPayload = String(prompt || '').trim();
+    if (refImage && refImage.base64) {
+      inputPayload = [
+        { type: 'image', mime_type: refImage.mimeType || 'image/jpeg', data: refImage.base64 },
+        { type: 'text', text: inputPayload || 'Compose a fitting music track inspired by this image.' }
+      ];
+    }
+
+    const responseFormat = format === 'wav'
+      ? { type: 'audio', mime_type: 'audio/wav' }
+      : { type: 'audio' };
+
+    let lastErr = null;
+    let billingErr = null;
+    for (let i = 0; i < keys.length; i++) {
+      const { key } = keys[i];
+      for (const modelName of modelCandidates) {
+        try {
+          const payload = {
+            model: modelName,
+            input: inputPayload,
+            response_format: responseFormat
+          };
+          const resData = await this._callInteractionsApi(key, payload, {
+            signal: opts.signal,
+            onProgress: (pollN) => {
+              if (typeof opts.onProgress === 'function') {
+                opts.onProgress(`Composing audio (${pollN * 4}s)...`);
+              }
+            }
+          });
+          const { mediaBlock, text } = this._extractInteractionOutputs(resData, 'audio');
+          if (!mediaBlock) {
+            throw new Error(text || 'ऑडिओ ट्रॅक मिळाला नाही (safety filter किंवा रिकामे उत्तर).');
+          }
+          const mimeType = mediaBlock.mime_type || mediaBlock.mimeType || (format === 'wav' ? 'audio/wav' : 'audio/mpeg');
+          const ext = mimeType.includes('wav') ? 'wav' : 'mp3';
+          const blob = mediaBlock.data
+            ? this._base64ToBlob(mediaBlock.data, mimeType)
+            : await this._downloadInteractionUri(mediaBlock.uri, key, mimeType, opts.signal);
+          return {
+            blob,
+            mimeType,
+            ext,
+            lyrics: text || '',
+            interactionId: resData?.id || '',
+            model: modelName,
+            mode: isFull ? 'Full Song' : '30s Clip'
+          };
+        } catch (err) {
+          if (err?.name === 'AbortError') throw err;
+          const low = String(err?.message || '').toLowerCase();
+          if (err?.status === 404 || low.includes('not found')) {
+            lastErr = err;
+            continue;
+          }
+          if (err?.status === 429 || err?.status === 402 || low.includes('quota') || low.includes('billing') || low.includes('paid') || low.includes('tier')) {
+            billingErr = err;
+            lastErr = err;
+            break;
+          }
+          lastErr = err;
+          break;
+        }
+      }
+    }
+    if (billingErr) {
+      throw new Error('फ्री Gemini API Key वर म्युझिक जनरेशन (Lyria 3.5) उपलब्ध नाही — त्यासाठी Paid Gemini API Billing आवश्यक आहे.');
+    }
+    throw lastErr || new Error('म्युझिक तयार होऊ शकले नाही.');
+  },
+
   _contentsToOpenAIMessages(contents, systemInstruction = '') {
     const messages = [];
     if (systemInstruction && systemInstruction.trim()) {

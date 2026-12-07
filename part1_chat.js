@@ -30,6 +30,12 @@ const ChatUI = {
   _lavanyaSymbolUrl: null,
   _lavanyaSymbolLoading: false,
   _researchSourcesOn: true,
+  _videoDuration: '5s',
+  _videoAspect: '16:9',
+  _videoResolution: '720p',
+  _musicMode: 'clip',
+  _musicFormat: 'mp3',
+  _blobUrlCache: {},
 
   IMAGE_STUDIO_CATEGORIES: ['All', 'Style', 'Imagine', 'Creators', 'Portrait', 'Product'],
 
@@ -370,7 +376,7 @@ const ChatUI = {
     }
     const inp = document.getElementById('chat-input');
     const hasText = Boolean((inp && inp.value || '').trim());
-    const isToolCard = this.activeToolMode === 'canvas' || this.activeToolMode === 'research' || this.activeToolMode === 'guided';
+    const isToolCard = ['canvas', 'research', 'guided', 'video', 'music'].includes(this.activeToolMode);
     if (hasText || this.pendingAttachments.length > 0) {
       this.sendMessage();
     } else if (isToolCard) {
@@ -385,7 +391,7 @@ const ChatUI = {
     if (!btn || this.isGenerating) return;
     const inp = document.getElementById('chat-input');
     const hasContent = Boolean((inp && inp.value || '').trim()) || this.pendingAttachments.length > 0;
-    const isToolCard = this.activeToolMode === 'canvas' || this.activeToolMode === 'research' || this.activeToolMode === 'guided';
+    const isToolCard = ['canvas', 'research', 'guided', 'video', 'music'].includes(this.activeToolMode);
     if (isToolCard) {
       btn.dataset.mode = 'send';
       btn.className = hasContent ? 'prompt-send-btn tool-send-active' : 'prompt-send-btn tool-send-idle';
@@ -415,6 +421,79 @@ const ChatUI = {
     this._researchSourcesOn = !this._researchSourcesOn;
     this.render();
     App.toast(this._researchSourcesOn ? 'Web sources ON' : 'Web sources OFF', 1800);
+  },
+
+  cycleVideoDuration() {
+    const order = ['5s', '10s', '15s'];
+    this._videoDuration = order[(order.indexOf(this._videoDuration) + 1) % order.length];
+    this.render();
+  },
+
+  cycleVideoAspect() {
+    this._videoAspect = this._videoAspect === '16:9' ? '9:16' : '16:9';
+    this.render();
+  },
+
+  cycleVideoResolution() {
+    const order = ['360p', '720p', '1080p'];
+    this._videoResolution = order[(order.indexOf(this._videoResolution) + 1) % order.length];
+    this.render();
+  },
+
+  toggleMusicMode() {
+    this._musicMode = this._musicMode === 'clip' ? 'full' : 'clip';
+    this.render();
+  },
+
+  toggleMusicFormat() {
+    this._musicFormat = this._musicFormat === 'mp3' ? 'wav' : 'mp3';
+    this.render();
+  },
+
+  async _getBlobUrl(blobId) {
+    if (!blobId) return '';
+    if (this._blobUrlCache[blobId]) return this._blobUrlCache[blobId];
+    try {
+      const rec = await MediaDB.get('blobs', blobId);
+      if (!rec) return '';
+      let blob = rec.blob instanceof Blob ? rec.blob : null;
+      if (!blob && rec.base64) {
+        blob = GeminiAPI._base64ToBlob(rec.base64, rec.mimeType || 'application/octet-stream');
+      }
+      if (!blob) return '';
+      const url = URL.createObjectURL(blob);
+      this._blobUrlCache[blobId] = url;
+      return url;
+    } catch (_) {
+      return '';
+    }
+  },
+
+  _hydrateChatMedia() {
+    const els = document.querySelectorAll('[data-media-blob-id]');
+    els.forEach((el) => {
+      const bid = el.getAttribute('data-media-blob-id');
+      if (!bid || el.dataset.hydrated === bid) return;
+      el.dataset.hydrated = bid;
+      this._getBlobUrl(bid).then((url) => {
+        if (!url) return;
+        if (el.tagName === 'VIDEO' || el.tagName === 'AUDIO') {
+          el.src = url;
+        }
+      });
+    });
+  },
+
+  async downloadChatMediaBlob(blobId, filename = 'lavanya-media') {
+    const url = await this._getBlobUrl(blobId);
+    if (!url) return App.toast('Media file not found in local cache');
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    App.toast(`Downloading ${filename}`);
   },
 
   _getStudioThumbUrl(styleId) {
@@ -1656,7 +1735,7 @@ const ChatUI = {
         </div>`
       : '';
 
-    const isToolCard = this.activeToolMode === 'canvas' || this.activeToolMode === 'research' || this.activeToolMode === 'guided';
+    const isToolCard = ['canvas', 'research', 'guided', 'video', 'music'].includes(this.activeToolMode);
     const homeTabsHtml = (isHome && !this.isTempChat && !isToolCard && this.pendingAttachments.length === 0)
       ? `<div class="gem-mode-tabs">
            <button type="button" class="gem-mode-tab ${this.homeTab === 'chat' ? 'active' : ''}" onclick="ChatUI.setHomeTab('chat')">Chat</button>
@@ -1724,11 +1803,14 @@ const ChatUI = {
         <div id="magic-enhance-slot"></div>
         ${homeTabsHtml}
         ${isToolCard ? (() => {
-          const toolMeta = this.activeToolMode === 'canvas'
-            ? { label: 'Canvas', icon: 'layout-panel-left', placeholder: "Let's write or build together" }
-            : (this.activeToolMode === 'research'
-                ? { label: 'Research', icon: 'globe', placeholder: 'What do you want to research?' }
-                : { label: 'Learn', icon: 'book-open-text', placeholder: 'What do you want to learn?' });
+          const toolMetaMap = {
+            canvas:   { label: 'Canvas',   icon: 'layout-panel-left', placeholder: "Let's write or build together" },
+            research: { label: 'Research', icon: 'globe',             placeholder: 'What do you want to research?' },
+            guided:   { label: 'Learn',    icon: 'book-open-text',    placeholder: 'What do you want to learn?' },
+            video:    { label: 'Video',    icon: 'clapperboard',      placeholder: 'Describe a video scene or attach a photo' },
+            music:    { label: 'Music',    icon: 'music',             placeholder: 'Describe mood, style, instruments or lyrics' }
+          };
+          const toolMeta = toolMetaMap[this.activeToolMode] || toolMetaMap.guided;
           const whiteXSvg = `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.7" stroke-linecap="round" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>`;
           const gIconSvg = `<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.24 10.285V14.4h6.806c-.275 1.765-2.056 5.174-6.806 5.174-4.095 0-7.439-3.389-7.439-7.574s3.345-7.574 7.439-7.574c2.33 0 3.891.989 4.785 1.849l3.254-3.138C18.189 1.186 15.479 0 12.24 0c-6.635 0-12 5.365-12 12s5.365 12 12 12c6.926 0 11.52-4.869 11.52-11.726 0-.788-.085-1.39-.189-1.989H12.24z"/></svg>`;
           const toolSendClass = this.isGenerating
@@ -1746,7 +1828,33 @@ const ChatUI = {
                    <span>Files</span>
                  </button>
                </div>`
-            : '';
+            : (this.activeToolMode === 'video'
+                ? `<div class="img-comp-bottom-pills">
+                     <button type="button" class="img-param-pill" title="Clip duration" onclick="ChatUI.cycleVideoDuration()">
+                       <i data-lucide="clock"></i>
+                       <span>${MD.escapeHtml(this._videoDuration)}</span>
+                     </button>
+                     <button type="button" class="img-param-pill" title="Aspect ratio" onclick="ChatUI.cycleVideoAspect()">
+                       <i data-lucide="ratio"></i>
+                       <span>${MD.escapeHtml(this._videoAspect)}</span>
+                     </button>
+                     <button type="button" class="img-param-pill" title="Video quality" onclick="ChatUI.cycleVideoResolution()">
+                       <i data-lucide="sparkles"></i>
+                       <span>${MD.escapeHtml(this._videoResolution)}</span>
+                     </button>
+                   </div>`
+                : (this.activeToolMode === 'music'
+                    ? `<div class="img-comp-bottom-pills">
+                         <button type="button" class="img-param-pill sources-on" title="Toggle 30s Clip / Full Song" onclick="ChatUI.toggleMusicMode()">
+                           <i data-lucide="disc-3"></i>
+                           <span>${this._musicMode === 'full' ? 'Full Song (Lyria 3.5)' : '30s Clip'}</span>
+                         </button>
+                         <button type="button" class="img-param-pill" title="Toggle MP3 / WAV" onclick="ChatUI.toggleMusicFormat()">
+                           <i data-lucide="file-audio"></i>
+                           <span>${this._musicFormat.toUpperCase()}</span>
+                         </button>
+                       </div>`
+                    : ''));
           return `
             <div class="tool-mode-composer">
               <div class="tool-comp-top">
@@ -1786,6 +1894,7 @@ const ChatUI = {
     `;
 
     App.refreshIcons();
+    this._hydrateChatMedia();
     if (isHome && !this.isTempChat) {
       this._ensureLavanyaSymbol();
     }
@@ -1924,6 +2033,36 @@ const ChatUI = {
          </div>`
       : '';
 
+    const videoHtml = m.videoBlobId
+      ? `<div class="ai-media-card">
+           <video class="ai-gen-video" controls playsinline preload="metadata" data-media-blob-id="${MD.escapeHtml(m.videoBlobId)}"></video>
+           <div class="ai-media-foot">
+             <span class="ai-media-meta">${MD.escapeHtml(m.videoMeta || 'Gemini Omni 1.2 Flash • MP4')}</span>
+             <button type="button" class="btn btn-primary btn-sm" onclick="ChatUI.downloadChatMediaBlob('${MD.escapeHtml(m.videoBlobId)}', 'lavanya-video-${msgId}.mp4')">
+               <i data-lucide="download" style="width:14px;height:14px"></i> Download MP4
+             </button>
+           </div>
+         </div>`
+      : '';
+
+    const audioHtml = m.audioBlobId
+      ? `<div class="ai-media-card ai-music-card">
+           <div class="ai-music-head">
+             <span class="ai-music-badge"><i data-lucide="music"></i> ${MD.escapeHtml(m.audioMeta || 'Lyria Music')}</span>
+             <button type="button" class="btn btn-primary btn-sm" onclick="ChatUI.downloadChatMediaBlob('${MD.escapeHtml(m.audioBlobId)}', 'lavanya-music-${msgId}.${MD.escapeHtml(m.audioExt || 'mp3')}')">
+               <i data-lucide="download" style="width:14px;height:14px"></i> Download ${MD.escapeHtml((m.audioExt || 'mp3').toUpperCase())}
+             </button>
+           </div>
+           <audio class="ai-gen-audio" controls preload="metadata" data-media-blob-id="${MD.escapeHtml(m.audioBlobId)}"></audio>
+           ${m.audioLyrics ? `
+             <details class="ai-lyrics-box">
+               <summary>Lyrics &amp; Song Structure</summary>
+               <pre class="ai-lyrics-pre">${MD.escapeHtml(m.audioLyrics)}</pre>
+             </details>
+           ` : ''}
+         </div>`
+      : '';
+
     const toolBadgesHtml = (!isStreamingThis && Array.isArray(m.toolsUsed) && m.toolsUsed.length > 0)
       ? `<div class="ai-tools-used">${m.toolsUsed.map((t) => `<span class="ai-tool-chip">${MD.escapeHtml(t)}</span>`).join('')}</div>`
       : '';
@@ -1946,7 +2085,7 @@ const ChatUI = {
       ? ProTools.renderCouncilGroupHtml(m.councilGroup, idx, isStreamingThis)
       : (isStreamingThis
           ? (m.text ? `${this._renderStreamingHtml(m.text)}<span class="stream-cursor"></span>` : '')
-          : `${toolBadgesHtml}${toolCardsHtml}${MD.render(m.text || '')}${imgHtml}`);
+          : `${toolBadgesHtml}${toolCardsHtml}${MD.render(m.text || '')}${imgHtml}${videoHtml}${audioHtml}`);
 
     const fb = m.feedback || null;
     const actionsHtml = isStreamingThis
@@ -2902,6 +3041,26 @@ ${prevText}` }] }],
               </div>
             </div>
             ${(this.activeToolMode === 'images' || (typeof App !== 'undefined' && App.currentView === 'images')) ? '<i data-lucide="check" class="sheet-row-check"></i>' : ''}
+          </button>
+          <button class="sheet-row" onclick="${this.activeToolMode === 'video' ? 'App.closeAllSheets()' : "ChatUI.activateTool('video')"}">
+            <div class="sheet-row-left">
+              <i data-lucide="clapperboard"></i>
+              <div class="sheet-row-text">
+                <div class="sheet-row-title">Create videos</div>
+                <div class="sheet-row-sub">Bring ideas to life</div>
+              </div>
+            </div>
+            ${this.activeToolMode === 'video' ? '<i data-lucide="check" class="sheet-row-check"></i>' : ''}
+          </button>
+          <button class="sheet-row" onclick="${this.activeToolMode === 'music' ? 'App.closeAllSheets()' : "ChatUI.activateTool('music')"}">
+            <div class="sheet-row-left">
+              <i data-lucide="music"></i>
+              <div class="sheet-row-text">
+                <div class="sheet-row-title">Create music</div>
+                <div class="sheet-row-sub">Make audio tracks</div>
+              </div>
+            </div>
+            ${this.activeToolMode === 'music' ? '<i data-lucide="check" class="sheet-row-check"></i>' : ''}
           </button>
           <button class="sheet-row" onclick="ChatUI.activateTool('canvas')">
             <div class="sheet-row-left">
@@ -4184,6 +4343,94 @@ USER MESSAGE: ${userText}`;
         } finally {
           this._imgStudioGenerating = false;
         }
+      } else if (this.activeToolMode === 'video' || /(^|\s)@Video\b/i.test(text || '')) {
+        // Branch 1B: Direct Video Generation (Gemini Omni 1.2 Flash via Interactions API)
+        const cleanVidPrompt = String(text || '').replace(/(^|\s)@Video\b/gi, '').trim();
+        const refPhotos = attCopies.filter((a) => a.kind === 'image' && a.base64).slice(0, 6);
+        if (!cleanVidPrompt && refPhotos.length === 0) {
+          throw new Error('व्हिडिओची कल्पना लिहा किंवा फोटो जोडा.');
+        }
+
+        const prevVidMsg = [...chat.messages].reverse().find((m) => m.role === 'model' && m.videoInteractionId);
+        const aiMsg = {
+          id: Store.uid('m'),
+          role: 'model',
+          text: '',
+          modelLabel: 'Gemini Omni 1.2 Flash',
+          ts: Date.now()
+        };
+        chat.messages.push(aiMsg);
+        this.streamingMsgId = aiMsg.id;
+        this.abortController = new AbortController();
+        this._liveThoughtHeadline = `Creating ${this._videoDuration} ${this._videoResolution} video...`;
+        this.render();
+
+        const setVidStatus = (st) => {
+          this._liveThoughtHeadline = st;
+          const el = document.getElementById(`stream-thought-text-${aiMsg.id}`);
+          if (el) el.textContent = st;
+        };
+
+        const vidRes = await GeminiAPI.generateVideo(cleanVidPrompt, refPhotos, {
+          duration: this._videoDuration || '5s',
+          aspectRatio: this._videoAspect || '16:9',
+          resolution: this._videoResolution || '720p',
+          previousInteractionId: (!refPhotos.length && prevVidMsg) ? prevVidMsg.videoInteractionId : null,
+          signal: this.abortController.signal,
+          onProgress: setVidStatus
+        });
+
+        const blobId = Store.uid('vid');
+        await MediaDB.put('blobs', { id: blobId, blob: vidRes.blob, mimeType: vidRes.mimeType });
+        aiMsg.text = vidRes.caption || `Generated **${vidRes.duration}** video (${vidRes.resolution} • ${vidRes.aspectRatio}) with native audio.`;
+        aiMsg.videoBlobId = blobId;
+        aiMsg.videoInteractionId = vidRes.interactionId || '';
+        aiMsg.videoMeta = `${vidRes.duration} • ${vidRes.resolution} • ${vidRes.aspectRatio} • MP4`;
+        aiMsg.toolsUsed = ['Gemini Omni 1.2 Flash'];
+        App.notify('Video Ready', cleanVidPrompt.slice(0, 80) || 'Your AI video is ready', 'responses');
+      } else if (this.activeToolMode === 'music' || /(^|\s)@Music\b/i.test(text || '')) {
+        // Branch 1C: Direct Music Generation (Lyria 3.5 / Lyria 3 Clip via Interactions API)
+        const cleanMusPrompt = String(text || '').replace(/(^|\s)@Music\b/gi, '').trim();
+        const refPhoto = attCopies.find((a) => a.kind === 'image' && a.base64) || null;
+        if (!cleanMusPrompt && !refPhoto) {
+          throw new Error('गाण्याची किंवा संगीताची कल्पना लिहा.');
+        }
+
+        const aiMsg = {
+          id: Store.uid('m'),
+          role: 'model',
+          text: '',
+          modelLabel: this._musicMode === 'full' ? 'Lyria 3.5' : 'Lyria 3 Clip',
+          ts: Date.now()
+        };
+        chat.messages.push(aiMsg);
+        this.streamingMsgId = aiMsg.id;
+        this.abortController = new AbortController();
+        this._liveThoughtHeadline = this._musicMode === 'full' ? 'Composing full song with Lyria 3.5...' : 'Composing 30s track with Lyria...';
+        this.render();
+
+        const setMusStatus = (st) => {
+          this._liveThoughtHeadline = st;
+          const el = document.getElementById(`stream-thought-text-${aiMsg.id}`);
+          if (el) el.textContent = st;
+        };
+
+        const musRes = await GeminiAPI.generateMusic(cleanMusPrompt, refPhoto, {
+          mode: this._musicMode || 'clip',
+          format: this._musicFormat || 'mp3',
+          signal: this.abortController.signal,
+          onProgress: setMusStatus
+        });
+
+        const blobId = Store.uid('aud');
+        await MediaDB.put('blobs', { id: blobId, blob: musRes.blob, mimeType: musRes.mimeType });
+        aiMsg.text = `Composed **${musRes.mode}** (${musRes.ext.toUpperCase()}) for: **${cleanMusPrompt || 'Image-inspired music'}**`;
+        aiMsg.audioBlobId = blobId;
+        aiMsg.audioExt = musRes.ext || 'mp3';
+        aiMsg.audioLyrics = musRes.lyrics || '';
+        aiMsg.audioMeta = `${musRes.model} • ${musRes.mode} • ${musRes.ext.toUpperCase()}`;
+        aiMsg.toolsUsed = [musRes.model];
+        App.notify('Music Ready', cleanMusPrompt.slice(0, 80) || 'Your AI music track is ready', 'responses');
       } else {
         // Branch 2: Standard / Gem / Guided Learning Multimodal Chat
         const history = chat.messages.slice(-14, -1).map((m) => ({
