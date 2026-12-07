@@ -27,6 +27,8 @@ const ChatUI = {
   _imgStudioGenerating: false,
   _imgStudioResult: null, // { dataUrl, mimeType, ext, prompt, styleName, aspectRatio, mediaId }
   _imgThumbCache: {},
+  _lavanyaSymbolUrl: null,
+  _lavanyaSymbolLoading: false,
 
   IMAGE_STUDIO_CATEGORIES: ['All', 'Style', 'Imagine', 'Creators', 'Portrait', 'Product'],
 
@@ -91,6 +93,7 @@ const ChatUI = {
     if (photoIn) photoIn.addEventListener('change', (e) => this.handleImageFiles(e.target.files, e.target));
     if (camIn) camIn.addEventListener('change', (e) => this.handleImageFiles(e.target.files, e.target));
     if (fileIn) fileIn.addEventListener('change', (e) => this.handleDocFiles(e.target.files, e.target));
+    this._ensureLavanyaSymbol();
 
     this.renderSidebarChats();
   },
@@ -111,13 +114,11 @@ const ChatUI = {
     this.isTempChat = !this.isTempChat;
     this.tempChat = null;
     this.pendingAttachments = [];
+    this.activeToolMode = null;
     if (typeof ProTools !== 'undefined') ProTools.dismissEnhanceBar();
     this.editingMsgIdx = null;
     if (this.isTempChat) {
       Store.state.activeChatId = null;
-      App.toast('🕵️ Temporary Chat ON — ही चॅट हिस्ट्रीमध्ये सेव्ह होणार नाही');
-    } else {
-      App.toast('Temporary Chat बंद केली (नेहमीचा मोड सुरू)');
     }
     this.render();
     this.renderSidebarChats();
@@ -1189,6 +1190,137 @@ const ChatUI = {
     App.refreshIcons();
   },
 
+  _ensureLavanyaSymbol() {
+    if (this._lavanyaSymbolUrl) {
+      const el = document.getElementById('gem-hero-symbol');
+      if (el) {
+        if (el.src !== this._lavanyaSymbolUrl) el.src = this._lavanyaSymbolUrl;
+        el.classList.add('ready');
+      }
+      return;
+    }
+    if (this._lavanyaSymbolLoading) return;
+    this._lavanyaSymbolLoading = true;
+
+    const trySrcs = ['./icon-192.png', './icon-512.png', './icon.svg'];
+    const tryLoad = (idx) => {
+      if (idx >= trySrcs.length) {
+        this._lavanyaSymbolLoading = false;
+        const el = document.getElementById('gem-hero-symbol');
+        if (el) el.classList.add('ready');
+        return;
+      }
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        try {
+          const w = img.naturalWidth || 192;
+          const h = img.naturalHeight || 192;
+          const c = document.createElement('canvas');
+          c.width = w;
+          c.height = h;
+          const ctx = c.getContext('2d');
+          ctx.drawImage(img, 0, 0, w, h);
+          const idata = ctx.getImageData(0, 0, w, h);
+          const d = idata.data;
+
+          // Sample 4 edge midpoints (slightly inset) to check if icon has a solid white/light bg
+          const samplePts = [
+            [Math.floor(w * 0.5), Math.max(1, Math.floor(h * 0.04))],
+            [Math.floor(w * 0.5), Math.min(h - 2, Math.floor(h * 0.96))],
+            [Math.max(1, Math.floor(w * 0.04)), Math.floor(h * 0.5)],
+            [Math.min(w - 2, Math.floor(w * 0.96)), Math.floor(h * 0.5)]
+          ];
+          let lightCount = 0;
+          for (const [sx, sy] of samplePts) {
+            const o = (sy * w + sx) * 4;
+            if (d[o + 3] > 180 && Math.min(d[o], d[o + 1], d[o + 2]) > 205) {
+              lightCount++;
+            }
+          }
+
+          if (lightCount >= 2) {
+            // Color-to-Alpha: cleanly strip white background & un-premultiply edges (zero white halo on black!)
+            for (let p = 0; p < d.length; p += 4) {
+              const r = d[p], g = d[p + 1], b = d[p + 2], origA = d[p + 3] / 255;
+              const mn = Math.min(r, g, b);
+              const distW = (255 - mn) / 255;
+              let a = (distW - 0.06) / (0.34 - 0.06);
+              if (a < 0) a = 0;
+              if (a > 1) a = 1;
+              const finalA = a * origA;
+              if (finalA <= 0.01) {
+                d[p] = 0; d[p + 1] = 0; d[p + 2] = 0; d[p + 3] = 0;
+              } else {
+                const aSafe = Math.max(a, 0.08);
+                d[p]     = Math.max(0, Math.min(255, Math.round((r - 255 * (1 - a)) / aSafe)));
+                d[p + 1] = Math.max(0, Math.min(255, Math.round((g - 255 * (1 - a)) / aSafe)));
+                d[p + 2] = Math.max(0, Math.min(255, Math.round((b - 255 * (1 - a)) / aSafe)));
+                d[p + 3] = Math.round(finalA * 255);
+              }
+            }
+            ctx.putImageData(idata, 0, 0);
+          }
+
+          // Auto-crop tightly around the visible inner symbol & center in a crisp 160x160 square
+          let minX = w, minY = h, maxX = 0, maxY = 0;
+          for (let y = 0; y < h; y++) {
+            for (let x = 0; x < w; x++) {
+              if (d[(y * w + x) * 4 + 3] > 32) {
+                if (x < minX) minX = x;
+                if (y < minY) minY = y;
+                if (x > maxX) maxX = x;
+                if (y > maxY) maxY = y;
+              }
+            }
+          }
+
+          let outUrl = '';
+          if (maxX > minX + 6 && maxY > minY + 6) {
+            const bw = maxX - minX + 1;
+            const bh = maxY - minY + 1;
+            const outSize = 160;
+            const pad = 6;
+            const scale = Math.min((outSize - pad * 2) / bw, (outSize - pad * 2) / bh);
+            const dw = Math.round(bw * scale);
+            const dh = Math.round(bh * scale);
+            const dx = Math.round((outSize - dw) / 2);
+            const dy = Math.round((outSize - dh) / 2);
+            const outC = document.createElement('canvas');
+            outC.width = outSize;
+            outC.height = outSize;
+            const octx = outC.getContext('2d');
+            octx.imageSmoothingEnabled = true;
+            octx.imageSmoothingQuality = 'high';
+            octx.drawImage(c, minX, minY, bw, bh, dx, dy, dw, dh);
+            outUrl = outC.toDataURL('image/png');
+          } else {
+            outUrl = c.toDataURL('image/png');
+          }
+
+          this._lavanyaSymbolUrl = outUrl;
+          this._lavanyaSymbolLoading = false;
+          const el = document.getElementById('gem-hero-symbol');
+          if (el) {
+            el.src = outUrl;
+            el.classList.add('ready');
+          }
+        } catch (_) {
+          this._lavanyaSymbolUrl = trySrcs[idx];
+          this._lavanyaSymbolLoading = false;
+          const el = document.getElementById('gem-hero-symbol');
+          if (el) {
+            el.src = trySrcs[idx];
+            el.classList.add('ready');
+          }
+        }
+      };
+      img.onerror = () => tryLoad(idx + 1);
+      img.src = trySrcs[idx];
+    };
+    tryLoad(0);
+  },
+
   render() {
     const pane = document.getElementById('view-chat');
     if (!pane) return;
@@ -1294,28 +1426,34 @@ const ChatUI = {
           </button>
         `;
 
-      feedHtml = `
-        <div class="gem-home-wrap">
-          <div class="gem-hero">
-            <svg class="gem-sparkle-svg" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-              <defs>
-                <linearGradient id="cherryGemGrad" x1="6" y1="6" x2="42" y2="42" gradientUnits="userSpaceOnUse">
-                  <stop offset="0%" stop-color="#ff6b6b"/>
-                  <stop offset="32%" stop-color="#fbbc04"/>
-                  <stop offset="65%" stop-color="#34a853"/>
-                  <stop offset="100%" stop-color="#4285f4"/>
-                </linearGradient>
-              </defs>
-              <path d="M24 3C25.9 15.1 32.9 22.1 45 24C32.9 25.9 25.9 32.9 24 45C22.1 32.9 15.1 25.9 3 24C15.1 22.1 22.1 15.1 24 3Z" fill="url(#cherryGemGrad)"/>
-            </svg>
-            <h1 class="gem-greeting">${greet}</h1>
-            ${noKeyPill}
+      const tempBubbleHeroSvg = `<svg class="gem-temp-hero-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z" stroke-dasharray="3.2 2.8"/></svg>`;
+      if (this.isTempChat) {
+        feedHtml = `
+          <div class="gem-home-wrap gem-temp-home">
+            <div class="gem-hero">
+              ${tempBubbleHeroSvg}
+              <h1 class="gem-greeting">Just stopping by?</h1>
+              <p class="gem-temp-sub">Temporary chats won&rsquo;t appear in your history or use your saved memory.</p>
+              ${noKeyPill}
+            </div>
           </div>
-          <div class="gem-suggestions">
-            ${suggestionsHtml}
+        `;
+      } else {
+        feedHtml = `
+          <div class="gem-home-wrap">
+            <div class="gem-hero">
+              <div class="gem-brand-symbol-wrap" aria-hidden="true">
+                <img id="gem-hero-symbol" class="gem-brand-symbol ${this._lavanyaSymbolUrl ? 'ready' : ''}" src="${this._lavanyaSymbolUrl || './icon-192.png'}" alt="Lavanya AI">
+              </div>
+              <h1 class="gem-greeting">${greet}</h1>
+              ${noKeyPill}
+            </div>
+            <div class="gem-suggestions">
+              ${suggestionsHtml}
+            </div>
           </div>
-        </div>
-      `;
+        `;
+      }
     } else {
       const totalMsgs = chat.messages.length;
       const limit = this._visibleMsgLimit || 30;
@@ -1352,7 +1490,7 @@ const ChatUI = {
         </div>`
       : '';
 
-    const homeTabsHtml = isHome
+    const homeTabsHtml = (isHome && !this.isTempChat)
       ? `<div class="gem-mode-tabs">
            <button type="button" class="gem-mode-tab ${this.homeTab === 'chat' ? 'active' : ''}" onclick="ChatUI.setHomeTab('chat')">Chat</button>
            <button type="button" class="gem-mode-tab ${this.homeTab === 'task' ? 'active' : ''}" onclick="ChatUI.setHomeTab('task')">Task</button>
@@ -1388,8 +1526,12 @@ const ChatUI = {
           </button>
         </div>
         <div class="top-bar-right">
-          <button class="icon-btn" title="New chat" onclick="App.newChat()"><i data-lucide="square-pen"></i></button>
-          <button class="icon-btn" title="Chat options" onclick="ChatUI.openChatMenu(event)"><i data-lucide="more-horizontal"></i></button>
+          ${this.isTempChat
+            ? `<button class="icon-btn" title="Exit Temporary Chat" onclick="ChatUI.toggleTempChat()"><i data-lucide="x"></i></button>`
+            : (isHome
+                ? `<button class="icon-btn" title="Temporary Chat" onclick="ChatUI.toggleTempChat()"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z" stroke-dasharray="3.2 2.8"/></svg></button>`
+                : `<button class="icon-btn" title="New chat" onclick="App.newChat()"><i data-lucide="square-pen"></i></button>
+                   <button class="icon-btn" title="Chat options" onclick="ChatUI.openChatMenu(event)"><i data-lucide="more-horizontal"></i></button>`)}
           <div class="top-avatar-ring">
             <button type="button" class="top-avatar-btn" title="Quick Controls, Search, OpenRouter &amp; Cloud" style="background:${MD.escapeHtml(avatarBg)}" onclick="App.openQuickControlsSheet()">
               ${MD.escapeHtml(avatarInitial)}${avatarDot}
@@ -1409,12 +1551,6 @@ const ChatUI = {
       <div id="chat-feed" class="chat-feed">${feedHtml}</div>
 
       <div class="prompt-dock">
-        ${this.isTempChat ? `
-          <div class="temp-chat-banner">
-            <span>🕵️ Temporary Chat (Incognito) — हिस्ट्रीमध्ये सेव्ह होणार नाही</span>
-            <button type="button" style="font-weight:700;font-size:15px" onclick="ChatUI.toggleTempChat()">&times;</button>
-          </div>
-        ` : ''}
         ${bannerHtml}
         <div id="voice-rec-slot"></div>
         <div id="at-mention-menu" class="at-mention-menu hidden"></div>
@@ -1434,6 +1570,9 @@ const ChatUI = {
     `;
 
     App.refreshIcons();
+    if (isHome && !this.isTempChat) {
+      this._ensureLavanyaSymbol();
+    }
     this._attachFeedScrollWatcher();
     if (!isHome) {
       this._applyPostRenderScroll();

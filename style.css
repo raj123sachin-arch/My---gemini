@@ -3376,7 +3376,10 @@ button {
   background: rgba(123, 31, 162, 0.08);
 }
 .view-pane.is-temp-chat .prompt-capsule {
-  border: 1.5px dashed rgba(197, 138, 249, 0.55) !important;
+  border: 1px dashed rgba(255, 255, 255, 0.24) !important;
+}
+[data-theme="light"] .view-pane.is-temp-chat .prompt-capsule {
+  border: 1px dashed rgba(0, 0, 0, 0.22) !important;
 }
 
 /* 7. Horizontal Scroll Quick Prompt Chips Bar */
@@ -4171,4 +4174,42 @@ button {
 }
 .img-studio-pop {
   width: 215px;
+}
+
+/* ===== LAVANYA HOME SYMBOL & GEMINI TEMPORARY CHAT HERO (v67) ===== */
+.gem-brand-symbol-wrap {
+  width: 58px;
+  height: 58px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.gem-brand-symbol {
+  width: 54px;
+  height: 54px;
+  object-fit: contain;
+  display: block;
+  opacity: 0;
+  transition: opacity 0.16s ease;
+  filter: drop-shadow(0 0 14px rgba(96, 165, 250, 0.34));
+}
+.gem-brand-symbol.ready {
+  opacity: 1;
+}
+.gem-temp-home .gem-hero {
+  gap: 14px;
+}
+.gem-temp-hero-svg {
+  width: 44px;
+  height: 44px;
+  color: var(--text-secondary);
+  opacity: 0.92;
+}
+.gem-temp-sub {
+  margin: 0;
+  max-width: 300px;
+  font-size: 14.5px;
+  font-weight: 400;
+  line-height: 1.5;
+  color: var(--text-secondary);
 }
