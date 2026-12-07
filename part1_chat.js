@@ -1663,129 +1663,134 @@ ${prevText}` }] }],
   /* ---------- + Tools Bottom Sheet ---------- */
   openToolsSheet() {
     const memOn = Store.state.settings.memoryEnabled;
+    const personalIconSvg = `<svg class="sheet-mono-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="7.5" r="3.5"/><path d="M3.5 19.5a6.5 6.5 0 0 1 11.2-4.4"/><path d="M18.5 13.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7.7-1.8z"/></svg>`;
     App.openSheet(`
-      <div class="attach-row">
-        <button class="attach-card" onclick="ChatUI.triggerPhotos()">
-          <i data-lucide="image"></i><span>Photos</span>
-        </button>
-        <button class="attach-card" onclick="ChatUI.openLiveCamera()">
-          <i data-lucide="camera"></i><span>Camera</span>
-        </button>
-        <button class="attach-card" onclick="ChatUI.triggerFiles()">
-          <i data-lucide="file-text"></i><span>Files</span>
-        </button>
-        <button class="attach-card" onclick="App.closeAllSheets();KnowledgeUI.openNotebookPicker()">
-          <i data-lucide="book-open"></i><span>Notebooks</span>
-        </button>
-      </div>
-
-      <div class="sheet-list">
-        <button class="sheet-row" onclick="App.closeAllSheets();ConnectorsUI.insertMention('@Council')">
-          <div class="sheet-row-left">
-            <i data-lucide="scale" style="color:#c58af9"></i>
-            <div>
-              <div class="sheet-row-title">AI Council Mode (@Council)</div>
-              <div class="sheet-row-sub">३ तज्ज्ञांमध्ये चर्चा (Optimist, Critic &amp; Final Judge) करून संतुलित निर्णय घ्या</div>
-            </div>
-          </div>
-        </button>
-        <button class="sheet-row" onclick="ProTools.openVoiceMemoModal()">
-          <div class="sheet-row-left">
-            <i data-lucide="mic-vocal" style="color:#ff6961"></i>
-            <div>
-              <div class="sheet-row-title">Voice Memo &amp; Lecture Summarizer</div>
-              <div class="sheet-row-sub">लाँग ऑडिओ रेकॉर्डिंग किंवा भाषण ऐकून मराठीत नोट्स व Action Items तयार करा</div>
-            </div>
-          </div>
-        </button>
-        <button class="sheet-row" onclick="ProTools.openDocFormModal()">
-          <div class="sheet-row-left">
-            <i data-lucide="file-scan" style="color:#78d9ec"></i>
-            <div>
-              <div class="sheet-row-title">Document &amp; Form Helper</div>
-              <div class="sheet-row-sub">PDF किंवा कागदपत्रांचा फोटो स्कॅन करून डेटा तक्त्यात काढा व अर्ज भरण्याची मदत घ्या</div>
-            </div>
-          </div>
-        </button>
-        <button class="sheet-row" onclick="App.closeAllSheets();App.navigate('vault')">
-          <div class="sheet-row-left">
-            <i data-lucide="bookmark-check" style="color:#fdd663"></i>
-            <div>
-              <div class="sheet-row-title">Saved / Offline Vault</div>
-              <div class="sheet-row-sub">इंटरनेट नसतानाही सेव्ह केलेली उत्तरे वाचा आणि ऐका</div>
-            </div>
-          </div>
-        </button>
-        <button class="sheet-row" onclick="ChatUI.triggerLargeMediaPicker()">
-          <div class="sheet-row-left">
-            <i data-lucide="cloud-upload" style="color:#34a853"></i>
-            <div>
-              <div class="sheet-row-title">Large File / Video / Audio (2 GB)</div>
-              <div class="sheet-row-sub">मोठ्या PDF, व्हिडिओ, ऑडिओ फाईल्स Gemini Files API ने अपलोड करा</div>
-            </div>
-          </div>
-        </button>
-        <button class="sheet-row" onclick="ChatUI.activateTool('images')">
-          <div class="sheet-row-left">
-            <i data-lucide="palette" style="color:#fbbc04"></i>
-            <div>
-              <div class="sheet-row-title">Create images</div>
-              <div class="sheet-row-sub">Generate artwork directly in chat or Images studio</div>
-            </div>
-          </div>
-        </button>
-        <button class="sheet-row" onclick="App.closeAllSheets();App.navigate('canvas')">
-          <div class="sheet-row-left">
-            <i data-lucide="layout-panel-left" style="color:#4c8df6"></i>
-            <div>
-              <div class="sheet-row-title">Canvas</div>
-              <div class="sheet-row-sub">Split-screen code &amp; document workspace with Live Preview</div>
-            </div>
-          </div>
-        </button>
-        <button class="sheet-row" onclick="App.closeAllSheets();App.navigate('research')">
-          <div class="sheet-row-left">
-            <i data-lucide="globe" style="color:#81c995"></i>
-            <div>
-              <div class="sheet-row-title">Deep Research</div>
-              <div class="sheet-row-sub">Editable 5-step plan &amp; detailed multi-section report</div>
-            </div>
-          </div>
-        </button>
-        <button class="sheet-row" onclick="ChatUI.activateTool('guided')">
-          <div class="sheet-row-left">
-            <i data-lucide="graduation-cap" style="color:#c58af9"></i>
-            <div>
-              <div class="sheet-row-title">Guided Learning</div>
-              <div class="sheet-row-sub">Step-by-step tutor with checks and quizzes</div>
-            </div>
-          </div>
-        </button>
-      </div>
-
-      ${typeof ConnectorsStore !== 'undefined' ? `
-        <div class="tools-connectors-box">
-          <div class="tools-connectors-head">
-            <span>Active Connectors (@)</span>
-            <button type="button" class="tools-conn-manage" onclick="App.closeAllSheets();KnowledgeUI.setGemTab('connectors');App.navigate('gems')">Manage &rarr;</button>
-          </div>
-          <div class="tools-connectors-strip">
-            ${ConnectorsStore.getActiveDefs().map((d) => `
-              <button type="button" class="tools-conn-chip" onclick="App.closeAllSheets();ConnectorsUI.insertMention('${d.handle}')">
-                <span class="tools-conn-dot" style="background:${d.color}"></span>
-                <span>${MD.escapeHtml(d.handle)}</span>
-              </button>
-            `).join('') || `<span style="font-size:12px;color:var(--text-muted)">No connectors active — tap Manage to turn ON</span>`}
-          </div>
+      <div class="tools-sheet-wrap">
+        <div class="attach-row">
+          <button class="attach-card" onclick="ChatUI.triggerPhotos()">
+            <i data-lucide="image"></i><span>Photos</span>
+          </button>
+          <button class="attach-card" onclick="ChatUI.openLiveCamera()">
+            <i data-lucide="camera"></i><span>Camera</span>
+          </button>
+          <button class="attach-card" onclick="ChatUI.triggerFiles()">
+            <i data-lucide="file-text"></i><span>Files</span>
+          </button>
+          <button class="attach-card" onclick="App.closeAllSheets();KnowledgeUI.openNotebookPicker()">
+            <i data-lucide="book-open"></i><span>Notebooks</span>
+          </button>
         </div>
-      ` : ''}
 
-      <div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border-subtle);display:flex;align-items:center;justify-content:space-between;gap:12px">
-        <div>
-          <div style="font-size:14.5px;font-weight:500">Personal Intelligence</div>
-          <div style="font-size:12px;color:var(--text-secondary)">Use your saved instructions &amp; memory summary</div>
+        <div class="sheet-list tools-sheet-list">
+          <button class="sheet-row" onclick="ChatUI.activateTool('images')">
+            <div class="sheet-row-left">
+              <i data-lucide="image-plus"></i>
+              <div class="sheet-row-text">
+                <div class="sheet-row-title">Create images</div>
+                <div class="sheet-row-sub">Visualise and edit</div>
+              </div>
+            </div>
+          </button>
+          <button class="sheet-row" onclick="App.closeAllSheets();App.navigate('canvas')">
+            <div class="sheet-row-left">
+              <i data-lucide="layout-panel-left"></i>
+              <div class="sheet-row-text">
+                <div class="sheet-row-title">Canvas</div>
+                <div class="sheet-row-sub">Code, write or make slides</div>
+              </div>
+            </div>
+          </button>
+          <button class="sheet-row" onclick="App.closeAllSheets();App.navigate('research')">
+            <div class="sheet-row-left">
+              <i data-lucide="globe"></i>
+              <div class="sheet-row-text">
+                <div class="sheet-row-title">Deep Research</div>
+                <div class="sheet-row-sub">Get detailed reports</div>
+              </div>
+            </div>
+          </button>
+          <button class="sheet-row" onclick="ChatUI.activateTool('guided')">
+            <div class="sheet-row-left">
+              <i data-lucide="book-open-text"></i>
+              <div class="sheet-row-text">
+                <div class="sheet-row-title">Guided Learning</div>
+                <div class="sheet-row-sub">Get step-by-step help</div>
+              </div>
+            </div>
+          </button>
+          <button class="sheet-row" onclick="App.closeAllSheets();App.navigate('vault')">
+            <div class="sheet-row-left">
+              <i data-lucide="bookmark"></i>
+              <div class="sheet-row-text">
+                <div class="sheet-row-title">Saved Vault</div>
+                <div class="sheet-row-sub">Read saved chats offline</div>
+              </div>
+            </div>
+          </button>
+          <button class="sheet-row" onclick="ChatUI.triggerLargeMediaPicker()">
+            <div class="sheet-row-left">
+              <i data-lucide="cloud-upload"></i>
+              <div class="sheet-row-text">
+                <div class="sheet-row-title">Large File</div>
+                <div class="sheet-row-sub">Upload videos, PDFs &amp; audio</div>
+              </div>
+            </div>
+          </button>
+          <button class="sheet-row" onclick="ProTools.openDocFormModal()">
+            <div class="sheet-row-left">
+              <i data-lucide="file-scan"></i>
+              <div class="sheet-row-text">
+                <div class="sheet-row-title">Document Helper</div>
+                <div class="sheet-row-sub">Scan PDFs and forms</div>
+              </div>
+            </div>
+          </button>
+          <button class="sheet-row" onclick="ProTools.openVoiceMemoModal()">
+            <div class="sheet-row-left">
+              <i data-lucide="mic"></i>
+              <div class="sheet-row-text">
+                <div class="sheet-row-title">Voice Memo</div>
+                <div class="sheet-row-sub">Summarise audio recordings</div>
+              </div>
+            </div>
+          </button>
+          <button class="sheet-row" onclick="App.closeAllSheets();ConnectorsUI.insertMention('@Council')">
+            <div class="sheet-row-left">
+              <i data-lucide="scale"></i>
+              <div class="sheet-row-text">
+                <div class="sheet-row-title">AI Council</div>
+                <div class="sheet-row-sub">Compare three expert views</div>
+              </div>
+            </div>
+          </button>
         </div>
-        <button class="switch ${memOn ? 'on' : ''}" onclick="ChatUI.toggleMemoryFromSheet(this)"></button>
+
+        ${typeof ConnectorsStore !== 'undefined' ? `
+          <div class="tools-connectors-box">
+            <div class="tools-connectors-head">
+              <span>Active Connectors</span>
+              <button type="button" class="tools-conn-manage" onclick="App.closeAllSheets();KnowledgeUI.setGemTab('connectors');App.navigate('gems')">Manage</button>
+            </div>
+            <div class="tools-connectors-strip">
+              ${ConnectorsStore.getActiveDefs().map((d) => `
+                <button type="button" class="tools-conn-chip" onclick="App.closeAllSheets();ConnectorsUI.insertMention('${d.handle}')">
+                  <span>${MD.escapeHtml(d.handle)}</span>
+                </button>
+              `).join('') || `<span style="font-size:13px;color:var(--text-secondary)">No connectors active</span>`}
+            </div>
+          </div>
+        ` : ''}
+
+        <div class="sheet-personal-row">
+          <div class="sheet-row-left">
+            ${personalIconSvg}
+            <div class="sheet-row-text">
+              <div class="sheet-row-title">Personal Intelligence</div>
+              <div class="sheet-row-sub">Personalise chat if helpful</div>
+            </div>
+          </div>
+          <button class="switch ${memOn ? 'on' : ''}" onclick="ChatUI.toggleMemoryFromSheet(this)"></button>
+        </div>
       </div>
     `);
   },

@@ -4840,7 +4840,7 @@ const App = {
     const sheet = document.getElementById('bottom-sheet');
     const bd = document.getElementById('sheet-backdrop');
     if (sheet.classList.contains('hidden')) this._pushHistory('sheet');
-    sheet.innerHTML = `<div class="sheet-handle"></div>${html}`;
+    sheet.innerHTML = `<div class="sheet-handle-bar"><div class="sheet-handle"></div></div><div class="sheet-scroll-body">${html}</div>`;
     sheet.classList.remove('hidden');
     bd.classList.remove('hidden');
     this.refreshIcons();
