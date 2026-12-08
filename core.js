@@ -1275,13 +1275,54 @@ const GeminiAPI = {
     if (!['free', 'paid', 'unknown'].includes(tier)) return;
     const prev = Store.state.api?.keyTier || 'unknown';
     Store.state.api.keyTier = tier;
+    let switched = false;
     if (tier === 'free' && this.isPaidPreset(Store.state.api.modelPreset)) {
       Store.state.api.modelPreset = 'hydrogen';
+      switched = true;
       if (!silent && prev !== 'free') {
-        App.toast('ℹ️ Free API Key ओळखली गेली — 4 Hydrogen (Free) निवडले आणि Paid मॉडेल्स लॉक केले.', 3800);
+        App.toast('ℹ️ Free Key ओळखली — 4 Hydrogen (Free) सक्रिय केले व Paid मॉडेल्स लॉक केले.', 3400);
       }
     }
     Store.save();
+    if (switched && typeof ChatUI !== 'undefined' && typeof App !== 'undefined' && App.currentView === 'chat' && !ChatUI.isGenerating) {
+      try { ChatUI.render(); } catch (_) {}
+    }
+  },
+
+  _tierProbeRunning: false,
+  async detectKeyTierSilent() {
+    if (this._tierProbeRunning) return;
+    if (Store.state.api?.provider !== 'gemini') return;
+    if (Store.state.api?.keyTier && Store.state.api.keyTier !== 'unknown') return;
+    const keys = this.getOrderedKeys();
+    if (!keys.length) return;
+    this._tierProbeRunning = true;
+    try {
+      const cleanKey = keys[0].key;
+      const paidUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-4-neon:generateContent?key=${encodeURIComponent(cleanKey)}`;
+      const pRes = await fetch(paidUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: 'OK' }] }],
+          generationConfig: { maxOutputTokens: 2 }
+        })
+      });
+      if (pRes.ok) {
+        this.markKeyTier('paid', true);
+      } else if (pRes.status === 429 || pRes.status === 403 || pRes.status === 404) {
+        this.markKeyTier('free', true);
+      } else {
+        let msg = '';
+        try { const d = await pRes.json(); msg = d?.error?.message || ''; } catch (_) {}
+        if (/(quota|billing|free.?tier|limit:\s*0|not found|not supported|permission)/i.test(msg)) {
+          this.markKeyTier('free', true);
+        }
+      }
+    } catch (_) {
+    } finally {
+      this._tierProbeRunning = false;
+    }
   },
 
   isSimpleFastQuery(contents) {
@@ -1330,8 +1371,7 @@ const GeminiAPI = {
   getFallbackModelChain(presetOverride = null) {
     const primary = this.resolvePreset(presetOverride);
     const hydrogenBackups = [
-      { id: 'hydrogen-b1', shortLabel: '2.5 Flash', model: 'gemini-2.5-flash' },
-      { id: 'hydrogen-b2', shortLabel: '2.5 Flash-Lite', model: 'gemini-2.5-flash-lite' }
+      { id: 'hydrogen-b1', shortLabel: '3.5 Flash-Lite', model: 'gemini-3.5-flash-lite' }
     ];
     if (Store.state.api.modelAutoFallback === false) return [primary];
     if (primary.id === 'hydrogen') {
@@ -1611,16 +1651,21 @@ const GeminiAPI = {
     this.lastWasFallback = false;
 
     let lastErr = null;
+    let skippedToFree = false;
     for (let mIdx = 0; mIdx < modelChain.length; mIdx++) {
       const presetObj = modelChain[mIdx];
+      if (skippedToFree && this.isPaidPreset(presetObj.id)) continue;
       const model = presetObj.model;
       if (mIdx > 0) {
-        App.toast(`⚠️ ${modelChain[mIdx - 1].shortLabel} फेल — पर्यायी मॉडेल ${presetObj.shortLabel} वापरत आहे...`, 3000);
+        const toastMsg = skippedToFree
+          ? `ℹ️ Free Key — थेट ${presetObj.shortLabel} वापरत आहे...`
+          : `⚠️ ${modelChain[mIdx - 1].shortLabel} व्यस्त — ${presetObj.shortLabel} वापरत आहे...`;
+        App.toast(toastMsg, 2600);
       }
 
       const payload = {
         contents,
-        generationConfig: this.buildGenConfig(model, temperature, isFastSimpleGen ? { noThinking: true } : {})
+        generationConfig: this.buildGenConfig(model, temperature, isFastSimpleGen ? { forceThinkingLevel: 'LOW', noIncludeThoughts: true } : {})
       };
       if (fullSystem) {
         payload.systemInstruction = { parts: [{ text: fullSystem }] };
@@ -1689,6 +1734,10 @@ const GeminiAPI = {
         } catch (err) {
           lastErr = err;
           if (i + 1 < keys.length) continue;
+          if (this.isPaidPreset(presetObj.id) && (err?.httpStatus === 429 || err?.httpStatus === 403 || err?.httpStatus === 404 || /(quota|billing|free.?tier|limit:\s*0|not found|not supported|permission)/i.test(String(err?.message || '')))) {
+            this.markKeyTier('free', true);
+            skippedToFree = true;
+          }
           if (mIdx + 1 < modelChain.length && this._isModelFallbackError(err?.httpStatus || 0, err?.message || '')) {
             allowModelFallback = true;
             break;
@@ -1841,15 +1890,20 @@ const GeminiAPI = {
     this.lastWasFallback = false;
 
     let lastErr = null;
+    let skippedToFree = false;
     for (let mIdx = 0; mIdx < modelChain.length; mIdx++) {
       const presetObj = modelChain[mIdx];
+      if (skippedToFree && this.isPaidPreset(presetObj.id)) continue;
       const model = presetObj.model;
       if (mIdx > 0) {
-        App.toast(`⚠️ ${modelChain[mIdx - 1].shortLabel} फेल — पर्यायी मॉडेल ${presetObj.shortLabel} वापरत आहे...`, 3000);
+        const toastMsg = skippedToFree
+          ? `ℹ️ Free Key — थेट ${presetObj.shortLabel} वापरत आहे...`
+          : `⚠️ ${modelChain[mIdx - 1].shortLabel} व्यस्त — ${presetObj.shortLabel} वापरत आहे...`;
+        App.toast(toastMsg, 2600);
       }
 
       const buildPayload = (opts = {}) => {
-        const mergedOpts = isFastSimple ? { noThinking: true, ...opts } : opts;
+        const mergedOpts = isFastSimple ? { forceThinkingLevel: 'LOW', noIncludeThoughts: true, ...opts } : opts;
         const p = {
           contents,
           generationConfig: this.buildGenConfig(model, temperature, mergedOpts)
@@ -2055,8 +2109,9 @@ const GeminiAPI = {
         if (err?.name === 'AbortError') throw err;
         lastErr = err;
         if (i + 1 < keys.length) continue;
-        if (mIdx === 0 && this.isPaidPreset(presetObj.id) && /(quota|billing|free.?tier|limit:\s*0|not found|not supported|permission)/i.test(String(err?.message || ''))) {
-          this.markKeyTier('free', false);
+        if (this.isPaidPreset(presetObj.id) && (err?.httpStatus === 429 || err?.httpStatus === 403 || err?.httpStatus === 404 || /(quota|billing|free.?tier|limit:\s*0|not found|not supported|permission)/i.test(String(err?.message || '')))) {
+          this.markKeyTier('free', true);
+          skippedToFree = true;
         }
         if (mIdx + 1 < modelChain.length && this._isModelFallbackError(err?.httpStatus || 0, err?.message || '')) {
           allowModelFallback = true;
@@ -3651,6 +3706,7 @@ const App = {
       this.refreshIcons();
       if (typeof PinLock !== 'undefined') PinLock.checkOnStartup();
       if (typeof ShareInbox !== 'undefined') ShareInbox.consumePendingShare();
+      setTimeout(() => { if (typeof GeminiAPI !== 'undefined' && GeminiAPI.detectKeyTierSilent) GeminiAPI.detectKeyTierSilent(); }, 350);
 
       if (window.matchMedia) {
         const mq = window.matchMedia('(prefers-color-scheme: dark)');
@@ -5464,6 +5520,14 @@ const App = {
           padding: 11px 12px 11px 15px !important;
           gap: 6px !important;
         }
+        #view-chat .prompt-capsule.two-row-composer {
+          min-height: 0 !important;
+          flex-direction: column !important;
+          align-items: stretch !important;
+          border-radius: 26px !important;
+          padding: 10px 12px 8px 16px !important;
+          gap: 4px !important;
+        }
         [data-theme="light"] #view-chat .prompt-capsule {
           background: #f0f4f9 !important;
           border-color: rgba(0, 0, 0, 0.08) !important;
@@ -6028,9 +6092,19 @@ const App = {
 
   toast(msg, ms = 2800) {
     const root = document.getElementById('toast-root');
+    if (!root) return;
+    const txt = String(msg || '');
+    const isModelSwitch = txt.includes('वापरत आहे') || txt.includes('Free Key');
+    if (isModelSwitch) {
+      root.querySelectorAll('.toast[data-kind="model-switch"]').forEach((n) => n.remove());
+    }
+    while (root.children.length >= 2) {
+      root.firstElementChild.remove();
+    }
     const el = document.createElement('div');
     el.className = 'toast';
-    el.textContent = msg;
+    if (isModelSwitch) el.dataset.kind = 'model-switch';
+    el.textContent = txt;
     root.appendChild(el);
     setTimeout(() => { el.remove(); }, ms);
   },

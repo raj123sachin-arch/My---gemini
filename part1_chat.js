@@ -1199,7 +1199,7 @@ const ChatUI = {
       const isSel = t.id === this._sidebarImgTemplateId;
       return `
         <button type="button" class="sb-tpl-card ${isSel ? 'selected' : ''}" onclick="ChatUI.selectSidebarImageTemplate('${t.id}')">
-          <img class="sb-tpl-img" src="${this._getStudioThumbUrl(t.thumbId)}" data-style-id="${t.thumbId}" alt="${MD.escapeHtml(t.name)}" decoding="async">
+          <img class="sb-tpl-img" src="./vendor/studio-thumbs/${t.thumbId}.jpg" data-style-id="${t.thumbId}" alt="${MD.escapeHtml(t.name)}" loading="lazy" decoding="async" onerror="ChatUI._onStudioThumbError(this)">
           <div class="sb-tpl-grad"></div>
           ${isSel ? `<span class="img-style-check"><i data-lucide="check"></i></span>` : ''}
           <span class="sb-tpl-name">${MD.escapeHtml(t.name)}</span>
@@ -1213,7 +1213,7 @@ const ChatUI = {
       ? `<div class="sb-img-chip-row">
           ${selTpl ? `
             <span class="img-comp-chip style-chip">
-              <img class="img-chip-mini-thumb" src="${this._getStudioThumbUrl(selTpl.thumbId)}" data-style-id="${selTpl.thumbId}" alt="">
+              <img class="img-chip-mini-thumb" src="./vendor/studio-thumbs/${selTpl.thumbId}.jpg" data-style-id="${selTpl.thumbId}" alt="" onerror="ChatUI._onStudioThumbError(this)">
               <span>${MD.escapeHtml(selTpl.name)}</span>
               <button type="button" onclick="ChatUI.selectSidebarImageTemplate('${selTpl.id}')">&times;</button>
             </span>
@@ -1306,7 +1306,7 @@ const ChatUI = {
     const gridCardsHtml = filteredStyles.map((st) => {
       const isSel = st.id === this._imgStudioStyleId;
       const animCls = st.anim ? `anim-${st.anim}` : '';
-      const photoSrc = this._getStudioThumbUrl(st.id);
+      const photoSrc = `./vendor/studio-thumbs/${st.id}.jpg`;
       const fxOverlay = st.anim === 'violet-aura'
         ? '<div class="img-fx-violet" aria-hidden="true"></div>'
         : (st.anim === 'laser-sweep'
@@ -1395,7 +1395,7 @@ const ChatUI = {
             </button>
             ${selectedStyle ? `
               <span class="img-comp-chip style-chip">
-                <img class="img-chip-mini-thumb" src="${this._getStudioThumbUrl(selectedStyle.id)}" data-style-id="${selectedStyle.id}" alt="">
+                <img class="img-chip-mini-thumb" src="./vendor/studio-thumbs/${selectedStyle.id}.jpg" data-style-id="${selectedStyle.id}" alt="" onerror="ChatUI._onStudioThumbError(this)">
                 <span>${MD.escapeHtml(selectedStyle.name)}</span>
                 <button type="button" class="img-white-x-dot sm" title="Remove style" onclick="ChatUI.clearImageStudioStyle(event)">${whiteXSvg}</button>
               </span>

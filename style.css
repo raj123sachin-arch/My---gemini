@@ -5578,35 +5578,41 @@ button {
    Free-Tier Paid Model Lock & Clean Gemini-Style Connected Apps
    ============================================================================ */
 
-/* 1. Gemini-style Two-Row Auto-Expanding Composer */
+/* 1. Gemini-style Two-Row Auto-Expanding Composer (v85 Fixed Specificity) */
+#view-chat .prompt-capsule.two-row-composer,
 .prompt-capsule.two-row-composer {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 2px;
-  border-radius: 26px;
-  padding: 10px 10px 8px 14px;
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+  min-height: 0 !important;
+  gap: 4px !important;
+  border-radius: 26px !important;
+  padding: 10px 12px 8px 16px !important;
   transition: border-color 0.16s ease, box-shadow 0.16s ease;
 }
-.prompt-capsule.two-row-composer .prompt-textarea-wrap {
-  width: 100%;
+#view-chat .prompt-capsule.two-row-composer .prompt-textarea-wrap {
+  width: 100% !important;
   display: flex;
   align-items: center;
 }
-.prompt-capsule.two-row-composer .prompt-textarea {
-  width: 100%;
-  min-height: 26px;
-  max-height: 168px;
-  padding: 2px 4px;
-  font-size: 16px;
-  line-height: 1.45;
+#view-chat .prompt-capsule.two-row-composer .prompt-textarea {
+  width: 100% !important;
+  min-height: 28px !important;
+  max-height: 168px !important;
+  padding: 2px 2px 4px !important;
+  font-size: 17px !important;
+  line-height: 1.42 !important;
   resize: none;
   overflow-y: auto;
 }
-.prompt-capsule-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
+#view-chat .prompt-capsule.two-row-composer .prompt-textarea::placeholder {
+  font-size: 17px !important;
+}
+#view-chat .prompt-capsule.two-row-composer .prompt-capsule-toolbar {
+  width: 100% !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
   gap: 6px;
   padding-top: 2px;
 }
@@ -5616,8 +5622,17 @@ button {
   align-items: center;
   gap: 4px;
 }
-.prompt-capsule.two-row-composer .prompt-plus-btn {
-  margin-left: -4px;
+#view-chat .prompt-capsule.two-row-composer .prompt-plus-btn {
+  width: 38px !important;
+  height: 38px !important;
+  margin-left: -6px;
+}
+#view-chat .prompt-capsule.two-row-composer .prompt-send-btn {
+  width: 42px !important;
+  height: 42px !important;
+}
+.toast-root {
+  bottom: calc(126px + env(safe-area-inset-bottom)) !important;
 }
 
 /* 2. Compact Non-Accidental Inline Message Edit */
