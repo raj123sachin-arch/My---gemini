@@ -5436,3 +5436,138 @@ button {
   flex-shrink: 0;
   box-shadow: 0 0 6px rgba(52, 168, 83, 0.7);
 }
+
+/* ===== CAMERA HYBRID ZOOM & TAP-TO-FOCUS + v83 DIAGNOSTICS ===== */
+.cam-fs-video {
+  transform-origin: center center;
+  transition: transform 0.08s linear;
+}
+.cam-focus-ring {
+  position: absolute;
+  width: 64px;
+  height: 64px;
+  margin-left: -32px;
+  margin-top: -32px;
+  border: 2px solid #fdd663;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45), inset 0 0 10px rgba(253, 214, 99, 0.25);
+  pointer-events: none;
+  z-index: 6;
+  opacity: 0;
+  transform: scale(1.25);
+  transition: opacity 0.18s ease, transform 0.22s ease;
+}
+.cam-focus-ring.show {
+  opacity: 1;
+  transform: scale(1);
+}
+.cam-zoom-dock {
+  position: absolute;
+  left: 16px;
+  right: 78px;
+  bottom: calc(108px + env(safe-area-inset-bottom));
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: 16px;
+  background: rgba(16, 18, 22, 0.64);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+.cam-zoom-presets {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.cam-zoom-pill {
+  flex: 1;
+  height: 28px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: #e8eaed;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  transition: background 0.14s ease, color 0.14s ease, transform 0.1s ease;
+}
+.cam-zoom-pill:active {
+  transform: scale(0.94);
+}
+.cam-zoom-pill.active {
+  background: #fdd663;
+  color: #111317;
+  border-color: #fdd663;
+}
+.cam-zoom-slider-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.cam-zoom-lbl {
+  min-width: 34px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #fdd663;
+  font-variant-numeric: tabular-nums;
+}
+.cam-zoom-slider {
+  flex: 1;
+  accent-color: #fdd663;
+  height: 4px;
+  cursor: pointer;
+}
+.cam-zoom-mode {
+  font-size: 10.5px;
+  color: rgba(232, 234, 237, 0.78);
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.08);
+}
+.v83-diag-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.v83-diag-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+}
+.v83-diag-step {
+  font-size: 11px;
+  color: var(--text-secondary);
+  margin-bottom: 2px;
+}
+.v83-diag-title {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+.v83-diag-badge {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 4px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.v83-diag-badge.ok {
+  background: rgba(129, 201, 149, 0.16);
+  color: #81c995;
+  border: 1px solid rgba(129, 201, 149, 0.32);
+}
+.v83-diag-badge.warn {
+  background: rgba(253, 214, 99, 0.14);
+  color: #fdd663;
+  border: 1px solid rgba(253, 214, 99, 0.3);
+}

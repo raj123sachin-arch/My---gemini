@@ -1846,15 +1846,97 @@ const SettingsUI = {
     App.toast('Media cache cleared');
   },
 
-  /* ---------- 10. ABOUT & API GUIDE ---------- */
+  /* ---------- 10. ABOUT & API GUIDE + v83 6-STEP SYSTEM DIAGNOSTICS ---------- */
+  _buildV83DiagnosticsRows() {
+    const keys = typeof GeminiAPI !== 'undefined' && GeminiAPI.getOrderedKeys ? GeminiAPI.getOrderedKeys() : [];
+    const hasScheduler = Boolean(window.AndroidScheduler && typeof window.AndroidScheduler.syncSchedules === 'function');
+    const hasPhoneBridge = Boolean(window.AndroidPhone && typeof window.AndroidPhone.setAlarm === 'function');
+    const hasVault = Boolean(window.AndroidSecureVault && typeof window.AndroidSecureVault.isAvailable === 'function' && window.AndroidSecureVault.isAvailable());
+    const hasCapHttp = Boolean(window.Capacitor?.Plugins?.CapacitorHttp?.request);
+    const hasWsBridge = Boolean(typeof ConnectorsStore !== 'undefined' && ConnectorsStore.getKey('workspaceScriptUrl'));
+    const ytOn = Boolean(typeof ConnectorsStore !== 'undefined' && ConnectorsStore.isEnabled('youtube'));
+    const hasNotionTok = Boolean(typeof ConnectorsStore !== 'undefined' && ConnectorsStore.getKey('notionToken'));
+    const hasCamApi = Boolean(navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === 'function');
+
+    const rows = [
+      {
+        step: 'टप्पा १ (v78)',
+        title: 'Gemini API + Video / Music Engines',
+        ok: keys.length > 0,
+        badge: keys.length > 0 ? `${keys.length} Key(s) ✓` : 'Key Add करा'
+      },
+      {
+        step: 'टप्पा २ (v79)',
+        title: 'Android Background Scheduler (WorkManager / Alarm)',
+        ok: hasScheduler,
+        badge: hasScheduler ? 'Native APK ✓' : 'Web Mode'
+      },
+      {
+        step: 'टप्पा ३ (v80)',
+        title: 'Native Phonebook & AlarmClock Bridge',
+        ok: hasPhoneBridge,
+        badge: hasPhoneBridge ? 'Ready ✓' : 'Web Fallback'
+      },
+      {
+        step: 'टप्पा ४ (v81)',
+        title: 'Google Workspace Apps Script Bridge',
+        ok: hasWsBridge,
+        badge: hasWsBridge ? 'Connected ✓' : 'Setup बाकी'
+      },
+      {
+        step: 'टप्पा ५ (v82)',
+        title: 'Zero-Key @YouTube + Direct @Notion (CapacitorHttp)',
+        ok: ytOn && (hasCapHttp || hasNotionTok),
+        badge: hasCapHttp ? (hasNotionTok ? 'YT + Notion ✓' : 'YT Free + CapHTTP ✓') : (ytOn ? 'YT Free ✓' : 'OFF')
+      },
+      {
+        step: 'टप्पा ६ (v83)',
+        title: 'Hybrid Camera Zoom (1x–5x) + Keystore Vault',
+        ok: hasCamApi,
+        badge: hasVault ? 'Zoom + Vault ✓' : (hasCamApi ? 'Zoom Ready ✓' : 'No Camera')
+      }
+    ];
+    return rows.map((r) => `
+      <div class="v83-diag-row">
+        <div>
+          <div class="v83-diag-step">${r.step}</div>
+          <div class="v83-diag-title">${r.title}</div>
+        </div>
+        <span class="v83-diag-badge ${r.ok ? 'ok' : 'warn'}">${r.badge}</span>
+      </div>
+    `).join('');
+  },
+
+  refreshV83Diagnostics() {
+    const box = document.getElementById('v83-diag-list');
+    if (box) box.innerHTML = this._buildV83DiagnosticsRows();
+    if (typeof App !== 'undefined' && App.toast) App.toast('✓ System Diagnostics (v83) अद्ययावत झाली!');
+  },
+
   _renderAbout() {
     return `
       ${this._topBar('About & API Guide')}
       <div class="page-scroll">
         <div class="card">
-          <div style="font-size:17px;font-weight:600;margin-bottom:6px">Lavanya AI Personal Workspace</div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px">
+            <div style="font-size:17px;font-weight:600">Lavanya AI Personal Workspace</div>
+            <span class="v83-diag-badge ok">v83 Final</span>
+          </div>
           <div style="font-size:13.5px;color:var(--text-secondary);line-height:1.6">
             Modular AMOLED Black web app built for personal mobile use. Zero tracking, zero third-party backend servers — your API keys, chats, and personal memory stay strictly on your own device.
+          </div>
+        </div>
+
+        <div class="card">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px">
+            <div>
+              <div style="font-size:15px;font-weight:600">System Diagnostics (६-टप्पे तपासणी)</div>
+              <div style="font-size:12px;color:var(--text-secondary)">सर्व ६ टप्प्यांची थेट स्थिती तपासा</div>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="SettingsUI.refreshV83Diagnostics()">Refresh</button>
+          </div>
+          <div id="v83-diag-list" class="v83-diag-list">
+            ${this._buildV83DiagnosticsRows()}
           </div>
         </div>
 

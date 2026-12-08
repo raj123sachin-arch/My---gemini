@@ -3219,6 +3219,14 @@ ${prevText}` }] }],
   _cameraTorchOn: false,
   _cameraExpanded: false,
   _camDragStartY: null,
+  _cameraZoom: 1,
+  _cameraMaxZoom: 5,
+  _cameraHwZoomMin: 1,
+  _cameraHwZoomMax: 1,
+  _cameraHwZoomSupported: false,
+  _cameraAppliedHwZoom: 1,
+  _camPinchStartDist: null,
+  _camPinchStartZoom: 1,
 
   async openLiveCamera() {
     App.closeAllSheets();
@@ -3228,11 +3236,20 @@ ${prevText}` }] }],
     }
     this._cameraTorchOn = false;
     this._cameraExpanded = false;
+    this._cameraZoom = 1;
+    this._cameraAppliedHwZoom = 1;
+    this._cameraHwZoomSupported = false;
+    this._camPinchStartDist = null;
 
     App.openFullscreenModal(`
       <div id="cam-sheet-overlay" class="cam-sheet-overlay" onclick="App.closeModal()">
-        <div id="cam-sheet-card" class="cam-sheet-card" onclick="event.stopPropagation();ChatUI.closeCameraMoreMenu()">
+        <div id="cam-sheet-card" class="cam-sheet-card"
+             onclick="ChatUI._onCameraSurfaceTap(event)"
+             ontouchstart="ChatUI._onCamPinchStart(event)"
+             ontouchmove="ChatUI._onCamPinchMove(event)"
+             ontouchend="ChatUI._onCamPinchEnd(event)">
           <video id="live-cam-video" class="cam-fs-video ${this.cameraFacing === 'user' ? 'mirrored' : ''}" autoplay playsinline muted></video>
+          <div id="cam-focus-ring" class="cam-focus-ring" aria-hidden="true"></div>
           <div id="cam-fs-flash" class="cam-fs-flash" aria-hidden="true"></div>
 
           <div class="cam-sheet-handle-zone"
@@ -3261,6 +3278,20 @@ ${prevText}` }] }],
             <button type="button" class="cam-more-opt" onclick="ChatUI.toggleCameraExpand(event);ChatUI.closeCameraMoreMenu()">
               <i data-lucide="maximize-2"></i><span id="cam-expand-lbl">Full screen</span>
             </button>
+          </div>
+
+          <div class="cam-zoom-dock" onclick="event.stopPropagation()" ontouchstart="event.stopPropagation()" ontouchmove="event.stopPropagation()">
+            <div class="cam-zoom-presets">
+              <button type="button" class="cam-zoom-pill active" data-zoom="1" onclick="ChatUI.setCameraZoom(1)">1x</button>
+              <button type="button" class="cam-zoom-pill" data-zoom="2" onclick="ChatUI.setCameraZoom(2)">2x</button>
+              <button type="button" class="cam-zoom-pill" data-zoom="3" onclick="ChatUI.setCameraZoom(3)">3x</button>
+              <button type="button" class="cam-zoom-pill" data-zoom="5" onclick="ChatUI.setCameraZoom(5)">5x</button>
+            </div>
+            <div class="cam-zoom-slider-row">
+              <span class="cam-zoom-lbl" id="cam-zoom-badge">1.0x</span>
+              <input id="cam-zoom-slider" class="cam-zoom-slider" type="range" min="1" max="5" step="0.1" value="1" oninput="ChatUI.setCameraZoom(this.value)" />
+              <span class="cam-zoom-mode" id="cam-zoom-mode-lbl">Digital</span>
+            </div>
           </div>
 
           <div class="cam-fs-bottom">
@@ -3353,6 +3384,31 @@ ${prevText}` }] }],
         vid.classList.toggle('mirrored', this.cameraFacing === 'user');
       }
 
+      // Inspect hardware zoom capability (v83 Hybrid Optical + Digital Zoom)
+      this._cameraZoom = 1;
+      this._cameraAppliedHwZoom = 1;
+      this._cameraHwZoomSupported = false;
+      this._cameraHwZoomMin = 1;
+      this._cameraHwZoomMax = 1;
+      try {
+        const vTrack = this.cameraStream?.getVideoTracks?.()[0];
+        if (vTrack && typeof vTrack.getCapabilities === 'function') {
+          const caps = vTrack.getCapabilities() || {};
+          if (caps.zoom && typeof caps.zoom.max === 'number' && caps.zoom.max > 1.05) {
+            this._cameraHwZoomSupported = true;
+            this._cameraHwZoomMin = Math.max(1, Number(caps.zoom.min) || 1);
+            this._cameraHwZoomMax = Math.min(8, Number(caps.zoom.max) || 1);
+          }
+        }
+      } catch (_) {}
+      this._cameraMaxZoom = Math.max(5, Math.min(8, Math.round(this._cameraHwZoomMax)));
+      const zSlider = document.getElementById('cam-zoom-slider');
+      if (zSlider) {
+        zSlider.max = String(this._cameraMaxZoom);
+        zSlider.value = '1';
+      }
+      this.setCameraZoom(1, false);
+
       // Always show Flash button on rear camera (matches Gemini right-side stack)
       const torchBtn = document.getElementById('cam-fs-torch-btn');
       if (torchBtn) {
@@ -3390,8 +3446,122 @@ ${prevText}` }] }],
     }
   },
 
+  async setCameraZoom(rawVal, haptic = false) {
+    const maxZ = this._cameraMaxZoom || 5;
+    const z = Math.max(1, Math.min(maxZ, Math.round((Number(rawVal) || 1) * 10) / 10));
+    this._cameraZoom = z;
+
+    let hwApplied = 1;
+    let usedHw = false;
+    if (this._cameraHwZoomSupported && this.cameraStream) {
+      const track = this.cameraStream.getVideoTracks()[0];
+      if (track && typeof track.applyConstraints === 'function') {
+        const targetHw = Math.max(this._cameraHwZoomMin, Math.min(this._cameraHwZoomMax, z));
+        try {
+          await track.applyConstraints({ advanced: [{ zoom: targetHw }] });
+          hwApplied = targetHw;
+          usedHw = targetHw > 1.01;
+        } catch (_) {
+          this._cameraHwZoomSupported = false;
+          hwApplied = 1;
+        }
+      }
+    }
+    this._cameraAppliedHwZoom = hwApplied;
+
+    const digitalFactor = Math.max(1, z / hwApplied);
+    const vid = document.getElementById('live-cam-video');
+    if (vid) {
+      const mirrorPrefix = this.cameraFacing === 'user' ? 'scaleX(-1) ' : '';
+      vid.style.transform = digitalFactor > 1.01
+        ? `${mirrorPrefix}scale(${digitalFactor.toFixed(3)})`
+        : (this.cameraFacing === 'user' ? 'scaleX(-1)' : '');
+    }
+
+    const slider = document.getElementById('cam-zoom-slider');
+    if (slider && Math.abs(Number(slider.value) - z) >= 0.05) slider.value = String(z);
+
+    const badge = document.getElementById('cam-zoom-badge');
+    if (badge) badge.textContent = `${z.toFixed(1)}x`;
+
+    const modeLbl = document.getElementById('cam-zoom-mode-lbl');
+    if (modeLbl) {
+      if (usedHw && digitalFactor > 1.05) modeLbl.textContent = 'Hybrid';
+      else if (usedHw) modeLbl.textContent = 'Optical';
+      else modeLbl.textContent = 'Digital';
+    }
+
+    document.querySelectorAll('.cam-zoom-pill').forEach((btn) => {
+      const pz = Number(btn.getAttribute('data-zoom') || 1);
+      btn.classList.toggle('active', Math.abs(z - pz) < 0.25);
+    });
+    if (haptic && typeof App !== 'undefined' && App.haptic) App.haptic(8);
+  },
+
+  _onCamPinchStart(e) {
+    if (e?.touches && e.touches.length === 2) {
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      this._camPinchStartDist = Math.hypot(dx, dy) || 1;
+      this._camPinchStartZoom = this._cameraZoom || 1;
+    }
+  },
+
+  _onCamPinchMove(e) {
+    if (e?.touches && e.touches.length === 2 && this._camPinchStartDist) {
+      e.preventDefault();
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      const dist = Math.hypot(dx, dy);
+      const ratio = dist / this._camPinchStartDist;
+      const nextZ = this._camPinchStartZoom * ratio;
+      this.setCameraZoom(nextZ, false);
+    }
+  },
+
+  _onCamPinchEnd(e) {
+    if (!e?.touches || e.touches.length < 2) {
+      this._camPinchStartDist = null;
+    }
+  },
+
+  _onCameraSurfaceTap(e) {
+    if (e) e.stopPropagation();
+    this.closeCameraMoreMenu();
+    if (!e || e.target?.closest('.cam-fs-bottom, .cam-right-stack, .cam-zoom-dock, .cam-sheet-handle-zone, .cam-more-pop')) return;
+
+    const card = document.getElementById('cam-sheet-card');
+    const ring = document.getElementById('cam-focus-ring');
+    if (card && ring) {
+      const rect = card.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const y = e.clientY - rect.top;
+      ring.style.left = `${x}px`;
+      ring.style.top = `${y}px`;
+      ring.classList.remove('show');
+      void ring.offsetWidth;
+      ring.classList.add('show');
+      clearTimeout(this._camFocusTimer);
+      this._camFocusTimer = setTimeout(() => ring.classList.remove('show'), 750);
+
+      // Try native focus constraint silently if browser/WebView supports it
+      const track = this.cameraStream?.getVideoTracks?.()[0];
+      if (track && typeof track.applyConstraints === 'function') {
+        const nx = Math.max(0, Math.min(1, x / Math.max(1, rect.width)));
+        const ny = Math.max(0, Math.min(1, y / Math.max(1, rect.height)));
+        track.applyConstraints({
+          advanced: [{ pointsOfInterest: [{ x: nx, y: ny }], focusMode: 'continuous' }]
+        }).catch(() => {});
+      }
+    }
+  },
+
   stopCameraStream(resetRootBg = true) {
     this._cameraTorchOn = false;
+    this._cameraZoom = 1;
+    this._cameraAppliedHwZoom = 1;
+    this._cameraHwZoomSupported = false;
+    this._camPinchStartDist = null;
     if (resetRootBg) {
       const root = document.getElementById('modal-root');
       if (root) root.style.background = '';
@@ -3420,6 +3590,12 @@ ${prevText}` }] }],
     if (flash) flash.classList.add('on');
     if (typeof App !== 'undefined' && App.haptic) App.haptic(18);
 
+    const digitalFactor = Math.max(1, (this._cameraZoom || 1) / Math.max(1, this._cameraAppliedHwZoom || 1));
+    const sw = vid.videoWidth / digitalFactor;
+    const sh = vid.videoHeight / digitalFactor;
+    const sx = (vid.videoWidth - sw) / 2;
+    const sy = (vid.videoHeight - sh) / 2;
+
     const canvas = document.createElement('canvas');
     canvas.width = vid.videoWidth;
     canvas.height = vid.videoHeight;
@@ -3428,7 +3604,7 @@ ${prevText}` }] }],
       ctx.translate(canvas.width, 0);
       ctx.scale(-1, 1);
     }
-    ctx.drawImage(vid, 0, 0);
+    ctx.drawImage(vid, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
     const dataUrl = canvas.toDataURL('image/jpeg', 0.9);
     const base64 = dataUrl.split(',')[1];
 
@@ -4879,6 +5055,8 @@ const LiveVoice = {
   camStream: null,
   camFacing: 'environment',
   camTimer: null,
+  camZoom: 1,
+  camAppliedHwZoom: 1,
 
   // Fallback VAD / STT State
   stream: null,
@@ -4993,6 +5171,9 @@ const LiveVoice = {
         <button type="button" id="lv-flip-btn" class="lv-pill hidden" onclick="LiveVoice.flipCamera()">
           <i data-lucide="switch-camera" style="width:15px;height:15px"></i><span>Flip</span>
         </button>
+        <button type="button" id="lv-zoom-btn" class="lv-pill hidden" onclick="LiveVoice.cycleCameraZoom()">
+          <i data-lucide="zoom-in" style="width:15px;height:15px"></i><span id="lv-zoom-lbl">1x</span>
+        </button>
         <button type="button" id="lv-barge-btn" class="lv-barge-btn hidden" onclick="LiveVoice.interruptPlayback()">
           <i data-lucide="hand" style="width:15px;height:15px"></i><span>Interrupt</span>
         </button>
@@ -5050,6 +5231,13 @@ const LiveVoice = {
     const flipBtn = document.getElementById('lv-flip-btn');
     if (flipBtn) {
       flipBtn.classList.toggle('hidden', !this.camActive);
+    }
+    const zoomBtn = document.getElementById('lv-zoom-btn');
+    if (zoomBtn) {
+      zoomBtn.classList.toggle('hidden', !this.camActive);
+      zoomBtn.classList.toggle('on', this.camActive && (this.camZoom || 1) > 1);
+      const lbl = document.getElementById('lv-zoom-lbl');
+      if (lbl) lbl.textContent = `${this.camZoom || 1}x`;
     }
   },
 
@@ -5680,14 +5868,54 @@ const LiveVoice = {
 
   async flipCamera() {
     this.camFacing = this.camFacing === 'environment' ? 'user' : 'environment';
+    this.camZoom = 1;
+    this.camAppliedHwZoom = 1;
     if (this.camActive) {
       await this._startCamera();
     }
   },
 
+  async cycleCameraZoom() {
+    if (!this.camActive) return;
+    const steps = [1, 2, 3];
+    const idx = steps.indexOf(this.camZoom || 1);
+    const nextZ = steps[(idx + 1) % steps.length];
+    this.camZoom = nextZ;
+
+    let hw = 1;
+    try {
+      const track = this.camStream?.getVideoTracks?.()[0];
+      if (track && typeof track.getCapabilities === 'function' && typeof track.applyConstraints === 'function') {
+        const caps = track.getCapabilities() || {};
+        if (caps.zoom && caps.zoom.max > 1.05) {
+          const target = Math.max(caps.zoom.min || 1, Math.min(caps.zoom.max, nextZ));
+          await track.applyConstraints({ advanced: [{ zoom: target }] });
+          hw = target;
+        }
+      }
+    } catch (_) {
+      hw = 1;
+    }
+    this.camAppliedHwZoom = hw;
+
+    const digitalFactor = Math.max(1, nextZ / hw);
+    const vid = document.getElementById('lv-cam-video');
+    if (vid) {
+      vid.style.transform = digitalFactor > 1.01 ? `scale(${digitalFactor.toFixed(3)})` : '';
+    }
+    this._syncHeaderPills();
+    App.toast(`Live Camera Zoom: ${nextZ}x`);
+  },
+
   _captureCameraJpegBase64() {
     const vid = document.getElementById('lv-cam-video');
     if (!vid || !vid.videoWidth || !vid.videoHeight) return null;
+    const digitalFactor = Math.max(1, (this.camZoom || 1) / Math.max(1, this.camAppliedHwZoom || 1));
+    const sw = vid.videoWidth / digitalFactor;
+    const sh = vid.videoHeight / digitalFactor;
+    const sx = (vid.videoWidth - sw) / 2;
+    const sy = (vid.videoHeight - sh) / 2;
+
     const maxW = 512;
     const scale = Math.min(1, maxW / vid.videoWidth);
     const w = Math.round(vid.videoWidth * scale);
@@ -5695,7 +5923,7 @@ const LiveVoice = {
     const canvas = document.createElement('canvas');
     canvas.width = w;
     canvas.height = h;
-    canvas.getContext('2d').drawImage(vid, 0, 0, w, h);
+    canvas.getContext('2d').drawImage(vid, sx, sy, sw, sh, 0, 0, w, h);
     const dataUrl = canvas.toDataURL('image/jpeg', 0.65);
     return dataUrl.split(',')[1] || null;
   },
@@ -5726,6 +5954,8 @@ const LiveVoice = {
       this.camStream = null;
     }
     this.camActive = false;
+    this.camZoom = 1;
+    this.camAppliedHwZoom = 1;
     const overlayEl = document.getElementById('live-voice-overlay');
     if (overlayEl) overlayEl.classList.remove('cam-on');
     const slot = document.getElementById('lv-cam-slot');
