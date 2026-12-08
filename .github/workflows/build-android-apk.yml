@@ -157,10 +157,10 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .thumb-cache
-          key: lavanya-thumbs-v1
+          key: lavanya-thumbs-v3-commons
 
-      - name: Bundle Offline Real Image Studio Style Thumbnails (www/vendor/studio-thumbs/)
-        timeout-minutes: 3
+      - name: Bundle Offline Real Name-Matched Studio Thumbnails (Wikimedia Commons API)
+        timeout-minutes: 4
         continue-on-error: true
         run: |
           node << 'EOF'
@@ -183,66 +183,66 @@ jobs:
             hasConvert = true;
           } catch (_) {}
 
+          // 36 styles with accurate real-photo Wikimedia Commons queries + artistic color grading
           const styles = [
-            { id: 'violet-edge',    kw: 'skateboard,neon,night',     grade: ['-modulate', '96,135,100', '-fill', '#8b3dff', '-colorize', '22%'] },
-            { id: 'steampunk',      kw: 'steampunk,clockwork,london', grade: ['-modulate', '95,115,100', '-fill', '#9c6628', '-colorize', '24%'] },
-            { id: 'cinematic',      kw: 'cinema,library,moody',      grade: ['-modulate', '94,118,100', '-sigmoidal-contrast', '4,50%'] },
-            { id: 'laser-eyes',     kw: 'portrait,face,dark',        grade: ['-modulate', '92,120,100', '-fill', '#c9184a', '-colorize', '18%'] },
-            { id: 'enamel-pin',     kw: 'badge,illustration,pin',    grade: ['-modulate', '104,130,100', '-sigmoidal-contrast', '3,50%'] },
-            { id: 'cyborg',         kw: 'robot,futuristic,cyberpunk', grade: ['-modulate', '98,120,100', '-fill', '#0096c7', '-colorize', '16%'] },
-            { id: 'close-up',       kw: 'portrait,eyes,closeup',     grade: ['-sigmoidal-contrast', '3,50%'] },
-            { id: 'lineup',         kw: 'people,fashion,studio',     grade: ['-modulate', '100,105,100'] },
-            { id: 'sunrise',        kw: 'sunrise,mountains,golden',  grade: ['-modulate', '104,135,100', '-fill', '#ff7b00', '-colorize', '14%'] },
-            { id: 'mythic-fighter', kw: 'warrior,armor,fantasy',     grade: ['-modulate', '92,125,100', '-sigmoidal-contrast', '5,50%'] },
-            { id: 'soft-portrait',  kw: 'portrait,soft,light',       grade: ['-modulate', '106,92,100', '-fill', '#f4d5cb', '-colorize', '10%'] },
-            { id: 'clones',         kw: 'crowd,symmetry,architecture', grade: ['-modulate', '98,108,100'] },
-            { id: 'kaleidoscope',   kw: 'stainedglass,fractal,colorful', grade: ['-modulate', '105,145,100'] },
-            { id: 'hero-shot',      kw: 'watch,luxury,product',      grade: ['-modulate', '96,110,100', '-sigmoidal-contrast', '5,48%'] },
-            { id: 'surreal',        kw: 'clouds,surreal,dreamy',     grade: ['-modulate', '100,122,100', '-fill', '#5e4b8b', '-colorize', '14%'] },
-            { id: 'colour-block',   kw: 'colorful,wall,geometric',   grade: ['-modulate', '106,155,100'] },
-            { id: 'zoom-out',       kw: 'landscape,canyon,aerial',   grade: ['-modulate', '100,115,100'] },
-            { id: 'cross-stitch',   kw: 'embroidery,fabric,craft',   grade: ['-modulate', '102,120,100'] },
-            { id: 'salon',          kw: 'hairstyle,beauty,portrait', grade: ['-modulate', '104,108,100'] },
-            { id: 'scale',          kw: 'skyscraper,tiny,person',    grade: ['-modulate', '96,105,100', '-sigmoidal-contrast', '4,50%'] },
-            { id: 'gothic-clay',    kw: 'gothic,castle,sculpture',   grade: ['-modulate', '90,85,100', '-fill', '#3b2d5c', '-colorize', '24%'] },
-            { id: 'clean',          kw: 'minimal,white,studio',      grade: ['-modulate', '108,82,100'] },
-            { id: 'technicolour',   kw: 'vintage,retro,cinema',      grade: ['-modulate', '104,165,100'] },
-            { id: 'dynamite',       kw: 'fireworks,sparks,explosion', grade: ['-modulate', '102,135,100', '-sigmoidal-contrast', '5,50%'] },
-            { id: 'flat-lay',       kw: 'flatlay,desk,coffee',       grade: ['-modulate', '102,105,100'] },
-            { id: 'light-beams',    kw: 'sunbeams,forest,rays',      grade: ['-modulate', '98,112,100', '-sigmoidal-contrast', '4,50%'] },
-            { id: 'oil-painting',   kw: 'painting,canvas,art',       grade: ['-paint', '2', '-modulate', '104,132,100'] },
-            { id: 'runway',         kw: 'fashion,model,stage',       grade: ['-modulate', '98,108,100', '-sigmoidal-contrast', '4,50%'] },
-            { id: 'monochrome',     kw: 'blackandwhite,portrait,street', grade: ['-colorspace', 'Gray', '-sigmoidal-contrast', '5,50%'] },
-            { id: 'sketch',         kw: 'drawing,pencil,sketch',     grade: ['-colorspace', 'Gray', '-modulate', '108,100,100', '-sigmoidal-contrast', '4,55%'] },
-            { id: 'moody',          kw: 'rain,night,street',         grade: ['-modulate', '88,78,100', '-fill', '#1d3557', '-colorize', '16%'] },
-            { id: 'scrapbook',      kw: 'polaroid,collage,journal',  grade: ['-modulate', '102,110,100', '-fill', '#b08968', '-colorize', '12%'] },
-            { id: 'materials',      kw: 'metal,wood,texture',        grade: ['-modulate', '98,95,100', '-sigmoidal-contrast', '3,50%'] },
-            { id: 'lifestyle-shot', kw: 'coffee,livingroom,sunlight', grade: ['-modulate', '104,112,100'] },
-            { id: 'old-cartoon',    kw: 'vintage,comic,retro',       grade: ['-modulate', '100,90,100', '-fill', '#a47148', '-colorize', '18%'] },
-            { id: 'film-burn',      kw: 'analog,film,sunset',        grade: ['-modulate', '100,128,100', '-fill', '#e85d04', '-colorize', '20%'] }
+            { id: 'violet-edge',    q: 'purple neon night city lights portrait',  kw: 'neon,purple,night',        grade: ['-modulate', '96,135,100', '-fill', '#8b3dff', '-colorize', '24%'] },
+            { id: 'steampunk',      q: 'steampunk brass clockwork gears',         kw: 'steampunk,gears,brass',    grade: ['-modulate', '95,115,100', '-fill', '#9c6628', '-colorize', '20%'] },
+            { id: 'cinematic',      q: 'cinema movie theater projector dark',     kw: 'cinema,film,theater',      grade: ['-modulate', '94,118,100', '-sigmoidal-contrast', '4,50%'] },
+            { id: 'laser-eyes',     q: 'red laser light beam concert dark',       kw: 'laser,red,neon',           grade: ['-modulate', '92,125,100', '-fill', '#c9184a', '-colorize', '20%'] },
+            { id: 'enamel-pin',     q: 'enamel lapel pin badge colorful',         kw: 'pin,badge,enamel',         grade: ['-modulate', '104,125,100', '-sigmoidal-contrast', '3,50%'] },
+            { id: 'cyborg',         q: 'humanoid robot futuristic android',       kw: 'robot,cyborg,futuristic',  grade: ['-modulate', '98,120,100', '-fill', '#0096c7', '-colorize', '16%'] },
+            { id: 'close-up',       q: 'human eye macro close up iris',           kw: 'eye,macro,closeup',        grade: ['-sigmoidal-contrast', '3,50%'] },
+            { id: 'lineup',         q: 'fashion models runway lineup group',      kw: 'fashion,models,studio',    grade: ['-modulate', '100,105,100'] },
+            { id: 'sunrise',        q: 'golden sunrise mountains horizon',        kw: 'sunrise,mountains,golden', grade: ['-modulate', '104,132,100', '-fill', '#ff7b00', '-colorize', '12%'] },
+            { id: 'mythic-fighter', q: 'medieval knight armor sword helmet',      kw: 'knight,armor,warrior',     grade: ['-modulate', '92,120,100', '-sigmoidal-contrast', '5,50%'] },
+            { id: 'soft-portrait',  q: 'portrait natural light soft bokeh',       kw: 'portrait,soft,light',      grade: ['-modulate', '106,92,100', '-fill', '#f4d5cb', '-colorize', '10%'] },
+            { id: 'clones',         q: 'symmetrical arches repeating corridor',   kw: 'symmetry,arches,corridor', grade: ['-modulate', '98,108,100'] },
+            { id: 'kaleidoscope',   q: 'stained glass rose window kaleidoscope',  kw: 'stainedglass,mandala',     grade: ['-modulate', '105,140,100'] },
+            { id: 'hero-shot',      q: 'luxury wristwatch chronograph macro',     kw: 'watch,luxury,macro',       grade: ['-modulate', '96,110,100', '-sigmoidal-contrast', '5,48%'] },
+            { id: 'surreal',        q: 'dramatic surreal clouds sunset sky',      kw: 'clouds,surreal,sky',       grade: ['-modulate', '100,122,100', '-fill', '#5e4b8b', '-colorize', '14%'] },
+            { id: 'colour-block',   q: 'colorful geometric mural architecture',   kw: 'colorful,geometric,wall',  grade: ['-modulate', '106,148,100'] },
+            { id: 'zoom-out',       q: 'grand canyon aerial landscape panorama',  kw: 'canyon,aerial,landscape',  grade: ['-modulate', '100,115,100'] },
+            { id: 'cross-stitch',   q: 'cross stitch embroidery needlework',      kw: 'embroidery,crossstitch',   grade: ['-modulate', '102,118,100'] },
+            { id: 'salon',          q: 'hair salon styling hairstyle beauty',     kw: 'hairstyle,salon,beauty',   grade: ['-modulate', '104,108,100'] },
+            { id: 'scale',          q: 'tall skyscraper looking up city',         kw: 'skyscraper,architecture',  grade: ['-modulate', '96,105,100', '-sigmoidal-contrast', '4,50%'] },
+            { id: 'gothic-clay',    q: 'gothic cathedral gargoyle sculpture',     kw: 'gothic,cathedral,statue',  grade: ['-modulate', '90,85,100', '-fill', '#3b2d5c', '-colorize', '22%'] },
+            { id: 'clean',          q: 'minimalist white ceramic pottery studio', kw: 'minimal,white,ceramic',    grade: ['-modulate', '106,85,100'] },
+            { id: 'technicolour',   q: 'vintage classic car neon colorful retro', kw: 'vintage,retro,colorful',   grade: ['-modulate', '104,155,100'] },
+            { id: 'dynamite',       q: 'fireworks sparks explosion night sky',    kw: 'fireworks,sparks,night',   grade: ['-modulate', '102,132,100', '-sigmoidal-contrast', '5,50%'] },
+            { id: 'flat-lay',       q: 'coffee cup notebook desk overhead',       kw: 'coffee,desk,notebook',     grade: ['-modulate', '102,105,100'] },
+            { id: 'light-beams',    q: 'sunbeams forest light rays trees',        kw: 'sunbeams,forest,rays',     grade: ['-modulate', '98,112,100', '-sigmoidal-contrast', '4,50%'] },
+            { id: 'oil-painting',   q: 'impressionist oil painting landscape',    kw: 'oilpainting,canvas,art',   grade: ['-paint', '2', '-modulate', '104,128,100'] },
+            { id: 'runway',         q: 'fashion show catwalk runway spotlight',   kw: 'fashion,catwalk,runway',   grade: ['-modulate', '98,108,100', '-sigmoidal-contrast', '4,50%'] },
+            { id: 'monochrome',     q: 'black and white street photography',      kw: 'monochrome,street',        grade: ['-colorspace', 'Gray', '-sigmoidal-contrast', '5,50%'] },
+            { id: 'sketch',         q: 'pencil drawing charcoal sketch portrait', kw: 'pencil,sketch,drawing',    grade: ['-colorspace', 'Gray', '-modulate', '108,100,100', '-sigmoidal-contrast', '4,55%'] },
+            { id: 'moody',          q: 'rainy night city street reflection',      kw: 'rain,night,street',        grade: ['-modulate', '88,78,100', '-fill', '#1d3557', '-colorize', '16%'] },
+            { id: 'scrapbook',      q: 'polaroid vintage photos collage album',   kw: 'polaroid,vintage,collage', grade: ['-modulate', '102,110,100', '-fill', '#b08968', '-colorize', '12%'] },
+            { id: 'materials',      q: 'brushed metal wood stone texture',        kw: 'metal,wood,texture',       grade: ['-modulate', '98,95,100', '-sigmoidal-contrast', '3,50%'] },
+            { id: 'lifestyle-shot', q: 'cozy living room sunlight coffee',        kw: 'livingroom,sunlight',      grade: ['-modulate', '104,110,100'] },
+            { id: 'old-cartoon',    q: 'vintage comic book retro illustration',   kw: 'vintage,comic,retro',      grade: ['-modulate', '100,90,100', '-fill', '#a47148', '-colorize', '16%'] },
+            { id: 'film-burn',      q: 'analog film camera sunset warm glow',     kw: 'analog,film,sunset',       grade: ['-modulate', '100,126,100', '-fill', '#e85d04', '-colorize', '18%'] }
           ];
 
           const immTopics = [
-            { id: 'coral-spawning',    kw: 'coral,reef,underwater' },
-            { id: 'rocket-launch',     kw: 'rocket,launch,space' },
-            { id: 'physics-lightning', kw: 'lightning,storm,cloud' },
-            { id: 'soil-living-layer', kw: 'soil,earth,layers' },
-            { id: 'coastal-estuary',   kw: 'estuary,coast,river' },
-            { id: 'quasars',           kw: 'galaxy,nebula,space' },
-            { id: 'mesozoic',          kw: 'dinosaur,jungle,prehistoric' },
-            { id: 'penicillin',        kw: 'microscope,laboratory,science' },
-            { id: 'mri-machine',       kw: 'hospital,scanner,medical' },
-            { id: 'jet-engine',        kw: 'jet,turbine,aircraft' },
-            { id: 'human-heart',       kw: 'anatomy,heart,science' },
-            { id: 'neurons-fire',      kw: 'neuron,brain,network' }
+            { id: 'coral-spawning',    q: 'coral reef underwater ocean colorful', kw: 'coral,reef,underwater' },
+            { id: 'rocket-launch',     q: 'space rocket launch pad flames',       kw: 'rocket,launch,space' },
+            { id: 'physics-lightning', q: 'lightning bolt thunderstorm dark sky', kw: 'lightning,storm' },
+            { id: 'soil-living-layer', q: 'soil profile earth strata layers',     kw: 'soil,earth,layers' },
+            { id: 'coastal-estuary',   q: 'river estuary aerial coast delta',     kw: 'estuary,coast,river' },
+            { id: 'quasars',           q: 'spiral galaxy nebula hubble space',    kw: 'galaxy,nebula,space' },
+            { id: 'mesozoic',          q: 'tyrannosaurus dinosaur skeleton',      kw: 'dinosaur,fossil' },
+            { id: 'penicillin',        q: 'laboratory microscope petri dish',     kw: 'microscope,laboratory' },
+            { id: 'mri-machine',       q: 'MRI scanner radiology medical',        kw: 'mri,scanner,medical' },
+            { id: 'jet-engine',        q: 'jet engine turbofan aircraft blades',  kw: 'jet,turbine,aircraft' },
+            { id: 'human-heart',       q: 'human heart anatomy medical model',    kw: 'heart,anatomy' },
+            { id: 'neurons-fire',      q: 'neuron fluorescence microscopy brain', kw: 'neuron,brain' }
           ];
 
-          const ua = 'LavanyaAI-APK-Builder/1.0 (+https://github.com/raj123sachin-arch/My---gemini)';
-          const DEADLINE = Date.now() + 85000;
+          const ua = 'LavanyaAI-APK-Builder/2.0 (https://github.com/raj123sachin-arch/My---gemini)';
+          const DEADLINE = Date.now() + 115000;
           let loremFails = 0;
-          let picsumFails = 0;
 
-          function execAsync(cmd, args, timeoutMs = 9000) {
+          function execAsync(cmd, args, timeoutMs = 10000) {
             return new Promise((resolve) => {
               execFile(cmd, args, { timeout: timeoutMs, killSignal: 'SIGKILL' }, (err) => {
                 resolve(!err);
@@ -266,14 +266,55 @@ jobs:
           }
 
           async function downloadValidImage(url, destPath) {
-            if (Date.now() > DEADLINE) return false;
+            if (!url || Date.now() > DEADLINE) return false;
             const ok = await execAsync('curl', [
-              '-fsSL', '--connect-timeout', '4', '--max-time', '7',
-              '-A', ua, '-o', destPath, url
-            ], 9000);
+              '-fsSL', '--connect-timeout', '4', '--max-time', '8',
+              '-A', ua, '-H', `Api-User-Agent: ${ua}`, '-o', destPath, url
+            ], 10000);
             if (ok && isValidImgFile(destPath)) return true;
             try { if (fs.existsSync(destPath)) fs.unlinkSync(destPath); } catch (_) {}
             return false;
+          }
+
+          async function findWikimediaThumbUrl(query) {
+            if (Date.now() > DEADLINE) return null;
+            const params = new URLSearchParams({
+              action: 'query',
+              format: 'json',
+              formatversion: '2',
+              generator: 'search',
+              gsrnamespace: '6',
+              gsrsearch: `${query} filetype:bitmap`,
+              gsrlimit: '8',
+              prop: 'imageinfo',
+              iiprop: 'url|size|mime',
+              iiurlwidth: '480'
+            });
+            const apiUrl = `https://commons.wikimedia.org/w/api.php?${params.toString()}`;
+            try {
+              const ctrl = new AbortController();
+              const timer = setTimeout(() => ctrl.abort(), 7000);
+              const res = await fetch(apiUrl, {
+                headers: { 'User-Agent': ua, 'Api-User-Agent': ua },
+                signal: ctrl.signal
+              });
+              clearTimeout(timer);
+              if (!res.ok) return null;
+              const data = await res.json();
+              const pages = Array.isArray(data?.query?.pages) ? data.query.pages : [];
+              pages.sort((a, b) => (a.index || 999) - (b.index || 999));
+              for (const pg of pages) {
+                const titleLow = String(pg.title || '').toLowerCase();
+                if (/(logo|icon|flag|map|diagram|chart|coat_of_arms|signature|stamp|wiki)/i.test(titleLow)) continue;
+                const ii = pg.imageinfo && pg.imageinfo[0];
+                if (!ii || !ii.thumburl) continue;
+                const mime = String(ii.mime || '').toLowerCase();
+                if (mime !== 'image/jpeg' && mime !== 'image/png') continue;
+                if (Number(ii.width || 0) < 320 || Number(ii.height || 0) < 220) continue;
+                return ii.thumburl;
+              }
+            } catch (_) {}
+            return null;
           }
 
           async function renderFallbackArt(destPath, idx, size, grade = []) {
@@ -302,9 +343,8 @@ jobs:
           }
 
           (async () => {
-            let okCount = 0;
-            let cachedStudio = 0;
-            await runPool(styles, 6, async (st, idx) => {
+            let okCount = 0, cachedStudio = 0, wikiStudio = 0;
+            await runPool(styles, 3, async (st, idx) => {
               const cachePath = path.join(cacheStudioDir, `${st.id}.jpg`);
               const finalPath = path.join(outDir, `${st.id}.jpg`);
               if (isValidImgFile(cachePath)) {
@@ -317,7 +357,15 @@ jobs:
               const rawPath = path.join(outDir, `_raw_${st.id}`);
               let got = false;
 
-              if (loremFails < 3 && Date.now() < DEADLINE) {
+              // Tier 1: Real topic-matched photograph from Wikimedia Commons API
+              const wikiUrl = await findWikimediaThumbUrl(st.q);
+              if (wikiUrl) {
+                got = await downloadValidImage(wikiUrl, rawPath);
+                if (got) wikiStudio++;
+              }
+
+              // Tier 2: Topic-matched LoremFlickr fallback (NO random Picsum!)
+              if (!got && loremFails < 3 && Date.now() < DEADLINE) {
                 got = await downloadValidImage(
                   `https://loremflickr.com/420/320/${encodeURIComponent(st.kw)}?lock=${101 + idx}`,
                   rawPath
@@ -326,21 +374,12 @@ jobs:
                 else loremFails++;
               }
 
-              if (!got && picsumFails < 4 && Date.now() < DEADLINE) {
-                got = await downloadValidImage(
-                  `https://picsum.photos/seed/lavanya-${st.id}/420/320`,
-                  rawPath
-                );
-                if (got) picsumFails = 0;
-                else picsumFails++;
-              }
-
               if (got) {
                 if (hasConvert) {
                   const convOk = await execAsync('convert', [
                     rawPath, '-auto-orient', '-resize', '360x270^',
                     '-gravity', 'center', '-extent', '360x270',
-                    ...(st.grade || []), '-strip', '-interlace', 'Plane', '-quality', '78', finalPath
+                    ...(st.grade || []), '-strip', '-interlace', 'Plane', '-quality', '80', finalPath
                   ], 8000);
                   if (convOk && fs.existsSync(finalPath)) {
                     try { fs.unlinkSync(rawPath); } catch (_) {}
@@ -359,11 +398,10 @@ jobs:
                 if (artOk) okCount++;
               }
             });
-            console.log(`Bundled ${okCount}/${styles.length} studio thumbnails (${cachedStudio} from cache, loremFails=${loremFails}, picsumFails=${picsumFails})!`);
+            console.log(`Bundled ${okCount}/${styles.length} real name-matched studio thumbnails (wiki=${wikiStudio}, cached=${cachedStudio})!`);
 
-            let immOk = 0;
-            let cachedImm = 0;
-            await runPool(immTopics, 6, async (it, j) => {
+            let immOk = 0, cachedImm = 0, wikiImm = 0;
+            await runPool(immTopics, 3, async (it, j) => {
               const cachePath = path.join(cacheImmDir, `${it.id}.jpg`);
               const finImm = path.join(immDir, `${it.id}.jpg`);
               if (isValidImgFile(cachePath)) {
@@ -376,22 +414,19 @@ jobs:
               const rawImm = path.join(immDir, `${it.id}.raw`);
               let gotImm = false;
 
-              if (loremFails < 3 && Date.now() < DEADLINE) {
+              const wikiUrl = await findWikimediaThumbUrl(it.q);
+              if (wikiUrl) {
+                gotImm = await downloadValidImage(wikiUrl, rawImm);
+                if (gotImm) wikiImm++;
+              }
+
+              if (!gotImm && loremFails < 3 && Date.now() < DEADLINE) {
                 gotImm = await downloadValidImage(
                   `https://loremflickr.com/480/320/${encodeURIComponent(it.kw)}?lock=${301 + j}`,
                   rawImm
                 );
                 if (gotImm) loremFails = 0;
                 else loremFails++;
-              }
-
-              if (!gotImm && picsumFails < 4 && Date.now() < DEADLINE) {
-                gotImm = await downloadValidImage(
-                  `https://picsum.photos/seed/lavanya-imm-${it.id}/480/320`,
-                  rawImm
-                );
-                if (gotImm) picsumFails = 0;
-                else picsumFails++;
               }
 
               if (gotImm) {
@@ -418,7 +453,7 @@ jobs:
                 if (artOk) immOk++;
               }
             });
-            console.log(`Bundled ${immOk}/${immTopics.length} immersive thumbnails (${cachedImm} from cache)!`);
+            console.log(`Bundled ${immOk}/${immTopics.length} real immersive thumbnails (wiki=${wikiImm}, cached=${cachedImm})!`);
           })().catch((err) => {
             console.warn('Thumbnail bundler warning:', err?.message || err);
           });
