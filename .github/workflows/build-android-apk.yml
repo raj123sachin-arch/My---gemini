@@ -153,15 +153,29 @@ jobs:
           console.log(`Bundled ${bundled}/${assets.length} offline vendor libraries into www/vendor/!`);
           EOF
 
+      - name: Cache Offline Studio & Immersive Thumbnails
+        uses: actions/cache@v4
+        with:
+          path: .thumb-cache
+          key: lavanya-thumbs-v1
+
       - name: Bundle Offline Real Image Studio Style Thumbnails (www/vendor/studio-thumbs/)
+        timeout-minutes: 3
+        continue-on-error: true
         run: |
           node << 'EOF'
           const fs = require('fs');
           const path = require('path');
-          const { execSync, execFileSync } = require('child_process');
+          const { execSync, execFile } = require('child_process');
 
           const outDir = 'www/vendor/studio-thumbs';
+          const immDir = 'www/vendor/imm-thumbs';
+          const cacheStudioDir = '.thumb-cache/studio-thumbs';
+          const cacheImmDir = '.thumb-cache/imm-thumbs';
           fs.mkdirSync(outDir, { recursive: true });
+          fs.mkdirSync(immDir, { recursive: true });
+          fs.mkdirSync(cacheStudioDir, { recursive: true });
+          fs.mkdirSync(cacheImmDir, { recursive: true });
 
           let hasConvert = false;
           try {
@@ -169,7 +183,6 @@ jobs:
             hasConvert = true;
           } catch (_) {}
 
-          // 36 styles with curated keywords + ImageMagick artistic color-grade filters
           const styles = [
             { id: 'violet-edge',    kw: 'skateboard,neon,night',     grade: ['-modulate', '96,135,100', '-fill', '#8b3dff', '-colorize', '22%'] },
             { id: 'steampunk',      kw: 'steampunk,clockwork,london', grade: ['-modulate', '95,115,100', '-fill', '#9c6628', '-colorize', '24%'] },
@@ -209,100 +222,6 @@ jobs:
             { id: 'film-burn',      kw: 'analog,film,sunset',        grade: ['-modulate', '100,128,100', '-fill', '#e85d04', '-colorize', '20%'] }
           ];
 
-          const ua = 'LavanyaAI-APK-Builder/1.0 (+https://github.com/raj123sachin-arch/My---gemini)';
-
-          function downloadValidImage(url, destPath) {
-            try {
-              execFileSync('curl', [
-                '-fsSL', '--retry', '2', '--max-time', '12',
-                '-A', ua, '-o', destPath, url
-              ], { stdio: 'ignore' });
-              if (!fs.existsSync(destPath)) return false;
-              const sz = fs.statSync(destPath).size;
-              if (sz < 2500) { fs.unlinkSync(destPath); return false; }
-              const head = fs.readFileSync(destPath).slice(0, 12);
-              const isJpg = head[0] === 0xFF && head[1] === 0xD8;
-              const isPng = head[0] === 0x89 && head[1] === 0x50;
-              const isWebp = head.slice(0, 4).toString('ascii') === 'RIFF' && head.slice(8, 12).toString('ascii') === 'WEBP';
-              if (!isJpg && !isPng && !isWebp) {
-                fs.unlinkSync(destPath);
-                return false;
-              }
-              return true;
-            } catch (_) {
-              try { if (fs.existsSync(destPath)) fs.unlinkSync(destPath); } catch (__) {}
-              return false;
-            }
-          }
-
-          let okCount = 0;
-          for (let idx = 0; idx < styles.length; idx++) {
-            const st = styles[idx];
-            const rawPath = path.join(outDir, `_raw_${st.id}`);
-            const finalPath = path.join(outDir, `${st.id}.jpg`);
-
-            // Tier 1: Topic-matched real photograph via LoremFlickr
-            let got = downloadValidImage(
-              `https://loremflickr.com/420/320/${encodeURIComponent(st.kw)}?lock=${101 + idx}`,
-              rawPath
-            );
-
-            // Tier 2: Seeded real photograph via Picsum fallback
-            if (!got) {
-              got = downloadValidImage(
-                `https://picsum.photos/seed/lavanya-${st.id}/420/320`,
-                rawPath
-              );
-            }
-
-            if (got) {
-              if (hasConvert) {
-                try {
-                  const args = [
-                    rawPath,
-                    '-auto-orient',
-                    '-resize', '360x270^',
-                    '-gravity', 'center',
-                    '-extent', '360x270',
-                    ...(st.grade || []),
-                    '-strip',
-                    '-interlace', 'Plane',
-                    '-quality', '78',
-                    finalPath
-                  ];
-                  execFileSync('convert', args, { stdio: 'ignore' });
-                  fs.unlinkSync(rawPath);
-                  okCount++;
-                } catch (_) {
-                  fs.renameSync(rawPath, finalPath);
-                  okCount++;
-                }
-              } else {
-                fs.renameSync(rawPath, finalPath);
-                okCount++;
-              }
-            } else if (hasConvert) {
-              // Tier 3 guaranteed offline studio art render if external image hosts timeout
-              try {
-                const hue = (idx * 37) % 360;
-                const c1 = `hsl(${hue},68%,24%)`;
-                const c2 = `hsl(${(hue + 52) % 360},72%,12%)`;
-                execFileSync('convert', [
-                  '-size', '360x270', `radial-gradient:${c1}-${c2}`,
-                  '-attenuate', '0.18', '+noise', 'Gaussian',
-                  '-blur', '0x1.2',
-                  ...(st.grade || []),
-                  '-strip', '-quality', '80', finalPath
-                ], { stdio: 'ignore' });
-                okCount++;
-              } catch (_) {}
-            }
-          }
-          console.log(`Bundled ${okCount}/${styles.length} offline real studio thumbnails into ${outDir}!`);
-
-          // Also bundle 12 real photographic thumbnails for Students -> Immersive Explorations
-          const immDir = 'www/vendor/imm-thumbs';
-          fs.mkdirSync(immDir, { recursive: true });
           const immTopics = [
             { id: 'coral-spawning',    kw: 'coral,reef,underwater' },
             { id: 'rocket-launch',     kw: 'rocket,launch,space' },
@@ -317,42 +236,192 @@ jobs:
             { id: 'human-heart',       kw: 'anatomy,heart,science' },
             { id: 'neurons-fire',      kw: 'neuron,brain,network' }
           ];
-          let immOk = 0;
-          for (let j = 0; j < immTopics.length; j++) {
-            const it = immTopics[j];
-            const rawImm = path.join(immDir, `${it.id}.raw`);
-            const finImm = path.join(immDir, `${it.id}.jpg`);
-            let gotImm = downloadValidImage(
-              `https://loremflickr.com/480/320/${encodeURIComponent(it.kw)}?lock=${301 + j}`,
-              rawImm
-            );
-            if (!gotImm) {
-              gotImm = downloadValidImage(
-                `https://picsum.photos/seed/lavanya-imm-${it.id}/480/320`,
-                rawImm
-              );
+
+          const ua = 'LavanyaAI-APK-Builder/1.0 (+https://github.com/raj123sachin-arch/My---gemini)';
+          const DEADLINE = Date.now() + 85000;
+          let loremFails = 0;
+          let picsumFails = 0;
+
+          function execAsync(cmd, args, timeoutMs = 9000) {
+            return new Promise((resolve) => {
+              execFile(cmd, args, { timeout: timeoutMs, killSignal: 'SIGKILL' }, (err) => {
+                resolve(!err);
+              });
+            });
+          }
+
+          function isValidImgFile(p) {
+            try {
+              if (!fs.existsSync(p)) return false;
+              const sz = fs.statSync(p).size;
+              if (sz < 2500) return false;
+              const head = fs.readFileSync(p).slice(0, 12);
+              const isJpg = head[0] === 0xFF && head[1] === 0xD8;
+              const isPng = head[0] === 0x89 && head[1] === 0x50;
+              const isWebp = head.slice(0, 4).toString('ascii') === 'RIFF' && head.slice(8, 12).toString('ascii') === 'WEBP';
+              return isJpg || isPng || isWebp;
+            } catch (_) {
+              return false;
             }
-            if (gotImm) {
-              if (hasConvert) {
-                try {
-                  execFileSync('convert', [
+          }
+
+          async function downloadValidImage(url, destPath) {
+            if (Date.now() > DEADLINE) return false;
+            const ok = await execAsync('curl', [
+              '-fsSL', '--connect-timeout', '4', '--max-time', '7',
+              '-A', ua, '-o', destPath, url
+            ], 9000);
+            if (ok && isValidImgFile(destPath)) return true;
+            try { if (fs.existsSync(destPath)) fs.unlinkSync(destPath); } catch (_) {}
+            return false;
+          }
+
+          async function renderFallbackArt(destPath, idx, size, grade = []) {
+            if (!hasConvert) return false;
+            const hue = (idx * 37) % 360;
+            const c1 = `hsl(${hue},68%,24%)`;
+            const c2 = `hsl(${(hue + 52) % 360},72%,12%)`;
+            return await execAsync('convert', [
+              '-size', size, `radial-gradient:${c1}-${c2}`,
+              '-attenuate', '0.18', '+noise', 'Gaussian',
+              '-blur', '0x1.2',
+              ...grade,
+              '-strip', '-quality', '80', destPath
+            ], 8000);
+          }
+
+          async function runPool(items, concurrency, worker) {
+            let nextIdx = 0;
+            const runners = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+              while (nextIdx < items.length) {
+                const i = nextIdx++;
+                await worker(items[i], i);
+              }
+            });
+            await Promise.all(runners);
+          }
+
+          (async () => {
+            let okCount = 0;
+            let cachedStudio = 0;
+            await runPool(styles, 6, async (st, idx) => {
+              const cachePath = path.join(cacheStudioDir, `${st.id}.jpg`);
+              const finalPath = path.join(outDir, `${st.id}.jpg`);
+              if (isValidImgFile(cachePath)) {
+                fs.copyFileSync(cachePath, finalPath);
+                okCount++;
+                cachedStudio++;
+                return;
+              }
+
+              const rawPath = path.join(outDir, `_raw_${st.id}`);
+              let got = false;
+
+              if (loremFails < 3 && Date.now() < DEADLINE) {
+                got = await downloadValidImage(
+                  `https://loremflickr.com/420/320/${encodeURIComponent(st.kw)}?lock=${101 + idx}`,
+                  rawPath
+                );
+                if (got) loremFails = 0;
+                else loremFails++;
+              }
+
+              if (!got && picsumFails < 4 && Date.now() < DEADLINE) {
+                got = await downloadValidImage(
+                  `https://picsum.photos/seed/lavanya-${st.id}/420/320`,
+                  rawPath
+                );
+                if (got) picsumFails = 0;
+                else picsumFails++;
+              }
+
+              if (got) {
+                if (hasConvert) {
+                  const convOk = await execAsync('convert', [
+                    rawPath, '-auto-orient', '-resize', '360x270^',
+                    '-gravity', 'center', '-extent', '360x270',
+                    ...(st.grade || []), '-strip', '-interlace', 'Plane', '-quality', '78', finalPath
+                  ], 8000);
+                  if (convOk && fs.existsSync(finalPath)) {
+                    try { fs.unlinkSync(rawPath); } catch (_) {}
+                  } else {
+                    fs.renameSync(rawPath, finalPath);
+                  }
+                } else {
+                  fs.renameSync(rawPath, finalPath);
+                }
+                if (isValidImgFile(finalPath)) {
+                  try { fs.copyFileSync(finalPath, cachePath); } catch (_) {}
+                  okCount++;
+                }
+              } else {
+                const artOk = await renderFallbackArt(finalPath, idx, '360x270', st.grade || []);
+                if (artOk) okCount++;
+              }
+            });
+            console.log(`Bundled ${okCount}/${styles.length} studio thumbnails (${cachedStudio} from cache, loremFails=${loremFails}, picsumFails=${picsumFails})!`);
+
+            let immOk = 0;
+            let cachedImm = 0;
+            await runPool(immTopics, 6, async (it, j) => {
+              const cachePath = path.join(cacheImmDir, `${it.id}.jpg`);
+              const finImm = path.join(immDir, `${it.id}.jpg`);
+              if (isValidImgFile(cachePath)) {
+                fs.copyFileSync(cachePath, finImm);
+                immOk++;
+                cachedImm++;
+                return;
+              }
+
+              const rawImm = path.join(immDir, `${it.id}.raw`);
+              let gotImm = false;
+
+              if (loremFails < 3 && Date.now() < DEADLINE) {
+                gotImm = await downloadValidImage(
+                  `https://loremflickr.com/480/320/${encodeURIComponent(it.kw)}?lock=${301 + j}`,
+                  rawImm
+                );
+                if (gotImm) loremFails = 0;
+                else loremFails++;
+              }
+
+              if (!gotImm && picsumFails < 4 && Date.now() < DEADLINE) {
+                gotImm = await downloadValidImage(
+                  `https://picsum.photos/seed/lavanya-imm-${it.id}/480/320`,
+                  rawImm
+                );
+                if (gotImm) picsumFails = 0;
+                else picsumFails++;
+              }
+
+              if (gotImm) {
+                if (hasConvert) {
+                  const convOk = await execAsync('convert', [
                     rawImm, '-auto-orient', '-resize', '440x300^',
                     '-gravity', 'center', '-extent', '440x300',
                     '-strip', '-interlace', 'Plane', '-quality', '80', finImm
-                  ], { stdio: 'ignore' });
-                  fs.unlinkSync(rawImm);
-                  immOk++;
-                } catch (_) {
+                  ], 8000);
+                  if (convOk && fs.existsSync(finImm)) {
+                    try { fs.unlinkSync(rawImm); } catch (_) {}
+                  } else {
+                    fs.renameSync(rawImm, finImm);
+                  }
+                } else {
                   fs.renameSync(rawImm, finImm);
+                }
+                if (isValidImgFile(finImm)) {
+                  try { fs.copyFileSync(finImm, cachePath); } catch (_) {}
                   immOk++;
                 }
               } else {
-                fs.renameSync(rawImm, finImm);
-                immOk++;
+                const artOk = await renderFallbackArt(finImm, j + 15, '440x300', []);
+                if (artOk) immOk++;
               }
-            }
-          }
-          console.log(`Bundled ${immOk}/${immTopics.length} offline immersive exploration thumbnails into ${immDir}!`);
+            });
+            console.log(`Bundled ${immOk}/${immTopics.length} immersive thumbnails (${cachedImm} from cache)!`);
+          })().catch((err) => {
+            console.warn('Thumbnail bundler warning:', err?.message || err);
+          });
           EOF
 
       - name: Inject Native Android TTS Bridge Shim into www/index.html
