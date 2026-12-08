@@ -101,11 +101,11 @@ const CONNECTOR_DEFS = [
     handle: '@YouTube',
     name: 'YouTube',
     group: 'google',
-    desc: 'Search videos via YouTube Data API v3 & show playable video cards in chat.',
-    needs: 'key',
+    desc: 'कीशिवाय (Zero-Key Free Mode) थेट YouTube व्हिडिओ शोधा आणि चॅटमध्ये प्ले करता येणारी व्हिडिओ कार्ड्स पहा (API Key ऐच्छिक).',
+    needs: 'optional_key',
     keyField: 'youtubeApiKey',
-    keyLabel: 'YouTube Data API v3 Key',
-    keyHint: 'Google Cloud Console → APIs & Services → Enable YouTube Data API v3 → Credentials → API Key',
+    keyLabel: 'YouTube Data API v3 Key (ऐच्छिक)',
+    keyHint: 'कीशिवायही Free Mode मध्ये YouTube व्हिडिओ शोध थेट चालतो. जास्त वेगासाठी हवी असल्यास YouTube Data API v3 Key टाकू शकता.',
     color: '#ff0000',
     logoSvg: `<svg viewBox="0 0 24 24" width="22" height="22"><rect x="2" y="5" width="20" height="14" rx="4" fill="#FF0000"/><polygon points="10,9 16,12 10,15" fill="#FFFFFF"/></svg>`
   },
@@ -258,11 +258,11 @@ const CONNECTOR_DEFS = [
     handle: '@Notion',
     name: 'Notion',
     group: 'thirdparty',
-    desc: 'Search your Notion pages & databases (requires Token + CORS Proxy URL).',
+    desc: 'Android APK मध्ये Proxy शिवाय थेट Notion पेजेस व डेटाबेस शोधा आणि मजकूर वाचा (फक्त Notion Token पुरेसा).',
     needs: 'notion',
     keyField: 'notionToken',
-    keyLabel: 'Notion Integration Token',
-    keyHint: 'Notion blocks direct browser requests (CORS). Add your Notion Token + your Cloudflare Worker / CORS Proxy URL.',
+    keyLabel: 'Notion Integration Token (ntn_... / secret_...)',
+    keyHint: 'Android APK मध्ये फक्त Notion Integration Token टाका — Proxy URL ची गरज नाही! (वेब ब्राउझरवर वापरत असाल तरच Proxy URL ऐच्छिक आहे.)',
     color: '#ffffff',
     logoSvg: `<svg viewBox="0 0 24 24" width="22" height="22"><rect x="3" y="3" width="18" height="18" rx="3.5" fill="#1b1d22" stroke="#E8EAED" stroke-width="1.6"/><text x="12" y="16.5" text-anchor="middle" font-size="12" font-weight="700" fill="#FFFFFF">N</text></svg>`
   }
@@ -284,7 +284,7 @@ function createDefaultConnectorsState() {
       earth: true,
       notebooklm: true,
       council: true,
-      youtube: false,
+      youtube: true,
       maps: true,
       gmail: false,
       drive: false,
@@ -1182,7 +1182,7 @@ const ConnectorsEngine = {
     ],
     youtube: {
       name: 'search_youtube',
-      description: 'Search YouTube videos using YouTube Data API v3. Use when the user asks for videos, tutorials, songs, or uses @YouTube.',
+      description: 'Search real YouTube videos (works in Zero-Key Free Mode or with optional YouTube API Key) and show playable video cards. Use when the user wants to find/watch YouTube videos, tutorials, or songs, or uses @YouTube (do NOT use when user asks to generate/create a new AI video or AI music).',
       parameters: {
         type: 'OBJECT',
         properties: {
@@ -1408,17 +1408,30 @@ const ConnectorsEngine = {
         }
       }
     ],
-    notion: {
-      name: 'search_notion',
-      description: 'Search Notion workspace pages and databases. Use when user asks about Notion notes or uses @Notion.',
-      parameters: {
-        type: 'OBJECT',
-        properties: {
-          query: { type: 'STRING', description: 'Search keyword for Notion pages' }
-        },
-        required: ['query']
+    notion: [
+      {
+        name: 'search_notion',
+        description: 'Search Notion workspace pages and databases directly (Proxy-Free on Android APK). Use when user asks about Notion notes, pages, or databases, or uses @Notion.',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            query: { type: 'STRING', description: 'Search keyword for Notion pages (leave empty for recent pages)' }
+          },
+          required: ['query']
+        }
+      },
+      {
+        name: 'read_notion_page',
+        description: 'Read the text content of a specific Notion page by page ID or Notion page URL after finding it with search_notion.',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            pageIdOrUrl: { type: 'STRING', description: 'Notion page ID (UUID) or full Notion page URL' }
+          },
+          required: ['pageIdOrUrl']
+        }
       }
-    }
+    ]
   },
 
   _fnToConnectorId: {
@@ -1445,7 +1458,8 @@ const ConnectorsEngine = {
     search_github: 'github',
     github_list_repo_files: 'github',
     github_read_repo_file: 'github',
-    search_notion: 'notion'
+    search_notion: 'notion',
+    read_notion_page: 'notion'
   },
 
   _intentPatterns: {
@@ -1555,7 +1569,11 @@ const ConnectorsEngine = {
     // Only attach function declarations when the user's message actually matches a connector intent!
     // (Previously, turning Google Search OFF dumped ALL tool schemas onto plain messages like "Hi",
     // burning 3,200+ input tokens and disabling live SSE streaming.)
-    const matchedIds = activeFnIds.filter((id) => this._intentPatterns[id]?.test(raw));
+    const isMediaGenPrompt = /(?:generate|create|make|render|compose)\s+(?:a\s+)?(?:ai\s+)?(?:video|clip|reel|song|music|track|bgm)|(?:व्हिडिओ|गाणं|गाणे|म्युझिक|संगीत)\s*(?:बनव|तयार|जनरेट|काढ)/i.test(raw);
+    const matchedIds = activeFnIds.filter((id) => {
+      if (id === 'youtube' && isMediaGenPrompt) return false;
+      return this._intentPatterns[id]?.test(raw);
+    });
     if (matchedIds.length > 0) {
       return {
         mode: 'functions',
@@ -1675,6 +1693,7 @@ const ConnectorsEngine = {
       if (fnName === 'github_list_repo_files') return await this._execGitHubListFiles(args);
       if (fnName === 'github_read_repo_file') return await this._execGitHubReadFile(args);
       if (fnName === 'search_notion') return await this._execNotion(args);
+      if (fnName === 'read_notion_page') return await this._execNotionReadPage(args);
       return { data: { error: `Unknown tool: ${fnName}` }, cards: [] };
     } catch (err) {
       return { data: { error: err?.message || String(err) }, cards: [] };
@@ -2163,32 +2182,287 @@ Return the latest available dates, APMC market names, variety (if available), Mi
     throw lastErr || new Error('APMC बाजारभाव मिळवता आले नाहीत.');
   },
 
-  /* --- 1. YouTube Data API v3 --- */
-  async _execYouTube({ query, maxResults = 4 }) {
-    const key = ConnectorsStore.getKey('youtubeApiKey');
-    if (!key) {
-      return {
-        data: { error: 'YouTube Data API v3 Key सेट केलेली नाही. Customise → Connectors → YouTube मधून API Key जोडा.' },
-        cards: []
+  /* --- 0H. Native Android CapacitorHttp Helper (Zero-CORS Direct Requests on APK) --- */
+  _hasNativeHttp() {
+    return Boolean(typeof window !== 'undefined' && window.Capacitor && window.Capacitor.Plugins && typeof window.Capacitor.Plugins.CapacitorHttp?.request === 'function');
+  },
+
+  async _nativeHttpRequest({ url, method = 'GET', headers = {}, data = null, timeoutMs = 14000 }) {
+    if (this._hasNativeHttp()) {
+      const req = {
+        url,
+        method: String(method || 'GET').toUpperCase(),
+        headers: headers || {},
+        connectTimeout: timeoutMs,
+        readTimeout: timeoutMs
       };
+      if (data !== null && data !== undefined && req.method !== 'GET') {
+        req.data = data;
+      }
+      const res = await window.Capacitor.Plugins.CapacitorHttp.request(req);
+      const status = Number(res?.status || 0);
+      const rawData = res?.data;
+      const text = typeof rawData === 'string' ? rawData : JSON.stringify(rawData ?? '');
+      let json = null;
+      if (rawData && typeof rawData === 'object') {
+        json = rawData;
+      } else {
+        try { json = JSON.parse(text); } catch (_) {}
+      }
+      return { ok: status >= 200 && status < 300, status, text, json, via: 'capacitor_http' };
+    }
+
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+    try {
+      const opts = { method: String(method || 'GET').toUpperCase(), headers: headers || {} };
+      if (ctrl) opts.signal = ctrl.signal;
+      if (data !== null && data !== undefined && opts.method !== 'GET') {
+        opts.body = typeof data === 'string' ? data : JSON.stringify(data);
+      }
+      const res = await fetch(url, opts);
+      const text = await res.text();
+      let json = null;
+      try { json = JSON.parse(text); } catch (_) {}
+      return { ok: res.ok, status: res.status, text, json, via: 'fetch' };
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  },
+
+  _extractYtVideosFromInitialData(obj, max = 5) {
+    const out = [];
+    const seen = new Set();
+    const walk = (node) => {
+      if (!node || typeof node !== 'object' || out.length >= max) return;
+      if (node.videoRenderer && node.videoRenderer.videoId) {
+        const vr = node.videoRenderer;
+        const vid = String(vr.videoId || '').trim();
+        if (/^[a-zA-Z0-9_-]{11}$/.test(vid) && !seen.has(vid)) {
+          seen.add(vid);
+          const title = vr.title?.runs?.map((r) => r.text).join('') || vr.title?.simpleText || 'YouTube Video';
+          const channel = vr.ownerText?.runs?.[0]?.text || vr.longBylineText?.runs?.[0]?.text || '';
+          const published = vr.publishedTimeText?.simpleText || '';
+          const duration = vr.lengthText?.simpleText || '';
+          const subMeta = [published, duration].filter(Boolean).join(' • ');
+          out.push({
+            videoId: vid,
+            title,
+            channel,
+            publishedAt: subMeta,
+            thumbnail: `https://i.ytimg.com/vi/${vid}/mqdefault.jpg`,
+            url: `https://www.youtube.com/watch?v=${vid}`
+          });
+        }
+        return;
+      }
+      if (Array.isArray(node)) {
+        for (let i = 0; i < node.length && out.length < max; i++) walk(node[i]);
+      } else {
+        for (const k of Object.keys(node)) {
+          if (out.length >= max) break;
+          walk(node[k]);
+        }
+      }
+    };
+    walk(obj);
+    return out;
+  },
+
+  async _searchYouTubeDirectHtml(query, max) {
+    if (!this._hasNativeHttp()) return [];
+    const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}&hl=en`;
+    const res = await this._nativeHttpRequest({
+      url,
+      method: 'GET',
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+        'Accept-Language': 'en-US,en;q=0.9'
+      },
+      timeoutMs: 12000
+    });
+    if (!res.ok || !res.text) return [];
+    const html = res.text;
+    const m = html.match(/var\s+ytInitialData\s*=\s*(\{[\s\S]*?\});\s*(?:<\/script>|var\s+)/)
+      || html.match(/window\["ytInitialData"\]\s*=\s*(\{[\s\S]*?\});/);
+    if (m && m[1]) {
+      try {
+        const data = JSON.parse(m[1]);
+        const parsed = this._extractYtVideosFromInitialData(data, max);
+        if (parsed.length > 0) return parsed;
+      } catch (_) {}
+    }
+    // Lightweight fallback regex extraction if ytInitialData script format shifts
+    const ids = [...new Set((html.match(/"videoId":"([a-zA-Z0-9_-]{11})"/g) || []).map((s) => s.slice(11, 22)))].slice(0, max);
+    if (ids.length === 0) return [];
+    return await this._verifyYouTubeIdsViaOEmbed(ids);
+  },
+
+  async _searchYouTubePiped(query, max) {
+    const endpoints = [
+      `https://pipedapi.kavin.rocks/search?q=${encodeURIComponent(query)}&filter=videos`,
+      `https://api.piped.private.coffee/search?q=${encodeURIComponent(query)}&filter=videos`
+    ];
+    for (const ep of endpoints) {
+      try {
+        const res = await this._nativeHttpRequest({ url: ep, method: 'GET', timeoutMs: 6500 });
+        if (!res.ok || !res.json) continue;
+        const list = Array.isArray(res.json.items) ? res.json.items : [];
+        const vids = [];
+        for (const it of list) {
+          const idMatch = String(it.url || '').match(/[?&]v=([a-zA-Z0-9_-]{11})/) || String(it.url || '').match(/\/([a-zA-Z0-9_-]{11})$/);
+          const vid = idMatch ? idMatch[1] : '';
+          if (!vid) continue;
+          vids.push({
+            videoId: vid,
+            title: it.title || 'YouTube Video',
+            channel: it.uploaderName || '',
+            publishedAt: it.uploadedDate || '',
+            thumbnail: it.thumbnail || `https://i.ytimg.com/vi/${vid}/mqdefault.jpg`,
+            url: `https://www.youtube.com/watch?v=${vid}`
+          });
+          if (vids.length >= max) break;
+        }
+        if (vids.length > 0) return vids;
+      } catch (_) {}
+    }
+    return [];
+  },
+
+  async _verifyYouTubeIdsViaOEmbed(videoIds) {
+    const verified = [];
+    for (const vid of videoIds) {
+      try {
+        const oUrl = `https://www.youtube.com/oembed?url=${encodeURIComponent('https://www.youtube.com/watch?v=' + vid)}&format=json`;
+        const res = await this._nativeHttpRequest({ url: oUrl, method: 'GET', timeoutMs: 6000 });
+        if (res.ok && res.json && res.json.title) {
+          verified.push({
+            videoId: vid,
+            title: res.json.title,
+            channel: res.json.author_name || 'YouTube',
+            publishedAt: '',
+            thumbnail: res.json.thumbnail_url || `https://i.ytimg.com/vi/${vid}/mqdefault.jpg`,
+            url: `https://www.youtube.com/watch?v=${vid}`
+          });
+        }
+      } catch (_) {}
+    }
+    return verified;
+  },
+
+  async _searchYouTubeViaGeminiSearch(query, max) {
+    const keys = typeof GeminiAPI !== 'undefined' ? GeminiAPI.getOrderedKeys() : [];
+    if (!keys || keys.length === 0) return [];
+    const key = keys[0].key;
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(key)}`;
+    const payload = {
+      contents: [{
+        role: 'user',
+        parts: [{ text: `Search YouTube and list up to ${max + 2} real, currently available YouTube video watch URLs (https://www.youtube.com/watch?v=...) for: ${query}. Return only the exact URLs.` }]
+      }],
+      tools: [{ google_search: {} }],
+      generationConfig: { temperature: 0.1 }
+    };
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const json = await res.json();
+      if (!res.ok) return [];
+      const chunks = [];
+      const cand = json?.candidates?.[0];
+      const textParts = (cand?.content?.parts || []).map((p) => p.text || '').join('\n');
+      chunks.push(textParts);
+      const gm = cand?.groundingMetadata?.groundingChunks || [];
+      for (const c of gm) {
+        if (c?.web?.uri) chunks.push(c.web.uri);
+      }
+      const combined = chunks.join('\n');
+      const idMatches = [...combined.matchAll(/(?:youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/shorts\/)([a-zA-Z0-9_-]{11})/g)];
+      const uniqueIds = [...new Set(idMatches.map((m) => m[1]))].slice(0, max + 2);
+      if (uniqueIds.length === 0) return [];
+      const verified = await this._verifyYouTubeIdsViaOEmbed(uniqueIds);
+      return verified.slice(0, max);
+    } catch (_) {
+      return [];
+    }
+  },
+
+  /* --- 1. YouTube Search (Zero-Key Free Mode + Optional Official Data API v3) --- */
+  async _execYouTube({ query, maxResults = 4 }) {
+    const q = String(query || '').trim();
+    if (!q) {
+      return { data: { error: 'YouTube शोधण्यासाठी विषय किंवा कीवर्ड द्या.' }, cards: [] };
     }
     const max = Math.min(6, Math.max(1, Number(maxResults) || 4));
-    const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&maxResults=${max}&q=${encodeURIComponent(query)}&key=${encodeURIComponent(key)}`;
-    const res = await fetch(url);
-    const json = await res.json();
-    if (!res.ok) throw new Error(json?.error?.message || `YouTube HTTP ${res.status}`);
+    const key = ConnectorsStore.getKey('youtubeApiKey');
 
-    const items = (json.items || []).map((it) => ({
-      videoId: it.id?.videoId,
-      title: it.snippet?.title || 'Untitled Video',
-      channel: it.snippet?.channelTitle || '',
-      publishedAt: (it.snippet?.publishedAt || '').slice(0, 10),
-      thumbnail: it.snippet?.thumbnails?.medium?.url || it.snippet?.thumbnails?.default?.url || '',
-      url: `https://www.youtube.com/watch?v=${it.id?.videoId}`
-    })).filter((v) => v.videoId);
+    // Tier 1: Official YouTube Data API v3 if user optionally added a key
+    if (key) {
+      try {
+        const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&maxResults=${max}&q=${encodeURIComponent(q)}&key=${encodeURIComponent(key)}`;
+        const res = await fetch(url);
+        const json = await res.json();
+        if (res.ok && Array.isArray(json.items) && json.items.length > 0) {
+          const items = json.items.map((it) => ({
+            videoId: it.id?.videoId,
+            title: it.snippet?.title || 'Untitled Video',
+            channel: it.snippet?.channelTitle || '',
+            publishedAt: (it.snippet?.publishedAt || '').slice(0, 10),
+            thumbnail: it.snippet?.thumbnails?.medium?.url || it.snippet?.thumbnails?.default?.url || '',
+            url: `https://www.youtube.com/watch?v=${it.id?.videoId}`
+          })).filter((v) => v.videoId);
+          return {
+            data: { query: q, mode: 'official_api', count: items.length, videos: items },
+            cards: items.map((v) => ({ type: 'youtube', ...v }))
+          };
+        }
+      } catch (_) {}
+    }
+
+    // Tier 2: Direct YouTube Search via Native Android CapacitorHttp (Zero-Key, Zero-CORS)
+    let items = [];
+    let mode = 'zero_key_direct';
+    try {
+      items = await this._searchYouTubeDirectHtml(q, max);
+    } catch (_) {}
+
+    // Tier 3: Public Piped API fallback (Zero-Key)
+    if (items.length === 0) {
+      mode = 'zero_key_piped';
+      try {
+        items = await this._searchYouTubePiped(q, max);
+      } catch (_) {}
+    }
+
+    // Tier 4: Gemini Google Search + Official YouTube oEmbed Verification (Zero-Key, Zero-CORS)
+    if (items.length === 0) {
+      mode = 'zero_key_gemini_oembed';
+      try {
+        items = await this._searchYouTubeViaGeminiSearch(q, max);
+      } catch (_) {}
+    }
+
+    if (items.length === 0) {
+      const searchUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`;
+      return {
+        data: { query: q, count: 0, note: 'थेट व्हिडिओ कार्ड्स मिळाले नाहीत, पण YouTube सर्च लिंक दिली आहे.', searchUrl },
+        cards: [{
+          type: 'link',
+          source: 'YouTube',
+          icon: 'play-circle',
+          color: '#ff0000',
+          title: `YouTube वर शोधा: ${q}`,
+          sub: 'Open search results in YouTube',
+          url: searchUrl
+        }]
+      };
+    }
 
     return {
-      data: { query, count: items.length, videos: items },
+      data: { query: q, mode, count: items.length, videos: items },
       cards: items.map((v) => ({ type: 'youtube', ...v }))
     };
   },
@@ -3434,54 +3708,118 @@ Return the latest available dates, APMC market names, variety (if available), Mi
     };
   },
 
-  /* --- 9. Notion API (with explicit CORS Proxy support) --- */
-  async _execNotion({ query }) {
+  /* --- 9. Notion API (Proxy-Free Direct Native Android CapacitorHttp + Optional Web Proxy) --- */
+  async _notionRequest(path, method = 'POST', body = null) {
     const token = ConnectorsStore.getKey('notionToken');
     const proxy = ConnectorsStore.getKey('notionProxyUrl');
+    if (!token) {
+      throw new Error('Notion Integration Token सेट केलेला नाही. Connectors → Notion मधून Token जोडा.');
+    }
+    const cleanPath = path.startsWith('/') ? path : '/' + path;
+    const base = proxy ? proxy.replace(/\/+$/, '') : 'https://api.notion.com';
+    const url = `${base}${cleanPath}`;
+    const headers = {
+      Authorization: `Bearer ${token}`,
+      'Notion-Version': '2022-06-28',
+      'Content-Type': 'application/json'
+    };
+
+    try {
+      const res = await this._nativeHttpRequest({ url, method, headers, data: body, timeoutMs: 14000 });
+      if (!res.ok) {
+        const msg = res.json?.message || `Notion HTTP ${res.status}`;
+        throw new Error(msg);
+      }
+      return res.json || {};
+    } catch (err) {
+      if (!proxy && !this._hasNativeHttp()) {
+        throw new Error('वेब ब्राउझरवर Notion API CORS ब्लॉक करते. Android APK मध्ये हे Proxy शिवाय थेट चालते — किंवा वेबसाठी Connectors → Notion मध्ये Proxy URL टाका.');
+      }
+      throw err;
+    }
+  },
+
+  _extractNotionTitle(item) {
+    if (!item || typeof item !== 'object') return 'Untitled';
+    if (Array.isArray(item.title) && item.title.length > 0) {
+      const dbTitle = item.title.map((t) => t.plain_text || '').join('').trim();
+      if (dbTitle) return dbTitle;
+    }
+    const titleProp = Object.values(item.properties || {}).find((v) => v?.type === 'title');
+    const pageTitle = titleProp?.title?.map((t) => t.plain_text || '').join('').trim();
+    return pageTitle || item.id || 'Untitled';
+  },
+
+  async _execNotion({ query }) {
+    const token = ConnectorsStore.getKey('notionToken');
     if (!token) {
       return {
         data: { error: 'Notion Integration Token सेट केलेला नाही. Connectors → Notion मधून Token जोडा.' },
         cards: []
       };
     }
-    const base = proxy ? proxy.replace(/\/+$/, '') : 'https://api.notion.com';
-    const url = `${base}/v1/search`;
-    try {
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Notion-Version': '2022-06-28',
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({ query: query || '', page_size: 5 })
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json?.message || `Notion HTTP ${res.status}`);
+    const q = String(query || '').trim();
+    const payload = { page_size: 8 };
+    if (q) payload.query = q;
+    const json = await this._notionRequest('/v1/search', 'POST', payload);
 
-      const pages = (json.results || []).map((p) => {
-        const titleProp = Object.values(p.properties || {}).find((v) => v?.type === 'title');
-        const title = titleProp?.title?.map((t) => t.plain_text).join('') || p.id;
-        return { id: p.id, title, url: p.url || '' };
-      });
-      return {
-        data: { query, count: pages.length, pages },
-        cards: pages.slice(0, 4).map((p) => ({
-          type: 'link',
-          source: 'Notion',
-          icon: 'file-text',
-          color: '#ffffff',
-          title: p.title,
-          sub: 'Notion page',
-          url: p.url
-        }))
-      };
-    } catch (err) {
-      if (!proxy) {
-        throw new Error('Notion API थेट ब्राउझरमधून CORS ब्लॉक करते. Connectors → Notion मध्ये तुमचा Cloudflare Worker / CORS Proxy URL टाका.');
-      }
-      throw err;
+    const pages = (json.results || []).map((p) => ({
+      id: p.id,
+      objectType: p.object || 'page',
+      title: this._extractNotionTitle(p),
+      lastEdited: (p.last_edited_time || '').slice(0, 10),
+      url: p.url || ''
+    }));
+    return {
+      data: {
+        query: q,
+        via: this._hasNativeHttp() && !ConnectorsStore.getKey('notionProxyUrl') ? 'android_direct_no_proxy' : 'proxy_or_web',
+        count: pages.length,
+        pages
+      },
+      cards: pages.slice(0, 5).map((p) => ({
+        type: 'link',
+        source: p.objectType === 'database' ? 'Notion DB' : 'Notion',
+        icon: 'file-text',
+        color: '#ffffff',
+        title: p.title,
+        sub: p.lastEdited ? `Updated ${p.lastEdited}` : 'Notion page',
+        url: p.url
+      }))
+    };
+  },
+
+  async _execNotionReadPage({ pageIdOrUrl }) {
+    const raw = String(pageIdOrUrl || '').trim();
+    if (!raw) return { data: { error: 'Notion पेजचा ID किंवा URL द्या.' }, cards: [] };
+    const hexMatch = raw.match(/([0-9a-fA-F]{32})/) || raw.match(/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})/);
+    const pageId = hexMatch ? hexMatch[1] : raw;
+
+    const json = await this._notionRequest(`/v1/blocks/${encodeURIComponent(pageId)}/children?page_size=50`, 'GET', null);
+    const lines = [];
+    for (const blk of (json.results || [])) {
+      const t = blk.type;
+      const node = blk[t];
+      if (!node) continue;
+      const rt = Array.isArray(node.rich_text) ? node.rich_text.map((r) => r.plain_text || '').join('') : '';
+      if (!rt.trim()) continue;
+      if (t === 'heading_1') lines.push(`# ${rt}`);
+      else if (t === 'heading_2') lines.push(`## ${rt}`);
+      else if (t === 'heading_3') lines.push(`### ${rt}`);
+      else if (t === 'bulleted_list_item') lines.push(`- ${rt}`);
+      else if (t === 'numbered_list_item') lines.push(`• ${rt}`);
+      else if (t === 'to_do') lines.push(`[${node.checked ? 'x' : ' '}] ${rt}`);
+      else lines.push(rt);
     }
+    const content = lines.join('\n').slice(0, 12000);
+    return {
+      data: {
+        pageId,
+        blockCount: lines.length,
+        content: content || '(या Notion पेजमध्ये साधा मजकूर सापडला नाही किंवा Integration ला पेज शेअर केलेले नाही.)'
+      },
+      cards: []
+    };
   },
 
   /* ---------- Multi-Turn Gemini Function Calling Loop ---------- */
@@ -3954,8 +4292,11 @@ const ConnectorsUI = {
       if (d.needs === 'notion') {
         const hasTok = Boolean(ConnectorsStore.getKey('notionToken'));
         const hasPrx = Boolean(ConnectorsStore.getKey('notionProxyUrl'));
-        if (hasTok && hasPrx) return `<span class="conn-badge ok">Configured</span>`;
-        if (hasTok) return `<span class="conn-badge warn">Proxy needed</span>`;
+        const nativeApk = ConnectorsEngine._hasNativeHttp();
+        if (hasTok && (nativeApk || hasPrx)) {
+          return `<span class="conn-badge ok">${nativeApk && !hasPrx ? 'Direct APK ✓' : 'Configured'}</span>`;
+        }
+        if (hasTok) return `<span class="conn-badge warn">Proxy (Web)</span>`;
         return `<span class="conn-badge warn">Add Token</span>`;
       }
       return '';
@@ -4104,8 +4445,8 @@ const ConnectorsUI = {
     const curVal = ConnectorsStore.getKey(d.keyField);
     const notionExtra = d.needs === 'notion'
       ? `<div class="field">
-           <label>CORS Proxy / Cloudflare Worker URL (Notion साठी आवश्यक)</label>
-           <input id="conn-notion-proxy" class="input" placeholder="https://my-notion-proxy.workers.dev" value="${MD.escapeHtml(ConnectorsStore.getKey('notionProxyUrl'))}" />
+           <label>CORS Proxy URL (ऐच्छिक — Android APK मध्ये याची गरज नाही)</label>
+           <input id="conn-notion-proxy" class="input" placeholder="फक्त वेब ब्राउझरसाठी ऐच्छिक (Android वर रिकामे ठेवा)" value="${MD.escapeHtml(ConnectorsStore.getKey('notionProxyUrl'))}" />
          </div>`
       : '';
 
@@ -4120,7 +4461,9 @@ const ConnectorsUI = {
       </div>
       ${notionExtra}
       <div style="display:flex;gap:8px;margin-top:8px">
-        <button type="button" class="btn btn-primary" style="flex:1" onclick="ConnectorsUI.saveConfigModal('${d.id}')">Save &amp; Enable</button>
+        ${d.needs === 'notion'
+          ? `<button type="button" class="btn btn-primary" style="flex:1" onclick="ConnectorsUI.saveAndTestNotion()">Save &amp; Test</button>`
+          : `<button type="button" class="btn btn-primary" style="flex:1" onclick="ConnectorsUI.saveConfigModal('${d.id}')">Save &amp; Enable</button>`}
         ${curVal ? `<button type="button" class="btn btn-danger" onclick="ConnectorsUI.clearConfigKey('${d.id}')">Clear</button>` : ''}
       </div>
     `);
@@ -4144,6 +4487,31 @@ const ConnectorsUI = {
     if (App.currentView === 'gems') KnowledgeUI.renderGems();
     if (App.currentView === 'settings') SettingsUI.render('connectors');
     App.toast(`${d.name} सेटिंग्ज सेव्ह झाली!`);
+  },
+
+  async saveAndTestNotion() {
+    const val = (document.getElementById('conn-key-input')?.value || '').trim();
+    const prx = (document.getElementById('conn-notion-proxy')?.value || '').trim();
+    if (val && typeof SecureVault !== 'undefined' && !SecureVault.canStoreSecretsSafely()) {
+      return App.toast('⚠️ Android Keystore उपलब्ध नाही — Notion Token सेव्ह केला नाही.');
+    }
+    if (val) ConnectorsStore.setKey('notionToken', val);
+    ConnectorsStore.setKey('notionProxyUrl', prx);
+    if (!ConnectorsStore.getKey('notionToken')) {
+      return App.toast('कृपया आधी Notion Integration Token टाका.');
+    }
+    ConnectorsStore.setEnabled('notion', true);
+    App.toast('Notion कनेक्शन तपासत आहे...');
+    try {
+      const res = await ConnectorsEngine._execNotion({ query: '' });
+      const count = res?.data?.count || 0;
+      App.closeModal();
+      if (App.currentView === 'gems') KnowledgeUI.renderGems();
+      if (App.currentView === 'settings') SettingsUI.render('connectors');
+      App.toast(`✓ Notion कनेक्शन यशस्वी! (${count} पेज/डेटाबेस सापडले)`);
+    } catch (err) {
+      App.toast(`Notion एरर: ${err?.message || err}`);
+    }
   },
 
   clearConfigKey(id) {
