@@ -2010,11 +2010,8 @@ const ChatUI = {
             <div class="user-edit-card compact">
               <textarea id="inline-edit-textarea" class="user-edit-textarea" rows="1" lang="mr" oninput="ChatUI.autoGrowEdit(this)" onkeydown="if(event.key==='Escape'){ChatUI.cancelEditMessage();}else if(event.key==='Enter'&&(event.ctrlKey||event.metaKey)){ChatUI.submitEditMessage(${idx});}">${MD.escapeHtml(m.text || '')}</textarea>
               <div class="user-edit-footer">
-                <span class="user-edit-hint">पुढील उत्तरे पुन्हा तयार होतील</span>
-                <div style="display:flex;gap:8px;flex-shrink:0">
-                  <button type="button" class="or-btn ghost" style="padding:6px 12px;font-size:12.5px" onclick="ChatUI.cancelEditMessage()">Cancel</button>
-                  <button type="button" class="or-btn" style="padding:6px 13px;font-size:12.5px" onclick="ChatUI.submitEditMessage(${idx})">Update &amp; Send</button>
-                </div>
+                <button type="button" class="user-edit-btn cancel" onclick="ChatUI.cancelEditMessage()">Cancel</button>
+                <button type="button" class="user-edit-btn save" onclick="ChatUI.submitEditMessage(${idx})">Update</button>
               </div>
             </div>
           </div>

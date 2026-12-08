@@ -4401,13 +4401,12 @@ const App = {
 
   _ensureGeometricFont() {
     try {
-      // APK bundles ./vendor/dm-sans.css offline; on web/PWA add Google Fonts DM Sans link if missing
-      const hasLocal = document.querySelector('link[href*="dm-sans.css"]');
-      const hasOnline = document.querySelector('link[href*="family=DM+Sans"]');
+      const hasLocal = document.querySelector('link[href*="lavanya-fonts.css"], link[href*="dm-sans.css"]');
+      const hasOnline = document.querySelector('link[href*="Plus+Jakarta+Sans"]');
       if (!hasLocal && !hasOnline) {
         const lk = document.createElement('link');
         lk.rel = 'stylesheet';
-        lk.href = 'https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&display=swap';
+        lk.href = 'https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap';
         document.head.appendChild(lk);
       }
     } catch (_) {}
@@ -5320,22 +5319,20 @@ const App = {
         }
         .user-edit-card {
           width: 100%; max-width: 560px; box-sizing: border-box;
-          background: rgba(255,255,255,0.07); border: 1px solid rgba(138,180,248,0.45);
-          border-radius: 16px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px;
+          background: var(--bg-pill); border: 1px solid rgba(138,180,248,0.5);
+          border-radius: 20px; padding: 10px 14px; display: flex; flex-direction: column; gap: 8px;
         }
         [data-theme="light"] .user-edit-card {
-          background: rgba(26,115,232,0.05); border-color: rgba(26,115,232,0.4);
+          background: #f0f4f9; border-color: rgba(26,115,232,0.45);
         }
         .user-edit-textarea {
-          width: 100%; box-sizing: border-box; min-height: 68px; max-height: 200px;
-          resize: vertical; border: none; outline: none; background: transparent;
-          color: inherit; font-family: inherit; font-size: 14.5px; line-height: 1.45;
+          width: 100%; box-sizing: border-box; min-height: 28px; max-height: 160px;
+          resize: none; border: none; outline: none; background: transparent;
+          color: var(--text-primary); font-family: inherit; font-size: 16.5px; line-height: 1.45;
+          padding: 2px 0;
         }
         .user-edit-footer {
-          display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
-        }
-        .user-edit-hint {
-          font-size: 11.5px; opacity: 0.72;
+          display: flex; align-items: center; justify-content: flex-end; gap: 8px;
         }
 
         /* ==============================================================

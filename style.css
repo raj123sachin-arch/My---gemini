@@ -1,6 +1,6 @@
 /* ===== THEME VARIABLES ===== */
 :root, [data-theme="dark"] {
-  --font-sans: "DM Sans", "Noto Sans Devanagari", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-sans: "Plus Jakarta Sans", "DM Sans", "Noto Sans Devanagari", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --font-mono: "Google Sans Code", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --bg-pure: #000000;
   --bg-elevated: #111214;
@@ -10,7 +10,7 @@
   --bg-user-bubble: #20232a;
   --border-subtle: #23262e;
   --border-strong: #323640;
-  --text-primary: #e8eaed;
+  --text-primary: #eff1f4;
   --text-secondary: #9aa0a6;
   --text-muted: #6c727c;
   --accent: #4c8df6;
@@ -5981,4 +5981,160 @@ button {
 }
 .gem-conn-related-row:active {
   background: var(--bg-card);
+}
+
+
+/* ============================================================================
+   v86 POLISH: Google Gemini-Grade Crisp Typography (Size, Weight & Devanagari)
+   + Ultra-Clean Compact Inline Prompt Edit Card
+   ============================================================================ */
+html, body {
+  font-family: var(--font-sans) !important;
+  font-size: 16.5px;
+  font-weight: 400;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* Sidebar Typography matched closely to official Google Gemini */
+.sidebar-brand,
+.sidebar-logo-title,
+.sidebar-header .brand-name,
+.sidebar-top-title {
+  font-size: 21px !important;
+  font-weight: 600 !important;
+  letter-spacing: -0.015em;
+  color: #f3f5f8 !important;
+}
+[data-theme="light"] .sidebar-brand,
+[data-theme="light"] .sidebar-logo-title,
+[data-theme="light"] .sidebar-header .brand-name,
+[data-theme="light"] .sidebar-top-title {
+  color: #111418 !important;
+}
+.sidebar .nav-item,
+.sidebar-nav .nav-item {
+  font-size: 16px !important;
+  font-weight: 500 !important;
+  color: var(--text-primary);
+}
+.chat-list-item {
+  font-size: 16px !important;
+  font-weight: 500 !important;
+  line-height: 1.42 !important;
+  padding: 12px 15px !important;
+  color: var(--text-primary);
+  letter-spacing: -0.005em;
+}
+.chat-list-title {
+  font-weight: 500 !important;
+}
+.profile-chip .profile-name,
+.sidebar-footer .profile-name {
+  font-size: 16px !important;
+  font-weight: 600 !important;
+  color: var(--text-primary);
+}
+.profile-chip .profile-sub,
+.sidebar-footer .profile-sub {
+  font-size: 12.5px !important;
+  font-weight: 500 !important;
+}
+
+/* Top Bar & Model Pill */
+.model-pill {
+  font-size: 18px !important;
+  font-weight: 500 !important;
+  letter-spacing: -0.01em;
+}
+.model-pill .model-sub {
+  font-weight: 500 !important;
+}
+
+/* Chat Feed Typography (Crisp, readable English & Marathi Devanagari) */
+.user-bubble {
+  font-size: 17px !important;
+  font-weight: 500 !important;
+  line-height: 1.52 !important;
+}
+.ai-body {
+  font-size: 17.5px !important;
+  font-weight: 400 !important;
+  line-height: 1.72 !important;
+  color: var(--text-primary) !important;
+  letter-spacing: -0.004em;
+}
+.ai-body strong {
+  font-weight: 600 !important;
+}
+.ai-body h1, .ai-body h2, .ai-body h3, .ai-body h4 {
+  font-weight: 600 !important;
+  letter-spacing: -0.01em;
+}
+
+/* Connected Apps & Settings Typography */
+.cust-page-title {
+  font-weight: 600 !important;
+  letter-spacing: -0.015em;
+}
+.gem-conn-row-title {
+  font-size: 16px !important;
+  font-weight: 600 !important;
+}
+.gem-conn-row-sub {
+  font-size: 13.5px !important;
+  font-weight: 400 !important;
+}
+
+/* Ultra-Clean Compact Inline Prompt Edit Card */
+.user-edit-card.compact {
+  padding: 10px 14px !important;
+  gap: 8px !important;
+  border-radius: 22px !important;
+  background: var(--bg-pill) !important;
+  border: 1.5px solid rgba(138, 180, 248, 0.55) !important;
+}
+.user-edit-card.compact .user-edit-textarea {
+  min-height: 26px !important;
+  max-height: 150px !important;
+  font-size: 17px !important;
+  font-weight: 500 !important;
+  line-height: 1.45 !important;
+  padding: 2px 0 !important;
+  resize: none !important;
+}
+.user-edit-card.compact .user-edit-footer {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: flex-end !important;
+  gap: 8px !important;
+  padding-top: 2px !important;
+  border-top: none !important;
+}
+.user-edit-btn {
+  border-radius: 999px;
+  padding: 7px 16px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  border: none;
+  transition: opacity 0.14s ease;
+}
+.user-edit-btn.cancel {
+  background: transparent;
+  color: #a8c7fa;
+}
+.user-edit-btn.save {
+  background: #a8c7fa;
+  color: #062e6f;
+}
+[data-theme="light"] .user-edit-btn.cancel {
+  color: #1a73e8;
+}
+[data-theme="light"] .user-edit-btn.save {
+  background: #1a73e8;
+  color: #ffffff;
+}
+.user-edit-btn:active {
+  opacity: 0.78;
 }
