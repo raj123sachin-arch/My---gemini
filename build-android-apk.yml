@@ -29,7 +29,7 @@ jobs:
       - name: Prepare web assets into www/
         run: |
           npm run prepare:www
-          rm -f www/build-android-apk.yml
+          rm -f www/build-android-apk.yml www/android-patch.js
 
       - name: Bundle Offline Vendor Libraries into www/vendor/ (Zero-CDN APK)
         run: |
@@ -153,15 +153,29 @@ jobs:
           console.log(`Bundled ${bundled}/${assets.length} offline vendor libraries into www/vendor/!`);
           EOF
 
-      - name: Bundle Offline Real Image Studio Style Thumbnails (www/vendor/studio-thumbs/)
+      - name: Cache Offline Studio & Immersive Thumbnails
+        uses: actions/cache@v4
+        with:
+          path: .thumb-cache
+          key: lavanya-thumbs-v3-commons
+
+      - name: Bundle Offline Real Name-Matched Studio Thumbnails (Wikimedia Commons API)
+        timeout-minutes: 4
+        continue-on-error: true
         run: |
           node << 'EOF'
           const fs = require('fs');
           const path = require('path');
-          const { execSync, execFileSync } = require('child_process');
+          const { execSync, execFile } = require('child_process');
 
           const outDir = 'www/vendor/studio-thumbs';
+          const immDir = 'www/vendor/imm-thumbs';
+          const cacheStudioDir = '.thumb-cache/studio-thumbs';
+          const cacheImmDir = '.thumb-cache/imm-thumbs';
           fs.mkdirSync(outDir, { recursive: true });
+          fs.mkdirSync(immDir, { recursive: true });
+          fs.mkdirSync(cacheStudioDir, { recursive: true });
+          fs.mkdirSync(cacheImmDir, { recursive: true });
 
           let hasConvert = false;
           try {
@@ -169,190 +183,280 @@ jobs:
             hasConvert = true;
           } catch (_) {}
 
-          // 36 styles with curated keywords + ImageMagick artistic color-grade filters
+          // 36 styles with accurate real-photo Wikimedia Commons queries + artistic color grading
           const styles = [
-            { id: 'violet-edge',    kw: 'skateboard,neon,night',     grade: ['-modulate', '96,135,100', '-fill', '#8b3dff', '-colorize', '22%'] },
-            { id: 'steampunk',      kw: 'steampunk,clockwork,london', grade: ['-modulate', '95,115,100', '-fill', '#9c6628', '-colorize', '24%'] },
-            { id: 'cinematic',      kw: 'cinema,library,moody',      grade: ['-modulate', '94,118,100', '-sigmoidal-contrast', '4,50%'] },
-            { id: 'laser-eyes',     kw: 'portrait,face,dark',        grade: ['-modulate', '92,120,100', '-fill', '#c9184a', '-colorize', '18%'] },
-            { id: 'enamel-pin',     kw: 'badge,illustration,pin',    grade: ['-modulate', '104,130,100', '-sigmoidal-contrast', '3,50%'] },
-            { id: 'cyborg',         kw: 'robot,futuristic,cyberpunk', grade: ['-modulate', '98,120,100', '-fill', '#0096c7', '-colorize', '16%'] },
-            { id: 'close-up',       kw: 'portrait,eyes,closeup',     grade: ['-sigmoidal-contrast', '3,50%'] },
-            { id: 'lineup',         kw: 'people,fashion,studio',     grade: ['-modulate', '100,105,100'] },
-            { id: 'sunrise',        kw: 'sunrise,mountains,golden',  grade: ['-modulate', '104,135,100', '-fill', '#ff7b00', '-colorize', '14%'] },
-            { id: 'mythic-fighter', kw: 'warrior,armor,fantasy',     grade: ['-modulate', '92,125,100', '-sigmoidal-contrast', '5,50%'] },
-            { id: 'soft-portrait',  kw: 'portrait,soft,light',       grade: ['-modulate', '106,92,100', '-fill', '#f4d5cb', '-colorize', '10%'] },
-            { id: 'clones',         kw: 'crowd,symmetry,architecture', grade: ['-modulate', '98,108,100'] },
-            { id: 'kaleidoscope',   kw: 'stainedglass,fractal,colorful', grade: ['-modulate', '105,145,100'] },
-            { id: 'hero-shot',      kw: 'watch,luxury,product',      grade: ['-modulate', '96,110,100', '-sigmoidal-contrast', '5,48%'] },
-            { id: 'surreal',        kw: 'clouds,surreal,dreamy',     grade: ['-modulate', '100,122,100', '-fill', '#5e4b8b', '-colorize', '14%'] },
-            { id: 'colour-block',   kw: 'colorful,wall,geometric',   grade: ['-modulate', '106,155,100'] },
-            { id: 'zoom-out',       kw: 'landscape,canyon,aerial',   grade: ['-modulate', '100,115,100'] },
-            { id: 'cross-stitch',   kw: 'embroidery,fabric,craft',   grade: ['-modulate', '102,120,100'] },
-            { id: 'salon',          kw: 'hairstyle,beauty,portrait', grade: ['-modulate', '104,108,100'] },
-            { id: 'scale',          kw: 'skyscraper,tiny,person',    grade: ['-modulate', '96,105,100', '-sigmoidal-contrast', '4,50%'] },
-            { id: 'gothic-clay',    kw: 'gothic,castle,sculpture',   grade: ['-modulate', '90,85,100', '-fill', '#3b2d5c', '-colorize', '24%'] },
-            { id: 'clean',          kw: 'minimal,white,studio',      grade: ['-modulate', '108,82,100'] },
-            { id: 'technicolour',   kw: 'vintage,retro,cinema',      grade: ['-modulate', '104,165,100'] },
-            { id: 'dynamite',       kw: 'fireworks,sparks,explosion', grade: ['-modulate', '102,135,100', '-sigmoidal-contrast', '5,50%'] },
-            { id: 'flat-lay',       kw: 'flatlay,desk,coffee',       grade: ['-modulate', '102,105,100'] },
-            { id: 'light-beams',    kw: 'sunbeams,forest,rays',      grade: ['-modulate', '98,112,100', '-sigmoidal-contrast', '4,50%'] },
-            { id: 'oil-painting',   kw: 'painting,canvas,art',       grade: ['-paint', '2', '-modulate', '104,132,100'] },
-            { id: 'runway',         kw: 'fashion,model,stage',       grade: ['-modulate', '98,108,100', '-sigmoidal-contrast', '4,50%'] },
-            { id: 'monochrome',     kw: 'blackandwhite,portrait,street', grade: ['-colorspace', 'Gray', '-sigmoidal-contrast', '5,50%'] },
-            { id: 'sketch',         kw: 'drawing,pencil,sketch',     grade: ['-colorspace', 'Gray', '-modulate', '108,100,100', '-sigmoidal-contrast', '4,55%'] },
-            { id: 'moody',          kw: 'rain,night,street',         grade: ['-modulate', '88,78,100', '-fill', '#1d3557', '-colorize', '16%'] },
-            { id: 'scrapbook',      kw: 'polaroid,collage,journal',  grade: ['-modulate', '102,110,100', '-fill', '#b08968', '-colorize', '12%'] },
-            { id: 'materials',      kw: 'metal,wood,texture',        grade: ['-modulate', '98,95,100', '-sigmoidal-contrast', '3,50%'] },
-            { id: 'lifestyle-shot', kw: 'coffee,livingroom,sunlight', grade: ['-modulate', '104,112,100'] },
-            { id: 'old-cartoon',    kw: 'vintage,comic,retro',       grade: ['-modulate', '100,90,100', '-fill', '#a47148', '-colorize', '18%'] },
-            { id: 'film-burn',      kw: 'analog,film,sunset',        grade: ['-modulate', '100,128,100', '-fill', '#e85d04', '-colorize', '20%'] }
+            { id: 'violet-edge',    q: 'purple neon night city lights portrait',  kw: 'neon,purple,night',        grade: ['-modulate', '96,135,100', '-fill', '#8b3dff', '-colorize', '24%'] },
+            { id: 'steampunk',      q: 'steampunk brass clockwork gears',         kw: 'steampunk,gears,brass',    grade: ['-modulate', '95,115,100', '-fill', '#9c6628', '-colorize', '20%'] },
+            { id: 'cinematic',      q: 'cinema movie theater projector dark',     kw: 'cinema,film,theater',      grade: ['-modulate', '94,118,100', '-sigmoidal-contrast', '4,50%'] },
+            { id: 'laser-eyes',     q: 'red laser light beam concert dark',       kw: 'laser,red,neon',           grade: ['-modulate', '92,125,100', '-fill', '#c9184a', '-colorize', '20%'] },
+            { id: 'enamel-pin',     q: 'enamel lapel pin badge colorful',         kw: 'pin,badge,enamel',         grade: ['-modulate', '104,125,100', '-sigmoidal-contrast', '3,50%'] },
+            { id: 'cyborg',         q: 'humanoid robot futuristic android',       kw: 'robot,cyborg,futuristic',  grade: ['-modulate', '98,120,100', '-fill', '#0096c7', '-colorize', '16%'] },
+            { id: 'close-up',       q: 'human eye macro close up iris',           kw: 'eye,macro,closeup',        grade: ['-sigmoidal-contrast', '3,50%'] },
+            { id: 'lineup',         q: 'fashion models runway lineup group',      kw: 'fashion,models,studio',    grade: ['-modulate', '100,105,100'] },
+            { id: 'sunrise',        q: 'golden sunrise mountains horizon',        kw: 'sunrise,mountains,golden', grade: ['-modulate', '104,132,100', '-fill', '#ff7b00', '-colorize', '12%'] },
+            { id: 'mythic-fighter', q: 'medieval knight armor sword helmet',      kw: 'knight,armor,warrior',     grade: ['-modulate', '92,120,100', '-sigmoidal-contrast', '5,50%'] },
+            { id: 'soft-portrait',  q: 'portrait natural light soft bokeh',       kw: 'portrait,soft,light',      grade: ['-modulate', '106,92,100', '-fill', '#f4d5cb', '-colorize', '10%'] },
+            { id: 'clones',         q: 'symmetrical arches repeating corridor',   kw: 'symmetry,arches,corridor', grade: ['-modulate', '98,108,100'] },
+            { id: 'kaleidoscope',   q: 'stained glass rose window kaleidoscope',  kw: 'stainedglass,mandala',     grade: ['-modulate', '105,140,100'] },
+            { id: 'hero-shot',      q: 'luxury wristwatch chronograph macro',     kw: 'watch,luxury,macro',       grade: ['-modulate', '96,110,100', '-sigmoidal-contrast', '5,48%'] },
+            { id: 'surreal',        q: 'dramatic surreal clouds sunset sky',      kw: 'clouds,surreal,sky',       grade: ['-modulate', '100,122,100', '-fill', '#5e4b8b', '-colorize', '14%'] },
+            { id: 'colour-block',   q: 'colorful geometric mural architecture',   kw: 'colorful,geometric,wall',  grade: ['-modulate', '106,148,100'] },
+            { id: 'zoom-out',       q: 'grand canyon aerial landscape panorama',  kw: 'canyon,aerial,landscape',  grade: ['-modulate', '100,115,100'] },
+            { id: 'cross-stitch',   q: 'cross stitch embroidery needlework',      kw: 'embroidery,crossstitch',   grade: ['-modulate', '102,118,100'] },
+            { id: 'salon',          q: 'hair salon styling hairstyle beauty',     kw: 'hairstyle,salon,beauty',   grade: ['-modulate', '104,108,100'] },
+            { id: 'scale',          q: 'tall skyscraper looking up city',         kw: 'skyscraper,architecture',  grade: ['-modulate', '96,105,100', '-sigmoidal-contrast', '4,50%'] },
+            { id: 'gothic-clay',    q: 'gothic cathedral gargoyle sculpture',     kw: 'gothic,cathedral,statue',  grade: ['-modulate', '90,85,100', '-fill', '#3b2d5c', '-colorize', '22%'] },
+            { id: 'clean',          q: 'minimalist white ceramic pottery studio', kw: 'minimal,white,ceramic',    grade: ['-modulate', '106,85,100'] },
+            { id: 'technicolour',   q: 'vintage classic car neon colorful retro', kw: 'vintage,retro,colorful',   grade: ['-modulate', '104,155,100'] },
+            { id: 'dynamite',       q: 'fireworks sparks explosion night sky',    kw: 'fireworks,sparks,night',   grade: ['-modulate', '102,132,100', '-sigmoidal-contrast', '5,50%'] },
+            { id: 'flat-lay',       q: 'coffee cup notebook desk overhead',       kw: 'coffee,desk,notebook',     grade: ['-modulate', '102,105,100'] },
+            { id: 'light-beams',    q: 'sunbeams forest light rays trees',        kw: 'sunbeams,forest,rays',     grade: ['-modulate', '98,112,100', '-sigmoidal-contrast', '4,50%'] },
+            { id: 'oil-painting',   q: 'impressionist oil painting landscape',    kw: 'oilpainting,canvas,art',   grade: ['-paint', '2', '-modulate', '104,128,100'] },
+            { id: 'runway',         q: 'fashion show catwalk runway spotlight',   kw: 'fashion,catwalk,runway',   grade: ['-modulate', '98,108,100', '-sigmoidal-contrast', '4,50%'] },
+            { id: 'monochrome',     q: 'black and white street photography',      kw: 'monochrome,street',        grade: ['-colorspace', 'Gray', '-sigmoidal-contrast', '5,50%'] },
+            { id: 'sketch',         q: 'pencil drawing charcoal sketch portrait', kw: 'pencil,sketch,drawing',    grade: ['-colorspace', 'Gray', '-modulate', '108,100,100', '-sigmoidal-contrast', '4,55%'] },
+            { id: 'moody',          q: 'rainy night city street reflection',      kw: 'rain,night,street',        grade: ['-modulate', '88,78,100', '-fill', '#1d3557', '-colorize', '16%'] },
+            { id: 'scrapbook',      q: 'polaroid vintage photos collage album',   kw: 'polaroid,vintage,collage', grade: ['-modulate', '102,110,100', '-fill', '#b08968', '-colorize', '12%'] },
+            { id: 'materials',      q: 'brushed metal wood stone texture',        kw: 'metal,wood,texture',       grade: ['-modulate', '98,95,100', '-sigmoidal-contrast', '3,50%'] },
+            { id: 'lifestyle-shot', q: 'cozy living room sunlight coffee',        kw: 'livingroom,sunlight',      grade: ['-modulate', '104,110,100'] },
+            { id: 'old-cartoon',    q: 'vintage comic book retro illustration',   kw: 'vintage,comic,retro',      grade: ['-modulate', '100,90,100', '-fill', '#a47148', '-colorize', '16%'] },
+            { id: 'film-burn',      q: 'analog film camera sunset warm glow',     kw: 'analog,film,sunset',       grade: ['-modulate', '100,126,100', '-fill', '#e85d04', '-colorize', '18%'] }
           ];
 
-          const ua = 'LavanyaAI-APK-Builder/1.0 (+https://github.com/raj123sachin-arch/My---gemini)';
+          const immTopics = [
+            { id: 'coral-spawning',    q: 'coral reef underwater ocean colorful', kw: 'coral,reef,underwater' },
+            { id: 'rocket-launch',     q: 'space rocket launch pad flames',       kw: 'rocket,launch,space' },
+            { id: 'physics-lightning', q: 'lightning bolt thunderstorm dark sky', kw: 'lightning,storm' },
+            { id: 'soil-living-layer', q: 'soil profile earth strata layers',     kw: 'soil,earth,layers' },
+            { id: 'coastal-estuary',   q: 'river estuary aerial coast delta',     kw: 'estuary,coast,river' },
+            { id: 'quasars',           q: 'spiral galaxy nebula hubble space',    kw: 'galaxy,nebula,space' },
+            { id: 'mesozoic',          q: 'tyrannosaurus dinosaur skeleton',      kw: 'dinosaur,fossil' },
+            { id: 'penicillin',        q: 'laboratory microscope petri dish',     kw: 'microscope,laboratory' },
+            { id: 'mri-machine',       q: 'MRI scanner radiology medical',        kw: 'mri,scanner,medical' },
+            { id: 'jet-engine',        q: 'jet engine turbofan aircraft blades',  kw: 'jet,turbine,aircraft' },
+            { id: 'human-heart',       q: 'human heart anatomy medical model',    kw: 'heart,anatomy' },
+            { id: 'neurons-fire',      q: 'neuron fluorescence microscopy brain', kw: 'neuron,brain' }
+          ];
 
-          function downloadValidImage(url, destPath) {
+          const ua = 'LavanyaAI-APK-Builder/2.0 (https://github.com/raj123sachin-arch/My---gemini)';
+          const DEADLINE = Date.now() + 115000;
+          let loremFails = 0;
+
+          function execAsync(cmd, args, timeoutMs = 10000) {
+            return new Promise((resolve) => {
+              execFile(cmd, args, { timeout: timeoutMs, killSignal: 'SIGKILL' }, (err) => {
+                resolve(!err);
+              });
+            });
+          }
+
+          function isValidImgFile(p) {
             try {
-              execFileSync('curl', [
-                '-fsSL', '--retry', '2', '--max-time', '12',
-                '-A', ua, '-o', destPath, url
-              ], { stdio: 'ignore' });
-              if (!fs.existsSync(destPath)) return false;
-              const sz = fs.statSync(destPath).size;
-              if (sz < 2500) { fs.unlinkSync(destPath); return false; }
-              const head = fs.readFileSync(destPath).slice(0, 12);
+              if (!fs.existsSync(p)) return false;
+              const sz = fs.statSync(p).size;
+              if (sz < 2500) return false;
+              const head = fs.readFileSync(p).slice(0, 12);
               const isJpg = head[0] === 0xFF && head[1] === 0xD8;
               const isPng = head[0] === 0x89 && head[1] === 0x50;
               const isWebp = head.slice(0, 4).toString('ascii') === 'RIFF' && head.slice(8, 12).toString('ascii') === 'WEBP';
-              if (!isJpg && !isPng && !isWebp) {
-                fs.unlinkSync(destPath);
-                return false;
-              }
-              return true;
+              return isJpg || isPng || isWebp;
             } catch (_) {
-              try { if (fs.existsSync(destPath)) fs.unlinkSync(destPath); } catch (__) {}
               return false;
             }
           }
 
-          let okCount = 0;
-          for (let idx = 0; idx < styles.length; idx++) {
-            const st = styles[idx];
-            const rawPath = path.join(outDir, `_raw_${st.id}`);
-            const finalPath = path.join(outDir, `${st.id}.jpg`);
+          async function downloadValidImage(url, destPath) {
+            if (!url || Date.now() > DEADLINE) return false;
+            const ok = await execAsync('curl', [
+              '-fsSL', '--connect-timeout', '4', '--max-time', '8',
+              '-A', ua, '-H', `Api-User-Agent: ${ua}`, '-o', destPath, url
+            ], 10000);
+            if (ok && isValidImgFile(destPath)) return true;
+            try { if (fs.existsSync(destPath)) fs.unlinkSync(destPath); } catch (_) {}
+            return false;
+          }
 
-            // Tier 1: Topic-matched real photograph via LoremFlickr
-            let got = downloadValidImage(
-              `https://loremflickr.com/420/320/${encodeURIComponent(st.kw)}?lock=${101 + idx}`,
-              rawPath
-            );
+          async function findWikimediaThumbUrl(query) {
+            if (Date.now() > DEADLINE) return null;
+            const params = new URLSearchParams({
+              action: 'query',
+              format: 'json',
+              formatversion: '2',
+              generator: 'search',
+              gsrnamespace: '6',
+              gsrsearch: `${query} filetype:bitmap`,
+              gsrlimit: '8',
+              prop: 'imageinfo',
+              iiprop: 'url|size|mime',
+              iiurlwidth: '480'
+            });
+            const apiUrl = `https://commons.wikimedia.org/w/api.php?${params.toString()}`;
+            try {
+              const ctrl = new AbortController();
+              const timer = setTimeout(() => ctrl.abort(), 7000);
+              const res = await fetch(apiUrl, {
+                headers: { 'User-Agent': ua, 'Api-User-Agent': ua },
+                signal: ctrl.signal
+              });
+              clearTimeout(timer);
+              if (!res.ok) return null;
+              const data = await res.json();
+              const pages = Array.isArray(data?.query?.pages) ? data.query.pages : [];
+              pages.sort((a, b) => (a.index || 999) - (b.index || 999));
+              for (const pg of pages) {
+                const titleLow = String(pg.title || '').toLowerCase();
+                if (/(logo|icon|flag|map|diagram|chart|coat_of_arms|signature|stamp|wiki)/i.test(titleLow)) continue;
+                const ii = pg.imageinfo && pg.imageinfo[0];
+                if (!ii || !ii.thumburl) continue;
+                const mime = String(ii.mime || '').toLowerCase();
+                if (mime !== 'image/jpeg' && mime !== 'image/png') continue;
+                if (Number(ii.width || 0) < 320 || Number(ii.height || 0) < 220) continue;
+                return ii.thumburl;
+              }
+            } catch (_) {}
+            return null;
+          }
 
-            // Tier 2: Seeded real photograph via Picsum fallback
-            if (!got) {
-              got = downloadValidImage(
-                `https://picsum.photos/seed/lavanya-${st.id}/420/320`,
-                rawPath
-              );
-            }
+          async function renderFallbackArt(destPath, idx, size, grade = []) {
+            if (!hasConvert) return false;
+            const hue = (idx * 37) % 360;
+            const c1 = `hsl(${hue},68%,24%)`;
+            const c2 = `hsl(${(hue + 52) % 360},72%,12%)`;
+            return await execAsync('convert', [
+              '-size', size, `radial-gradient:${c1}-${c2}`,
+              '-attenuate', '0.18', '+noise', 'Gaussian',
+              '-blur', '0x1.2',
+              ...grade,
+              '-strip', '-quality', '80', destPath
+            ], 8000);
+          }
 
-            if (got) {
-              if (hasConvert) {
-                try {
-                  const args = [
-                    rawPath,
-                    '-auto-orient',
-                    '-resize', '360x270^',
-                    '-gravity', 'center',
-                    '-extent', '360x270',
-                    ...(st.grade || []),
-                    '-strip',
-                    '-interlace', 'Plane',
-                    '-quality', '78',
-                    finalPath
-                  ];
-                  execFileSync('convert', args, { stdio: 'ignore' });
-                  fs.unlinkSync(rawPath);
-                  okCount++;
-                } catch (_) {
+          async function runPool(items, concurrency, worker) {
+            let nextIdx = 0;
+            const runners = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+              while (nextIdx < items.length) {
+                const i = nextIdx++;
+                await worker(items[i], i);
+              }
+            });
+            await Promise.all(runners);
+          }
+
+          (async () => {
+            let okCount = 0, cachedStudio = 0, wikiStudio = 0;
+            await runPool(styles, 3, async (st, idx) => {
+              const cachePath = path.join(cacheStudioDir, `${st.id}.jpg`);
+              const finalPath = path.join(outDir, `${st.id}.jpg`);
+              if (isValidImgFile(cachePath)) {
+                fs.copyFileSync(cachePath, finalPath);
+                okCount++;
+                cachedStudio++;
+                return;
+              }
+
+              const rawPath = path.join(outDir, `_raw_${st.id}`);
+              let got = false;
+
+              // Tier 1: Real topic-matched photograph from Wikimedia Commons API
+              const wikiUrl = await findWikimediaThumbUrl(st.q);
+              if (wikiUrl) {
+                got = await downloadValidImage(wikiUrl, rawPath);
+                if (got) wikiStudio++;
+              }
+
+              // Tier 2: Topic-matched LoremFlickr fallback (NO random Picsum!)
+              if (!got && loremFails < 3 && Date.now() < DEADLINE) {
+                got = await downloadValidImage(
+                  `https://loremflickr.com/420/320/${encodeURIComponent(st.kw)}?lock=${101 + idx}`,
+                  rawPath
+                );
+                if (got) loremFails = 0;
+                else loremFails++;
+              }
+
+              if (got) {
+                if (hasConvert) {
+                  const convOk = await execAsync('convert', [
+                    rawPath, '-auto-orient', '-resize', '360x270^',
+                    '-gravity', 'center', '-extent', '360x270',
+                    ...(st.grade || []), '-strip', '-interlace', 'Plane', '-quality', '80', finalPath
+                  ], 8000);
+                  if (convOk && fs.existsSync(finalPath)) {
+                    try { fs.unlinkSync(rawPath); } catch (_) {}
+                  } else {
+                    fs.renameSync(rawPath, finalPath);
+                  }
+                } else {
                   fs.renameSync(rawPath, finalPath);
+                }
+                if (isValidImgFile(finalPath)) {
+                  try { fs.copyFileSync(finalPath, cachePath); } catch (_) {}
                   okCount++;
                 }
               } else {
-                fs.renameSync(rawPath, finalPath);
-                okCount++;
+                const artOk = await renderFallbackArt(finalPath, idx, '360x270', st.grade || []);
+                if (artOk) okCount++;
               }
-            } else if (hasConvert) {
-              // Tier 3 guaranteed offline studio art render if external image hosts timeout
-              try {
-                const hue = (idx * 37) % 360;
-                const c1 = `hsl(${hue},68%,24%)`;
-                const c2 = `hsl(${(hue + 52) % 360},72%,12%)`;
-                execFileSync('convert', [
-                  '-size', '360x270', `radial-gradient:${c1}-${c2}`,
-                  '-attenuate', '0.18', '+noise', 'Gaussian',
-                  '-blur', '0x1.2',
-                  ...(st.grade || []),
-                  '-strip', '-quality', '80', finalPath
-                ], { stdio: 'ignore' });
-                okCount++;
-              } catch (_) {}
-            }
-          }
-          console.log(`Bundled ${okCount}/${styles.length} offline real studio thumbnails into ${outDir}!`);
+            });
+            console.log(`Bundled ${okCount}/${styles.length} real name-matched studio thumbnails (wiki=${wikiStudio}, cached=${cachedStudio})!`);
 
-          // Also bundle 12 real photographic thumbnails for Students -> Immersive Explorations
-          const immDir = 'www/vendor/imm-thumbs';
-          fs.mkdirSync(immDir, { recursive: true });
-          const immTopics = [
-            { id: 'coral-spawning',    kw: 'coral,reef,underwater' },
-            { id: 'rocket-launch',     kw: 'rocket,launch,space' },
-            { id: 'physics-lightning', kw: 'lightning,storm,cloud' },
-            { id: 'soil-living-layer', kw: 'soil,earth,layers' },
-            { id: 'coastal-estuary',   kw: 'estuary,coast,river' },
-            { id: 'quasars',           kw: 'galaxy,nebula,space' },
-            { id: 'mesozoic',          kw: 'dinosaur,jungle,prehistoric' },
-            { id: 'penicillin',        kw: 'microscope,laboratory,science' },
-            { id: 'mri-machine',       kw: 'hospital,scanner,medical' },
-            { id: 'jet-engine',        kw: 'jet,turbine,aircraft' },
-            { id: 'human-heart',       kw: 'anatomy,heart,science' },
-            { id: 'neurons-fire',      kw: 'neuron,brain,network' }
-          ];
-          let immOk = 0;
-          for (let j = 0; j < immTopics.length; j++) {
-            const it = immTopics[j];
-            const rawImm = path.join(immDir, `${it.id}.raw`);
-            const finImm = path.join(immDir, `${it.id}.jpg`);
-            let gotImm = downloadValidImage(
-              `https://loremflickr.com/480/320/${encodeURIComponent(it.kw)}?lock=${301 + j}`,
-              rawImm
-            );
-            if (!gotImm) {
-              gotImm = downloadValidImage(
-                `https://picsum.photos/seed/lavanya-imm-${it.id}/480/320`,
-                rawImm
-              );
-            }
-            if (gotImm) {
-              if (hasConvert) {
-                try {
-                  execFileSync('convert', [
+            let immOk = 0, cachedImm = 0, wikiImm = 0;
+            await runPool(immTopics, 3, async (it, j) => {
+              const cachePath = path.join(cacheImmDir, `${it.id}.jpg`);
+              const finImm = path.join(immDir, `${it.id}.jpg`);
+              if (isValidImgFile(cachePath)) {
+                fs.copyFileSync(cachePath, finImm);
+                immOk++;
+                cachedImm++;
+                return;
+              }
+
+              const rawImm = path.join(immDir, `${it.id}.raw`);
+              let gotImm = false;
+
+              const wikiUrl = await findWikimediaThumbUrl(it.q);
+              if (wikiUrl) {
+                gotImm = await downloadValidImage(wikiUrl, rawImm);
+                if (gotImm) wikiImm++;
+              }
+
+              if (!gotImm && loremFails < 3 && Date.now() < DEADLINE) {
+                gotImm = await downloadValidImage(
+                  `https://loremflickr.com/480/320/${encodeURIComponent(it.kw)}?lock=${301 + j}`,
+                  rawImm
+                );
+                if (gotImm) loremFails = 0;
+                else loremFails++;
+              }
+
+              if (gotImm) {
+                if (hasConvert) {
+                  const convOk = await execAsync('convert', [
                     rawImm, '-auto-orient', '-resize', '440x300^',
                     '-gravity', 'center', '-extent', '440x300',
                     '-strip', '-interlace', 'Plane', '-quality', '80', finImm
-                  ], { stdio: 'ignore' });
-                  fs.unlinkSync(rawImm);
-                  immOk++;
-                } catch (_) {
+                  ], 8000);
+                  if (convOk && fs.existsSync(finImm)) {
+                    try { fs.unlinkSync(rawImm); } catch (_) {}
+                  } else {
+                    fs.renameSync(rawImm, finImm);
+                  }
+                } else {
                   fs.renameSync(rawImm, finImm);
+                }
+                if (isValidImgFile(finImm)) {
+                  try { fs.copyFileSync(finImm, cachePath); } catch (_) {}
                   immOk++;
                 }
               } else {
-                fs.renameSync(rawImm, finImm);
-                immOk++;
+                const artOk = await renderFallbackArt(finImm, j + 15, '440x300', []);
+                if (artOk) immOk++;
               }
-            }
-          }
-          console.log(`Bundled ${immOk}/${immTopics.length} offline immersive exploration thumbnails into ${immDir}!`);
+            });
+            console.log(`Bundled ${immOk}/${immTopics.length} real immersive thumbnails (wiki=${wikiImm}, cached=${cachedImm})!`);
+          })().catch((err) => {
+            console.warn('Thumbnail bundler warning:', err?.message || err);
+          });
           EOF
 
       - name: Inject Native Android TTS Bridge Shim into www/index.html
@@ -702,1215 +806,8 @@ jobs:
           }
           EOF
 
-      - name: Patch MainActivity with Native TTS, STT Bridge, Image Share, Dynamic Bars & 3-Layer Back
-        run: |
-          node << 'EOF'
-          const fs = require('fs');
-          const path = require('path');
-          let appPkg = 'com.sachin.lavanyaai';
-          try {
-            const capCfg = JSON.parse(fs.readFileSync('capacitor.config.json', 'utf8'));
-            if (capCfg && capCfg.appId) appPkg = String(capCfg.appId).trim();
-          } catch (_) {}
-          let actFile = path.join('android/app/src/main/java', ...appPkg.split('.'), 'MainActivity.java');
-          if (!fs.existsSync(actFile)) {
-            // Auto-locate MainActivity.java anywhere under android/app/src/main/java
-            const walk = (d) => {
-              if (!fs.existsSync(d)) return null;
-              for (const ent of fs.readdirSync(d, { withFileTypes: true })) {
-                const full = path.join(d, ent.name);
-                if (ent.isDirectory()) { const r = walk(full); if (r) return r; }
-                else if (ent.name === 'MainActivity.java') return full;
-              }
-              return null;
-            };
-            const found = walk('android/app/src/main/java');
-            if (found) {
-              actFile = found;
-              const relDir = path.relative('android/app/src/main/java', path.dirname(found));
-              appPkg = relDir.split(path.sep).join('.');
-            }
-          }
-          if (fs.existsSync(actFile)) {
-            const javaCode = [
-              'package ' + appPkg + ';',
-              '',
-              'import android.Manifest;',
-              'import android.app.Activity;',
-              'import android.app.Notification;',
-              'import android.app.NotificationChannel;',
-              'import android.app.NotificationManager;',
-              'import android.app.PendingIntent;',
-              'import android.content.Context;',
-              'import android.content.pm.PackageManager;',
-              'import android.content.Intent;',
-              'import android.content.SharedPreferences;',
-              'import android.graphics.Bitmap;',
-              'import android.graphics.Color;',
-              'import android.graphics.ImageDecoder;',
-              'import android.net.Uri;',
-              'import android.os.Build;',
-              'import android.os.Bundle;',
-              'import android.database.Cursor;',
-              'import android.provider.AlarmClock;',
-              'import android.provider.ContactsContract;',
-              'import android.provider.MediaStore;',
-              'import android.provider.Settings;',
-              'import android.speech.RecognizerIntent;',
-              'import android.speech.tts.TextToSpeech;',
-              'import android.speech.tts.UtteranceProgressListener;',
-              'import android.speech.tts.Voice;',
-              'import android.util.Base64;',
-              'import android.view.View;',
-              'import android.view.Window;',
-              'import android.view.WindowInsetsController;',
-              'import android.webkit.JavascriptInterface;',
-              'import android.webkit.WebResourceRequest;',
-              'import android.webkit.WebView;',
-              'import android.widget.Toast;',
-              'import androidx.activity.OnBackPressedCallback;',
-              'import com.getcapacitor.BridgeActivity;',
-              'import com.getcapacitor.BridgeWebViewClient;',
-              'import android.security.keystore.KeyGenParameterSpec;',
-              'import android.security.keystore.KeyProperties;',
-              'import java.io.ByteArrayOutputStream;',
-              'import java.nio.charset.StandardCharsets;',
-              'import java.security.KeyStore;',
-              'import javax.crypto.Cipher;',
-              'import javax.crypto.KeyGenerator;',
-              'import javax.crypto.SecretKey;',
-              'import javax.crypto.spec.GCMParameterSpec;',
-              'import java.io.InputStream;',
-              'import java.util.ArrayList;',
-              'import java.util.Locale;',
-              'import java.util.Set;',
-              'import org.json.JSONArray;',
-              'import org.json.JSONObject;',
-              '',
-              'public class MainActivity extends BridgeActivity {',
-              '    private static final int REQ_NATIVE_STT = 9101;',
-              '    private long lastBackPressTime = 0;',
-              '    private TextToSpeech nativeTts = null;',
-              '    private volatile boolean ttsReady = false;',
-              '',
-              '    @Override',
-              '    public void onCreate(Bundle savedInstanceState) {',
-              '        super.onCreate(savedInstanceState);',
-              '        try { applyThemeBars(Color.BLACK, true); } catch (Throwable ignored) {}',
-              '        try { initNativeTts(); } catch (Throwable ignored) {}',
-              '        try {',
-              '            if (this.bridge != null && this.bridge.getWebView() != null) {',
-              '                this.bridge.getWebView().addJavascriptInterface(new AndroidTTSBridge(), "AndroidTTS");',
-              '                this.bridge.getWebView().addJavascriptInterface(new AndroidSTTBridge(), "AndroidSTT");',
-              '                this.bridge.getWebView().addJavascriptInterface(new AndroidChromeBridge(), "AndroidChrome");',
-              '                this.bridge.getWebView().addJavascriptInterface(new AndroidSecureVaultBridge(), "AndroidSecureVault");',
-              '                this.bridge.getWebView().addJavascriptInterface(new AndroidNotifyBridge(), "AndroidNotify");',
-              '                this.bridge.getWebView().addJavascriptInterface(new AndroidSchedulerBridge(), "AndroidScheduler");',
-              '                this.bridge.getWebView().addJavascriptInterface(new AndroidPhoneBridge(), "AndroidPhone");',
-              '            }',
-              '        } catch (Throwable ignored) {}',
-              '        try { handleShareIntent(getIntent()); } catch (Throwable ignored) {}',
-              '',
-              '        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {',
-              '            @Override',
-              '            public void handleOnBackPressed() {',
-              '                if (MainActivity.this.bridge != null && MainActivity.this.bridge.getWebView() != null) {',
-              '                    String js = "(function(){" +',
-              '                        "try {" +',
-              '                        "  if (typeof App !== \x27undefined\x27 && typeof App.handleBack === \x27function\x27) {" +',
-              '                        "    if (App.handleBack(false) === true) return \x27HANDLED\x27;" +',
-              '                        "  }" +',
-              '                        "} catch(e) {}" +',
-              '                        "try {" +',
-              '                        "  var mk = document.getElementById(\x27pro-markup-overlay\x27);" +',
-              '                        "  if (mk) { if (typeof ProTools !== \x27undefined\x27) ProTools.closePhotoMarkup(); else mk.remove(); return \x27HANDLED\x27; }" +',
-              '                        "  var md = document.getElementById(\x27modal-root\x27);" +',
-              '                        "  if (md && !md.classList.contains(\x27hidden\x27)) { if (typeof App !== \x27undefined\x27) App.closeModal(); else md.classList.add(\x27hidden\x27); return \x27HANDLED\x27; }" +',
-              '                        "  var bs = document.getElementById(\x27bottom-sheet\x27);" +',
-              '                        "  var sbd = document.getElementById(\x27sheet-backdrop\x27);" +',
-              '                        "  if ((bs && !bs.classList.contains(\x27hidden\x27)) || (sbd && !sbd.classList.contains(\x27hidden\x27)) || document.querySelector(\x27.dropdown-menu\x27)) {" +',
-              '                        "    if (typeof App !== \x27undefined\x27) App.closeAllSheets(); else if (sbd) sbd.click();" +',
-              '                        "    return \x27HANDLED\x27;" +',
-              '                        "  }" +',
-              '                        "  var at = document.getElementById(\x27at-mention-menu\x27);" +',
-              '                        "  if (at && !at.classList.contains(\x27hidden\x27)) { at.classList.add(\x27hidden\x27); return \x27HANDLED\x27; }" +',
-              '                        "  var sb = document.getElementById(\x27sidebar\x27);" +',
-              '                        "  if (sb && sb.classList.contains(\x27open\x27)) { if (typeof App !== \x27undefined\x27) App.closeSidebar(); return \x27HANDLED\x27; }" +',
-              '                        "} catch(e2) {}" +',
-              '                        "var btns = Array.from(document.querySelectorAll(\x27button, [role=button], a\x27));" +',
-              '                        "for (var i = 0; i < btns.length; i++) {" +',
-              '                        "  var b = btns[i];" +',
-              '                        "  var r = b.getBoundingClientRect();" +',
-              '                        "  if (r.width === 0 || r.height === 0 || r.top > 130) continue;" +',
-              '                        "  var st = window.getComputedStyle(b);" +',
-              '                        "  if (st.display === \x27none\x27 || st.visibility === \x27hidden\x27 || st.opacity === \x270\x27) continue;" +',
-              '                        "  var txt = (b.innerText || \x27\x27).trim();" +',
-              '                        "  var lbl = ((b.getAttribute(\x27aria-label\x27) || \x27\x27) + \x27 \x27 + (b.getAttribute(\x27title\x27) || \x27\x27) + \x27 \x27 + (b.id || \x27\x27) + \x27 \x27 + (b.className || \x27\x27) + \x27 \x27 + (b.getAttribute(\x27onclick\x27) || \x27\x27)).toLowerCase();" +',
-              '                        "  var isTopLeftArrow = (r.left >= 42 && r.left <= 140 && r.width <= 64 && r.height <= 64 && txt === \x27\x27 && b.querySelector(\x27svg\x27));" +',
-              '                        "  if (txt === \x27\\u2190\x27 || txt === \x27<\x27 || txt === \x27\\u2039\x27 || lbl.indexOf(\x27back\x27) !== -1 || isTopLeftArrow) {" +',
-              '                        "    b.click(); return \x27HANDLED\x27;" +',
-              '                        "  }" +',
-              '                        "}" +',
-              '                        "return \x27EXIT\x27;" +',
-              '                        "})();";',
-              '                    MainActivity.this.bridge.getWebView().evaluateJavascript(js, value -> {',
-              '                        if (value != null && value.contains("HANDLED")) {',
-              '                            lastBackPressTime = 0;',
-              '                            return;',
-              '                        }',
-              '                        long now = System.currentTimeMillis();',
-              '                        if (now - lastBackPressTime < 2000) {',
-              '                            finish();',
-              '                        } else {',
-              '                            lastBackPressTime = now;',
-              '                            Toast.makeText(MainActivity.this, "Press Back again to exit", Toast.LENGTH_SHORT).show();',
-              '                        }',
-              '                    });',
-              '                } else {',
-              '                    finish();',
-              '                }',
-              '            }',
-              '        });',
-              '    }',
-              '',
-              '    private void applyThemeBars(final int colorInt, final boolean isDark) {',
-              '        runOnUiThread(() -> {',
-              '            try {',
-              '                Window w = getWindow();',
-              '                if (w == null) return;',
-              '                w.setStatusBarColor(colorInt);',
-              '                w.setNavigationBarColor(colorInt);',
-              '                if (Build.VERSION.SDK_INT >= 30) {',
-              '                    WindowInsetsController ctrl = w.getInsetsController();',
-              '                    if (ctrl != null) {',
-              '                        int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;',
-              '                        ctrl.setSystemBarsAppearance(isDark ? 0 : mask, mask);',
-              '                    }',
-              '                } else if (Build.VERSION.SDK_INT >= 26) {',
-              '                    View decor = w.getDecorView();',
-              '                    int vis = decor.getSystemUiVisibility();',
-              '                    int lightFlags = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;',
-              '                    decor.setSystemUiVisibility(isDark ? (vis & ~lightFlags) : (vis | lightFlags));',
-              '                }',
-              '            } catch (Throwable ignored) {}',
-              '        });',
-              '    }',
-              '',
-              '    @Override',
-              '    protected void onActivityResult(int requestCode, int resultCode, Intent data) {',
-              '        super.onActivityResult(requestCode, resultCode, data);',
-              '        if (requestCode == REQ_NATIVE_STT) {',
-              '            String spoken = "";',
-              '            if (resultCode == Activity.RESULT_OK && data != null) {',
-              '                ArrayList<String> matches = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);',
-              '                if (matches != null && !matches.isEmpty()) spoken = matches.get(0);',
-              '            }',
-              '            final String encodedSpoken = Uri.encode(spoken != null ? spoken.trim() : "");',
-              '            final boolean cancelled = (resultCode != Activity.RESULT_OK);',
-              '            runOnUiThread(() -> {',
-              '                if (MainActivity.this.bridge != null && MainActivity.this.bridge.getWebView() != null) {',
-              '                    if (!cancelled && !encodedSpoken.isEmpty()) {',
-              '                        MainActivity.this.bridge.getWebView().evaluateJavascript("window.__onNativeSttResult && window.__onNativeSttResult(decodeURIComponent(\x27" + encodedSpoken + "\x27));", null);',
-              '                    } else {',
-              '                        MainActivity.this.bridge.getWebView().evaluateJavascript("window.__onNativeSttError && window.__onNativeSttError(\x27" + (cancelled ? "cancelled" : "empty") + "\x27);", null);',
-              '                    }',
-              '                }',
-              '            });',
-              '        }',
-              '    }',
-              '',
-              '    private class AndroidSTTBridge {',
-              '        @JavascriptInterface',
-              '        public void startListening(final String langTag) {',
-              '            runOnUiThread(() -> {',
-              '                try {',
-              '                    Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);',
-              '                    intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);',
-              '                    String tag = (langTag != null && !langTag.trim().isEmpty()) ? langTag.replace(\x27_\x27, \x27-\x27) : "mr-IN";',
-              '                    intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, tag);',
-              '                    intent.putExtra(RecognizerIntent.EXTRA_PROMPT, "बोलून सांगा (Speak now)...");',
-              '                    startActivityForResult(intent, REQ_NATIVE_STT);',
-              '                } catch (Exception e) {',
-              '                    if (MainActivity.this.bridge != null && MainActivity.this.bridge.getWebView() != null) {',
-              '                        MainActivity.this.bridge.getWebView().evaluateJavascript("window.__onNativeSttError && window.__onNativeSttError(\x27error\x27);", null);',
-              '                    }',
-              '                }',
-              '            });',
-              '        }',
-              '',
-              '        @JavascriptInterface',
-              '        public void stopListening() {}',
-              '    }',
-              '',
-              '    private class AndroidChromeBridge {',
-              '        @JavascriptInterface',
-              '        public void setSystemBars(String hexColor, boolean isDark) {',
-              '            try {',
-              '                int c = Color.parseColor(hexColor != null && !hexColor.trim().isEmpty() ? hexColor.trim() : (isDark ? "#000000" : "#ffffff"));',
-              '                applyThemeBars(c, isDark);',
-              '            } catch (Exception ignored) {}',
-              '        }',
-              '    }',
-              '',
-              '    private static final String VAULT_ALIAS = "lavanya_ai_master_key_v1";',
-              '    private static final String VAULT_PREFS = "lavanya_secure_vault_v1";',
-              '    private static final String VAULT_BLOB_KEY = "enc_secrets_v1";',
-              '    private final Object vaultLock = new Object();',
-              '',
-              '    private SecretKey getOrCreateVaultKey() throws Exception {',
-              '        KeyStore ks = KeyStore.getInstance("AndroidKeyStore");',
-              '        ks.load(null);',
-              '        if (ks.containsAlias(VAULT_ALIAS)) {',
-              '            KeyStore.Entry entry = ks.getEntry(VAULT_ALIAS, null);',
-              '            if (entry instanceof KeyStore.SecretKeyEntry) {',
-              '                return ((KeyStore.SecretKeyEntry) entry).getSecretKey();',
-              '            }',
-              '        }',
-              '        KeyGenerator kg = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");',
-              '        KeyGenParameterSpec spec = new KeyGenParameterSpec.Builder(',
-              '            VAULT_ALIAS,',
-              '            KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT',
-              '        )',
-              '            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)',
-              '            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)',
-              '            .setKeySize(256)',
-              '            .build();',
-              '        kg.init(spec);',
-              '        return kg.generateKey();',
-              '    }',
-              '',
-              '    private class AndroidSecureVaultBridge {',
-              '        @JavascriptInterface',
-              '        public boolean isAvailable() {',
-              '            if (Build.VERSION.SDK_INT < 23) return false;',
-              '            try {',
-              '                return getOrCreateVaultKey() != null;',
-              '            } catch (Throwable t) {',
-              '                return false;',
-              '            }',
-              '        }',
-              '',
-              '        @JavascriptInterface',
-              '        public boolean saveSecrets(String plainJson) {',
-              '            if (Build.VERSION.SDK_INT < 23 || plainJson == null) return false;',
-              '            synchronized (vaultLock) {',
-              '            try {',
-              '                SecretKey key = getOrCreateVaultKey();',
-              '                Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");',
-              '                cipher.init(Cipher.ENCRYPT_MODE, key);',
-              '                byte[] iv = cipher.getIV();',
-              '                byte[] ct = cipher.doFinal(plainJson.getBytes(StandardCharsets.UTF_8));',
-              '                byte[] combined = new byte[iv.length + ct.length];',
-              '                System.arraycopy(iv, 0, combined, 0, iv.length);',
-              '                System.arraycopy(ct, 0, combined, iv.length, ct.length);',
-              '                String b64 = Base64.encodeToString(combined, Base64.NO_WRAP);',
-              '                SharedPreferences sp = getApplicationContext().getSharedPreferences(VAULT_PREFS, Context.MODE_PRIVATE);',
-              '                return sp.edit().putString(VAULT_BLOB_KEY, b64).commit();',
-              '            } catch (Throwable t) {',
-              '                return false;',
-              '            }',
-              '            }',
-              '        }',
-              '',
-              '        @JavascriptInterface',
-              '        public String loadSecrets() {',
-              '            if (Build.VERSION.SDK_INT < 23) return "{}";',
-              '            synchronized (vaultLock) {',
-              '            try {',
-              '                SharedPreferences sp = getApplicationContext().getSharedPreferences(VAULT_PREFS, Context.MODE_PRIVATE);',
-              '                String b64 = sp.getString(VAULT_BLOB_KEY, null);',
-              '                if (b64 == null || b64.trim().isEmpty()) return "{}";',
-              '                byte[] combined = Base64.decode(b64, Base64.NO_WRAP);',
-              '                if (combined.length <= 12) return "{}";',
-              '                byte[] iv = new byte[12];',
-              '                byte[] ct = new byte[combined.length - 12];',
-              '                System.arraycopy(combined, 0, iv, 0, 12);',
-              '                System.arraycopy(combined, 12, ct, 0, ct.length);',
-              '                SecretKey key = getOrCreateVaultKey();',
-              '                Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");',
-              '                cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(128, iv));',
-              '                byte[] plain = cipher.doFinal(ct);',
-              '                return new String(plain, StandardCharsets.UTF_8);',
-              '            } catch (Throwable t) {',
-              '                return "{}";',
-              '            }',
-              '            }',
-              '        }',
-              '',
-              '        @JavascriptInterface',
-              '        public void clearSecrets() {',
-              '            try {',
-              '                SharedPreferences sp = getApplicationContext().getSharedPreferences(VAULT_PREFS, Context.MODE_PRIVATE);',
-              '                sp.edit().remove(VAULT_BLOB_KEY).apply();',
-              '            } catch (Throwable ignored) {}',
-              '        }',
-              '    }',
-              '',
-              '    private void initNativeTts() {',
-              '        try {',
-              '            nativeTts = new TextToSpeech(getApplicationContext(), status -> {',
-              '                if (status == TextToSpeech.SUCCESS) {',
-              '                    ttsReady = true;',
-              '                    if (nativeTts != null) {',
-              '                        nativeTts.setOnUtteranceProgressListener(new UtteranceProgressListener() {',
-              '                            @Override',
-              '                            public void onStart(String utteranceId) {}',
-              '',
-              '                            @Override',
-              '                            public void onDone(String utteranceId) {',
-              '                                emitTtsEvent("end", utteranceId);',
-              '                            }',
-              '',
-              '                            @Override',
-              '                            public void onError(String utteranceId) {',
-              '                                emitTtsEvent("error", utteranceId);',
-              '                            }',
-              '',
-              '                            @Override',
-              '                            public void onError(String utteranceId, int errorCode) {',
-              '                                emitTtsEvent("error", utteranceId);',
-              '                            }',
-              '                        });',
-              '                    }',
-              '                    runOnUiThread(() -> {',
-              '                        if (MainActivity.this.bridge != null && MainActivity.this.bridge.getWebView() != null) {',
-              '                            MainActivity.this.bridge.getWebView().evaluateJavascript("window.__androidTtsOnReady && window.__androidTtsOnReady();", null);',
-              '                        }',
-              '                    });',
-              '                }',
-              '            });',
-              '        } catch (Exception ignored) {}',
-              '    }',
-              '',
-              '    private void emitTtsEvent(final String ev, final String utteranceId) {',
-              '        final String safeId = utteranceId != null ? utteranceId.replaceAll("[^a-zA-Z0-9_]", "") : "";',
-              '        runOnUiThread(() -> {',
-              '            if (MainActivity.this.bridge != null && MainActivity.this.bridge.getWebView() != null) {',
-              '                MainActivity.this.bridge.getWebView().evaluateJavascript("window.__androidTtsEvent && window.__androidTtsEvent(\x27" + ev + "\x27,\x27" + safeId + "\x27);", null);',
-              '            }',
-              '        });',
-              '    }',
-              '',
-              '    private class AndroidTTSBridge {',
-              '        @JavascriptInterface',
-              '        public boolean isReady() {',
-              '            return ttsReady && nativeTts != null;',
-              '        }',
-              '',
-              '        @JavascriptInterface',
-              '        public String getVoicesJson() {',
-              '            JSONArray arr = new JSONArray();',
-              '            if (!ttsReady || nativeTts == null) return "[]";',
-              '            try {',
-              '                Set<Voice> voices = nativeTts.getVoices();',
-              '                if (voices != null) {',
-              '                    for (Voice v : voices) {',
-              '                        if (v == null || v.getLocale() == null) continue;',
-              '                        String langTag = v.getLocale().toLanguageTag();',
-              '                        String low = langTag.toLowerCase();',
-              '                        if (!(low.startsWith("mr") || low.startsWith("hi") || low.startsWith("en"))) continue;',
-              '                        JSONObject o = new JSONObject();',
-              '                        o.put("name", v.getName());',
-              '                        o.put("lang", langTag);',
-              '                        o.put("localService", !v.isNetworkConnectionRequired());',
-              '                        arr.put(o);',
-              '                        if (arr.length() >= 60) break;',
-              '                    }',
-              '                }',
-              '            } catch (Exception ignored) {}',
-              '            return arr.toString();',
-              '        }',
-              '',
-              '        @JavascriptInterface',
-              '        public void speak(String text, String lang, String voiceName, float rate, float pitch, String utterId) {',
-              '            if (!ttsReady || nativeTts == null || text == null || text.trim().isEmpty()) {',
-              '                emitTtsEvent("error", utterId);',
-              '                return;',
-              '            }',
-              '            try {',
-              '                float r = Math.max(0.5f, Math.min(2.5f, rate > 0 ? rate : 1.0f));',
-              '                float p = Math.max(0.5f, Math.min(2.0f, pitch > 0 ? pitch : 1.0f));',
-              '                nativeTts.setSpeechRate(r);',
-              '                nativeTts.setPitch(p);',
-              '                boolean voiceSet = false;',
-              '                if (voiceName != null && !voiceName.trim().isEmpty()) {',
-              '                    Set<Voice> voices = nativeTts.getVoices();',
-              '                    if (voices != null) {',
-              '                        for (Voice v : voices) {',
-              '                            if (v != null && voiceName.equals(v.getName())) {',
-              '                                nativeTts.setVoice(v);',
-              '                                voiceSet = true;',
-              '                                break;',
-              '                            }',
-              '                        }',
-              '                    }',
-              '                }',
-              '                if (!voiceSet) {',
-              '                    String tag = (lang != null && !lang.trim().isEmpty()) ? lang.replace(\x27_\x27, \x27-\x27) : "mr-IN";',
-              '                    int res = nativeTts.setLanguage(Locale.forLanguageTag(tag));',
-              '                    if ((res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) && tag.toLowerCase().startsWith("mr")) {',
-              '                        res = nativeTts.setLanguage(Locale.forLanguageTag("hi-IN"));',
-              '                    }',
-              '                    if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {',
-              '                        nativeTts.setLanguage(Locale.US);',
-              '                    }',
-              '                }',
-              '                nativeTts.speak(text, TextToSpeech.QUEUE_FLUSH, null, utterId);',
-              '            } catch (Exception e) {',
-              '                emitTtsEvent("error", utterId);',
-              '            }',
-              '        }',
-              '',
-              '        @JavascriptInterface',
-              '        public void stop() {',
-              '            if (nativeTts != null) {',
-              '                try { nativeTts.stop(); } catch (Exception ignored) {}',
-              '            }',
-              '        }',
-              '    }',
-              '',
-              '    @Override',
-              '    public void onDestroy() {',
-              '        if (nativeTts != null) {',
-              '            try {',
-              '                nativeTts.stop();',
-              '                nativeTts.shutdown();',
-              '            } catch (Exception ignored) {}',
-              '            nativeTts = null;',
-              '        }',
-              '        super.onDestroy();',
-              '    }',
-              '',
-              '    @Override',
-              '    protected void onNewIntent(Intent intent) {',
-              '        super.onNewIntent(intent);',
-              '        setIntent(intent);',
-              '        handleShareIntent(intent);',
-              '    }',
-              '',
-              '    @Override',
-              '    public void onStart() {',
-              '        super.onStart();',
-              '        if (this.bridge != null && this.bridge.getWebView() != null) {',
-              '            this.bridge.getWebView().setWebViewClient(new BridgeWebViewClient(this.bridge) {',
-              '                @Override',
-              '                public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {',
-              '                    Uri uri = request.getUrl();',
-              '                    String scheme = uri.getScheme() != null ? uri.getScheme().toLowerCase() : "";',
-              '                    String urlStr = uri.toString();',
-              '                    if (scheme.equals("tel") || scheme.equals("sms") || scheme.equals("smsto") || scheme.equals("mailto") || scheme.equals("whatsapp") || urlStr.startsWith("https://wa.me/")) {',
-              '                        try {',
-              '                            Intent i = new Intent(Intent.ACTION_VIEW, uri);',
-              '                            startActivity(i);',
-              '                            return true;',
-              '                        } catch (Exception ignored) {}',
-              '                    } else if (scheme.equals("intent")) {',
-              '                        try {',
-              '                            Intent i = Intent.parseUri(urlStr, Intent.URI_INTENT_SCHEME);',
-              '                            if (i != null) {',
-              '                                startActivity(i);',
-              '                                return true;',
-              '                            }',
-              '                        } catch (Exception ignored) {}',
-              '                    }',
-              '                    return super.shouldOverrideUrlLoading(view, request);',
-              '                }',
-              '            });',
-              '        }',
-              '    }',
-              '',
-              '    private void handleShareIntent(Intent intent) {',
-              '        if (intent == null) return;',
-              '        String action = intent.getAction();',
-              '        String type = intent.getType();',
-              '        if (!Intent.ACTION_SEND.equals(action)) return;',
-              '        if ("text/plain".equals(type)) {',
-              '            String sharedText = intent.getStringExtra(Intent.EXTRA_TEXT);',
-              '            if (sharedText != null && this.bridge != null && this.bridge.getWebView() != null) {',
-              '                final String encoded = Uri.encode(sharedText);',
-              '                this.bridge.getWebView().postDelayed(() -> {',
-              '                    if (this.bridge != null && this.bridge.getWebView() != null) {',
-              '                        this.bridge.getWebView().evaluateJavascript("typeof ShareInbox !== \x27undefined\x27 && ShareInbox.receiveNativeText(decodeURIComponent(\x27" + encoded + "\x27));", null);',
-              '                    }',
-              '                }, 900);',
-              '            }',
-              '        } else if (type != null && type.startsWith("image/")) {',
-              '            Uri imgUri = intent.getParcelableExtra(Intent.EXTRA_STREAM);',
-              '            if (imgUri != null && this.bridge != null && this.bridge.getWebView() != null) {',
-              '                final String b64DataUrl = encodeImageUriToDataUrl(imgUri, type);',
-              '                if (b64DataUrl != null) {',
-              '                    this.bridge.getWebView().postDelayed(() -> {',
-              '                        if (this.bridge != null && this.bridge.getWebView() != null) {',
-              '                            this.bridge.getWebView().evaluateJavascript("typeof ShareInbox !== \x27undefined\x27 && ShareInbox.receiveNativeImage(\x27" + b64DataUrl + "\x27, \x27" + type + "\x27, \x27shared-photo.jpg\x27);", null);',
-              '                        }',
-              '                    }, 1000);',
-              '                }',
-              '            }',
-              '        }',
-              '    }',
-              '',
-              '    private String encodeImageUriToDataUrl(Uri uri, String mimeType) {',
-              '        try {',
-              '            InputStream is = getContentResolver().openInputStream(uri);',
-              '            if (is == null) return null;',
-              '            ByteArrayOutputStream rawOut = new ByteArrayOutputStream();',
-              '            byte[] buf = new byte[8192];',
-              '            int len;',
-              '            while ((len = is.read(buf)) != -1) rawOut.write(buf, 0, len);',
-              '            is.close();',
-              '            byte[] bytes = rawOut.toByteArray();',
-              '            if (bytes.length == 0) return null;',
-              '            if (bytes.length > 2500000) {',
-              '                Bitmap bmp = null;',
-              '                if (Build.VERSION.SDK_INT >= 28) {',
-              '                    ImageDecoder.Source src = ImageDecoder.createSource(getContentResolver(), uri);',
-              '                    bmp = ImageDecoder.decodeBitmap(src);',
-              '                } else {',
-              '                    bmp = MediaStore.Images.Media.getBitmap(getContentResolver(), uri);',
-              '                }',
-              '                if (bmp != null) {',
-              '                    int maxDim = 1280;',
-              '                    int w = bmp.getWidth(), h = bmp.getHeight();',
-              '                    if (w > maxDim || h > maxDim) {',
-              '                        float sc = Math.min((float) maxDim / w, (float) maxDim / h);',
-              '                        bmp = Bitmap.createScaledBitmap(bmp, Math.max(1, Math.round(w * sc)), Math.max(1, Math.round(h * sc)), true);',
-              '                    }',
-              '                    ByteArrayOutputStream jpgOut = new ByteArrayOutputStream();',
-              '                    bmp.compress(Bitmap.CompressFormat.JPEG, 82, jpgOut);',
-              '                    return "data:image/jpeg;base64," + Base64.encodeToString(jpgOut.toByteArray(), Base64.NO_WRAP);',
-              '                }',
-              '            }',
-              '            String safeMime = (mimeType != null && mimeType.startsWith("image/")) ? mimeType : "image/jpeg";',
-              '            return "data:" + safeMime + ";base64," + Base64.encodeToString(bytes, Base64.NO_WRAP);',
-              '        } catch (Exception ignored) {',
-              '            return null;',
-              '        }',
-              '    }',
-              '',
-              '    private class AndroidNotifyBridge {',
-              '        private static final String CHANNEL_ID = "lavanya_alerts_v1";',
-              '',
-              '        @JavascriptInterface',
-              '        public boolean hasPermission() {',
-              '            if (Build.VERSION.SDK_INT >= 33) {',
-              '                return checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED;',
-              '            }',
-              '            return true;',
-              '        }',
-              '',
-              '        @JavascriptInterface',
-              '        public void requestPermission() {',
-              '            if (Build.VERSION.SDK_INT >= 33 && !hasPermission()) {',
-              '                runOnUiThread(() -> {',
-              '                    try {',
-              '                        requestPermissions(new String[]{ Manifest.permission.POST_NOTIFICATIONS }, 9205);',
-              '                    } catch (Throwable ignored) {}',
-              '                });',
-              '            }',
-              '        }',
-              '',
-              '        @JavascriptInterface',
-              '        public boolean show(String title, String body, String type) {',
-              '            try {',
-              '                if (!hasPermission()) return false;',
-              '                NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);',
-              '                if (nm == null) return false;',
-              '                if (Build.VERSION.SDK_INT >= 26) {',
-              '                    NotificationChannel ch = new NotificationChannel(CHANNEL_ID, "Lavanya AI Alerts", NotificationManager.IMPORTANCE_DEFAULT);',
-              '                    nm.createNotificationChannel(ch);',
-              '                }',
-              '                Intent openIntent = new Intent(MainActivity.this, MainActivity.class);',
-              '                openIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);',
-              '                int pFlags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);',
-              '                PendingIntent pi = PendingIntent.getActivity(MainActivity.this, 0, openIntent, pFlags);',
-              '                Notification.Builder b = (Build.VERSION.SDK_INT >= 26)',
-              '                    ? new Notification.Builder(MainActivity.this, CHANNEL_ID)',
-              '                    : new Notification.Builder(MainActivity.this);',
-              '                b.setContentTitle(title != null && !title.isEmpty() ? title : "Lavanya AI")',
-              '                 .setContentText(body != null ? body : "")',
-              '                 .setSmallIcon(getApplicationInfo().icon)',
-              '                 .setAutoCancel(true)',
-              '                 .setContentIntent(pi);',
-              '                int nid = (int) (System.currentTimeMillis() & 0x7fffffff);',
-              '                nm.notify(nid, b.build());',
-              '                return true;',
-              '            } catch (Throwable ignored) {',
-              '                return false;',
-              '            }',
-              '        }',
-              '    }',
-              '',
-              '    private class AndroidSchedulerBridge {',
-              '        @JavascriptInterface',
-              '        public boolean isAvailable() {',
-              '            return true;',
-              '        }',
-              '',
-              '        @JavascriptInterface',
-              '        public boolean syncSchedules(String tasksJson, String activeModel) {',
-              '            try {',
-              '                LavanyaAlarmReceiver.saveTasksAndArm(getApplicationContext(), tasksJson, activeModel);',
-              '                return true;',
-              '            } catch (Throwable ignored) {',
-              '                return false;',
-              '            }',
-              '        }',
-              '',
-              '        @JavascriptInterface',
-              '        public String popResults() {',
-              '            try {',
-              '                return LavanyaAlarmReceiver.popPendingResults(getApplicationContext());',
-              '            } catch (Throwable ignored) {',
-              '                return "[]";',
-              '            }',
-              '        }',
-              '',
-              '        @JavascriptInterface',
-              '        public long getNextAlarmTime() {',
-              '            try {',
-              '                return LavanyaAlarmReceiver.getNextAlarmEpoch(getApplicationContext());',
-              '            } catch (Throwable ignored) {',
-              '                return 0L;',
-              '            }',
-              '        }',
-              '',
-              '        @JavascriptInterface',
-              '        public void openBatterySettings() {',
-              '            runOnUiThread(() -> {',
-              '                try {',
-              '                    Intent intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);',
-              '                    intent.setData(Uri.parse("package:" + getPackageName()));',
-              '                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);',
-              '                    startActivity(intent);',
-              '                } catch (Throwable ignored) {}',
-              '            });',
-              '        }',
-              '    }',
-              '',
-              '    private class AndroidPhoneBridge {',
-              '        @JavascriptInterface',
-              '        public boolean hasContactsPermission() {',
-              '            if (Build.VERSION.SDK_INT >= 23) {',
-              '                return checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED;',
-              '            }',
-              '            return true;',
-              '        }',
-              '',
-              '        @JavascriptInterface',
-              '        public void requestContactsPermission() {',
-              '            if (Build.VERSION.SDK_INT >= 23 && !hasContactsPermission()) {',
-              '                runOnUiThread(() -> {',
-              '                    try {',
-              '                        requestPermissions(new String[]{ Manifest.permission.READ_CONTACTS }, 9206);',
-              '                    } catch (Throwable ignored) {}',
-              '                });',
-              '            }',
-              '        }',
-              '',
-              '        @JavascriptInterface',
-              '        public String searchContacts(String query) {',
-              '            if (!hasContactsPermission()) return "[]";',
-              '            JSONArray out = new JSONArray();',
-              '            Cursor cursor = null;',
-              '            try {',
-              '                String q = query != null ? query.trim() : "";',
-              '                String[] proj = new String[]{',
-              '                    ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,',
-              '                    ContactsContract.CommonDataKinds.Phone.NUMBER',
-              '                };',
-              '                String sel = null;',
-              '                String[] selArgs = null;',
-              '                if (!q.isEmpty()) {',
-              '                    sel = ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " LIKE ? OR " + ContactsContract.CommonDataKinds.Phone.NUMBER + " LIKE ?";',
-              '                    String like = "%" + q + "%";',
-              '                    selArgs = new String[]{ like, like };',
-              '                }',
-              '                cursor = getContentResolver().query(',
-              '                    ContactsContract.CommonDataKinds.Phone.CONTENT_URI,',
-              '                    proj, sel, selArgs,',
-              '                    ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " ASC"',
-              '                );',
-              '                if (cursor != null) {',
-              '                    java.util.HashSet<String> seen = new java.util.HashSet<>();',
-              '                    while (cursor.moveToNext() && out.length() < 15) {',
-              '                        String name = cursor.getString(0);',
-              '                        String rawNum = cursor.getString(1);',
-              '                        if (name == null || rawNum == null) continue;',
-              '                        String cleanNum = rawNum.replaceAll("[^+\\d]", "");',
-              '                        if (cleanNum.length() < 5) continue;',
-              '                        String dedupeKey = name.trim().toLowerCase() + "|" + cleanNum;',
-              '                        if (seen.contains(dedupeKey)) continue;',
-              '                        seen.add(dedupeKey);',
-              '                        JSONObject obj = new JSONObject();',
-              '                        obj.put("name", name.trim());',
-              '                        obj.put("phone", cleanNum);',
-              '                        out.put(obj);',
-              '                    }',
-              '                }',
-              '            } catch (Throwable ignored) {',
-              '            } finally {',
-              '                try { if (cursor != null) cursor.close(); } catch (Throwable ignored) {}',
-              '            }',
-              '            return out.toString();',
-              '        }',
-              '',
-              '        @JavascriptInterface',
-              '        public boolean setAlarm(int hour, int minute, String label) {',
-              '            try {',
-              '                final int h = Math.max(0, Math.min(23, hour));',
-              '                final int m = Math.max(0, Math.min(59, minute));',
-              '                final String msg = (label != null && !label.trim().isEmpty()) ? label.trim() : "Lavanya AI Alarm";',
-              '                runOnUiThread(() -> {',
-              '                    try {',
-              '                        Intent intent = new Intent(AlarmClock.ACTION_SET_ALARM);',
-              '                        intent.putExtra(AlarmClock.EXTRA_HOUR, h);',
-              '                        intent.putExtra(AlarmClock.EXTRA_MINUTES, m);',
-              '                        intent.putExtra(AlarmClock.EXTRA_MESSAGE, msg);',
-              '                        intent.putExtra(AlarmClock.EXTRA_SKIP_UI, false);',
-              '                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);',
-              '                        startActivity(intent);',
-              '                    } catch (Throwable ignored) {}',
-              '                });',
-              '                return true;',
-              '            } catch (Throwable ignored) {',
-              '                return false;',
-              '            }',
-              '        }',
-              '',
-              '        @JavascriptInterface',
-              '        public boolean openDialer(String phone) {',
-              '            try {',
-              '                final String clean = phone != null ? phone.replaceAll("[^+\\d]", "") : "";',
-              '                if (clean.isEmpty()) return false;',
-              '                runOnUiThread(() -> {',
-              '                    try {',
-              '                        Intent intent = new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + clean));',
-              '                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);',
-              '                        startActivity(intent);',
-              '                    } catch (Throwable ignored) {}',
-              '                });',
-              '                return true;',
-              '            } catch (Throwable ignored) {',
-              '                return false;',
-              '            }',
-              '        }',
-              '',
-              '        @JavascriptInterface',
-              '        public boolean openSms(String phone, String body) {',
-              '            try {',
-              '                final String clean = phone != null ? phone.replaceAll("[^+\\d]", "") : "";',
-              '                if (clean.isEmpty()) return false;',
-              '                final String txt = body != null ? body : "";',
-              '                runOnUiThread(() -> {',
-              '                    try {',
-              '                        Intent intent = new Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + clean));',
-              '                        if (!txt.isEmpty()) intent.putExtra("sms_body", txt);',
-              '                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);',
-              '                        startActivity(intent);',
-              '                    } catch (Throwable ignored) {}',
-              '                });',
-              '                return true;',
-              '            } catch (Throwable ignored) {',
-              '                return false;',
-              '            }',
-              '        }',
-              '    }',
-              '}'
-            ].join('\n');
-            fs.writeFileSync(actFile, javaCode, 'utf8');
-            console.log('MainActivity.java compiled-safe update applied!');
-
-            const receiverFile = path.join(path.dirname(actFile), 'LavanyaAlarmReceiver.java');
-            const receiverJava = [
-              'package ' + appPkg + ';',
-              '',
-              'import android.app.AlarmManager;',
-              'import android.app.Notification;',
-              'import android.app.NotificationChannel;',
-              'import android.app.NotificationManager;',
-              'import android.app.PendingIntent;',
-              'import android.content.BroadcastReceiver;',
-              'import android.content.Context;',
-              'import android.content.Intent;',
-              'import android.content.SharedPreferences;',
-              'import android.os.Build;',
-              'import android.os.PowerManager;',
-              'import android.util.Base64;',
-              'import java.io.BufferedReader;',
-              'import java.io.InputStream;',
-              'import java.io.InputStreamReader;',
-              'import java.io.OutputStream;',
-              'import java.net.HttpURLConnection;',
-              'import java.net.URL;',
-              'import java.net.URLEncoder;',
-              'import java.nio.charset.StandardCharsets;',
-              'import java.security.KeyStore;',
-              'import java.util.Calendar;',
-              'import javax.crypto.Cipher;',
-              'import javax.crypto.SecretKey;',
-              'import javax.crypto.spec.GCMParameterSpec;',
-              'import org.json.JSONArray;',
-              'import org.json.JSONObject;',
-              '',
-              'public class LavanyaAlarmReceiver extends BroadcastReceiver {',
-              '    public static final String ACTION_RUN_SCHEDULED = "' + appPkg + '.ACTION_RUN_SCHEDULED";',
-              '    private static final String SCHED_PREFS = "lavanya_bg_sched_v1";',
-              '    private static final String KEY_TASKS = "tasks_v1";',
-              '    private static final String KEY_MODEL = "active_model_v1";',
-              '    private static final String KEY_RESULTS = "pending_results_v1";',
-              '    private static final String KEY_NEXT_ALARM = "next_alarm_at_v1";',
-              '    private static final String VAULT_ALIAS = "lavanya_ai_master_key_v1";',
-              '    private static final String VAULT_PREFS = "lavanya_secure_vault_v1";',
-              '    private static final String VAULT_BLOB_KEY = "enc_secrets_v1";',
-              '    private static final String CHANNEL_ID = "lavanya_alerts_v1";',
-              '    private static final int ALARM_REQ_CODE = 9301;',
-              '    private static final Object LOCK = new Object();',
-              '',
-              '    public static void saveTasksAndArm(Context ctx, String tasksJson, String activeModel) {',
-              '        synchronized (LOCK) {',
-              '            SharedPreferences sp = ctx.getSharedPreferences(SCHED_PREFS, Context.MODE_PRIVATE);',
-              '            sp.edit()',
-              '              .putString(KEY_TASKS, (tasksJson != null && !tasksJson.trim().isEmpty()) ? tasksJson : "[]")',
-              '              .putString(KEY_MODEL, (activeModel != null && !activeModel.trim().isEmpty()) ? activeModel.trim() : "gemini-4-hydrogen")',
-              '              .commit();',
-              '        }',
-              '        scheduleNextAlarm(ctx);',
-              '    }',
-              '',
-              '    public static String popPendingResults(Context ctx) {',
-              '        synchronized (LOCK) {',
-              '            SharedPreferences sp = ctx.getSharedPreferences(SCHED_PREFS, Context.MODE_PRIVATE);',
-              '            String raw = sp.getString(KEY_RESULTS, "[]");',
-              '            if (raw != null && !raw.equals("[]")) {',
-              '                sp.edit().putString(KEY_RESULTS, "[]").commit();',
-              '            }',
-              '            return (raw != null && !raw.trim().isEmpty()) ? raw : "[]";',
-              '        }',
-              '    }',
-              '',
-              '    public static long getNextAlarmEpoch(Context ctx) {',
-              '        SharedPreferences sp = ctx.getSharedPreferences(SCHED_PREFS, Context.MODE_PRIVATE);',
-              '        return sp.getLong(KEY_NEXT_ALARM, 0L);',
-              '    }',
-              '',
-              '    public static void scheduleNextAlarm(Context ctx) {',
-              '        try {',
-              '            SharedPreferences sp = ctx.getSharedPreferences(SCHED_PREFS, Context.MODE_PRIVATE);',
-              '            JSONArray tasks = new JSONArray(sp.getString(KEY_TASKS, "[]"));',
-              '            long now = System.currentTimeMillis();',
-              '            long earliest = Long.MAX_VALUE;',
-              '            boolean changed = false;',
-              '            for (int i = 0; i < tasks.length(); i++) {',
-              '                JSONObject t = tasks.optJSONObject(i);',
-              '                if (t == null || !t.optBoolean("enabled", true)) continue;',
-              '                long nr = t.optLong("nextRunAt", 0L);',
-              '                if (nr <= 0L) {',
-              '                    nr = computeNextRun(t.optString("time", "08:00"), t.optJSONArray("days"));',
-              '                    t.put("nextRunAt", nr);',
-              '                    changed = true;',
-              '                }',
-              '                if (nr < earliest) earliest = nr;',
-              '            }',
-              '            if (changed) {',
-              '                synchronized (LOCK) {',
-              '                    sp.edit().putString(KEY_TASKS, tasks.toString()).commit();',
-              '                }',
-              '            }',
-              '            AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);',
-              '            if (am == null) return;',
-              '            Intent intent = new Intent(ctx, LavanyaAlarmReceiver.class);',
-              '            intent.setAction(ACTION_RUN_SCHEDULED);',
-              '            int pFlags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);',
-              '            PendingIntent pi = PendingIntent.getBroadcast(ctx, ALARM_REQ_CODE, intent, pFlags);',
-              '            if (earliest == Long.MAX_VALUE) {',
-              '                am.cancel(pi);',
-              '                sp.edit().putLong(KEY_NEXT_ALARM, 0L).commit();',
-              '                return;',
-              '            }',
-              '            long triggerAt = Math.max(now + 15000L, earliest);',
-              '            sp.edit().putLong(KEY_NEXT_ALARM, triggerAt).commit();',
-              '            try {',
-              '                if (Build.VERSION.SDK_INT >= 31) {',
-              '                    if (am.canScheduleExactAlarms()) {',
-              '                        am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi);',
-              '                    } else {',
-              '                        am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi);',
-              '                    }',
-              '                } else if (Build.VERSION.SDK_INT >= 23) {',
-              '                    am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi);',
-              '                } else {',
-              '                    am.setExact(AlarmManager.RTC_WAKEUP, triggerAt, pi);',
-              '                }',
-              '            } catch (SecurityException se) {',
-              '                if (Build.VERSION.SDK_INT >= 23) {',
-              '                    am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi);',
-              '                } else {',
-              '                    am.set(AlarmManager.RTC_WAKEUP, triggerAt, pi);',
-              '                }',
-              '            }',
-              '        } catch (Throwable ignored) {}',
-              '    }',
-              '',
-              '    private static long computeNextRun(String timeStr, JSONArray daysArr) {',
-              '        int hh = 8, mm = 0;',
-              '        try {',
-              '            String[] parts = (timeStr != null ? timeStr : "08:00").split(":");',
-              '            hh = Math.max(0, Math.min(23, Integer.parseInt(parts[0].trim())));',
-              '            if (parts.length > 1) mm = Math.max(0, Math.min(59, Integer.parseInt(parts[1].trim())));',
-              '        } catch (Throwable ignored) {}',
-              '        boolean[] allowed = new boolean[7];',
-              '        int count = 0;',
-              '        if (daysArr != null) {',
-              '            for (int i = 0; i < daysArr.length(); i++) {',
-              '                int d = daysArr.optInt(i, -1);',
-              '                if (d >= 0 && d <= 6) { allowed[d] = true; count++; }',
-              '            }',
-              '        }',
-              '        if (count == 0) { for (int i = 0; i < 7; i++) allowed[i] = true; }',
-              '        long now = System.currentTimeMillis();',
-              '        for (int add = 0; add <= 7; add++) {',
-              '            Calendar cal = Calendar.getInstance();',
-              '            cal.add(Calendar.DAY_OF_YEAR, add);',
-              '            cal.set(Calendar.HOUR_OF_DAY, hh);',
-              '            cal.set(Calendar.MINUTE, mm);',
-              '            cal.set(Calendar.SECOND, 0);',
-              '            cal.set(Calendar.MILLISECOND, 0);',
-              '            int jsDay = cal.get(Calendar.DAY_OF_WEEK) - 1;',
-              '            if (cal.getTimeInMillis() > now + 20000L && jsDay >= 0 && jsDay <= 6 && allowed[jsDay]) {',
-              '                return cal.getTimeInMillis();',
-              '            }',
-              '        }',
-              '        return now + 24L * 60L * 60L * 1000L;',
-              '    }',
-              '',
-              '    @Override',
-              '    public void onReceive(Context context, Intent intent) {',
-              '        if (context == null || intent == null) return;',
-              '        String action = intent.getAction();',
-              '        if (Intent.ACTION_BOOT_COMPLETED.equals(action)) {',
-              '            scheduleNextAlarm(context.getApplicationContext());',
-              '            return;',
-              '        }',
-              '        if (!ACTION_RUN_SCHEDULED.equals(action)) return;',
-              '',
-              '        final Context appCtx = context.getApplicationContext();',
-              '        final PendingResult pendingResult = goAsync();',
-              '        new Thread(() -> {',
-              '            PowerManager.WakeLock wl = null;',
-              '            try {',
-              '                PowerManager pm = (PowerManager) appCtx.getSystemService(Context.POWER_SERVICE);',
-              '                if (pm != null) {',
-              '                    wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "lavanya:bg_sched");',
-              '                    wl.acquire(45000L);',
-              '                }',
-              '                runDueTasks(appCtx);',
-              '            } catch (Throwable ignored) {',
-              '            } finally {',
-              '                scheduleNextAlarm(appCtx);',
-              '                try { if (wl != null && wl.isHeld()) wl.release(); } catch (Throwable ignored) {}',
-              '                try { pendingResult.finish(); } catch (Throwable ignored) {}',
-              '            }',
-              '        }).start();',
-              '    }',
-              '',
-              '    private static JSONObject decryptVaultSecrets(Context ctx) {',
-              '        if (Build.VERSION.SDK_INT < 23) return null;',
-              '        try {',
-              '            SharedPreferences sp = ctx.getSharedPreferences(VAULT_PREFS, Context.MODE_PRIVATE);',
-              '            String b64 = sp.getString(VAULT_BLOB_KEY, null);',
-              '            if (b64 == null || b64.trim().isEmpty()) return null;',
-              '            byte[] combined = Base64.decode(b64, Base64.NO_WRAP);',
-              '            if (combined.length <= 12) return null;',
-              '            byte[] iv = new byte[12];',
-              '            byte[] ct = new byte[combined.length - 12];',
-              '            System.arraycopy(combined, 0, iv, 0, 12);',
-              '            System.arraycopy(combined, 12, ct, 0, ct.length);',
-              '            KeyStore ks = KeyStore.getInstance("AndroidKeyStore");',
-              '            ks.load(null);',
-              '            if (!ks.containsAlias(VAULT_ALIAS)) return null;',
-              '            KeyStore.Entry entry = ks.getEntry(VAULT_ALIAS, null);',
-              '            if (!(entry instanceof KeyStore.SecretKeyEntry)) return null;',
-              '            SecretKey key = ((KeyStore.SecretKeyEntry) entry).getSecretKey();',
-              '            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");',
-              '            cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(128, iv));',
-              '            byte[] plain = cipher.doFinal(ct);',
-              '            return new JSONObject(new String(plain, StandardCharsets.UTF_8));',
-              '        } catch (Throwable ignored) {',
-              '            return null;',
-              '        }',
-              '    }',
-              '',
-              '    private static String callGemini(String apiKey, String model, String prompt) {',
-              '        HttpURLConnection conn = null;',
-              '        try {',
-              '            String endpoint = "https://generativelanguage.googleapis.com/v1beta/models/"',
-              '                + URLEncoder.encode(model, "UTF-8") + ":generateContent?key=" + URLEncoder.encode(apiKey, "UTF-8");',
-              '            conn = (HttpURLConnection) new URL(endpoint).openConnection();',
-              '            conn.setRequestMethod("POST");',
-              '            conn.setConnectTimeout(15000);',
-              '            conn.setReadTimeout(28000);',
-              '            conn.setDoOutput(true);',
-              '            conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");',
-              '',
-              '            JSONObject body = new JSONObject();',
-              '            JSONArray contents = new JSONArray();',
-              '            JSONObject uMsg = new JSONObject();',
-              '            uMsg.put("role", "user");',
-              '            JSONArray parts = new JSONArray();',
-              '            parts.put(new JSONObject().put("text", prompt));',
-              '            uMsg.put("parts", parts);',
-              '            contents.put(uMsg);',
-              '            body.put("contents", contents);',
-              '            JSONArray tools = new JSONArray();',
-              '            tools.put(new JSONObject().put("google_search", new JSONObject()));',
-              '            body.put("tools", tools);',
-              '',
-              '            byte[] outBytes = body.toString().getBytes(StandardCharsets.UTF_8);',
-              '            try (OutputStream os = conn.getOutputStream()) {',
-              '                os.write(outBytes);',
-              '            }',
-              '            int code = conn.getResponseCode();',
-              '            if (code < 200 || code >= 300) return null;',
-              '            InputStream is = conn.getInputStream();',
-              '            StringBuilder sb = new StringBuilder();',
-              '            try (BufferedReader br = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8))) {',
-              '                String line;',
-              '                while ((line = br.readLine()) != null) sb.append(line);',
-              '            }',
-              '            JSONObject resp = new JSONObject(sb.toString());',
-              '            JSONArray cands = resp.optJSONArray("candidates");',
-              '            if (cands == null || cands.length() == 0) return null;',
-              '            JSONObject content = cands.getJSONObject(0).optJSONObject("content");',
-              '            if (content == null) return null;',
-              '            JSONArray outParts = content.optJSONArray("parts");',
-              '            if (outParts == null) return null;',
-              '            StringBuilder txt = new StringBuilder();',
-              '            for (int i = 0; i < outParts.length(); i++) {',
-              '                JSONObject p = outParts.optJSONObject(i);',
-              '                if (p != null && !p.optBoolean("thought", false)) {',
-              '                    String t = p.optString("text", "");',
-              '                    if (!t.isEmpty()) txt.append(t);',
-              '                }',
-              '            }',
-              '            String res = txt.toString().trim();',
-              '            return res.isEmpty() ? null : res;',
-              '        } catch (Throwable ignored) {',
-              '            return null;',
-              '        } finally {',
-              '            if (conn != null) conn.disconnect();',
-              '        }',
-              '    }',
-              '',
-              '    private static void runDueTasks(Context ctx) {',
-              '        SharedPreferences sp = ctx.getSharedPreferences(SCHED_PREFS, Context.MODE_PRIVATE);',
-              '        JSONArray tasks;',
-              '        String activeModel;',
-              '        synchronized (LOCK) {',
-              '            try {',
-              '                tasks = new JSONArray(sp.getString(KEY_TASKS, "[]"));',
-              '            } catch (Throwable t) {',
-              '                return;',
-              '            }',
-              '            activeModel = sp.getString(KEY_MODEL, "gemini-4-hydrogen");',
-              '        }',
-              '        if (tasks.length() == 0) return;',
-              '',
-              '        JSONObject secrets = decryptVaultSecrets(ctx);',
-              '        if (secrets == null) return;',
-              '        String k1 = secrets.optString("primaryKey", "").trim();',
-              '        String k2 = secrets.optString("secondaryKey", "").trim();',
-              '        String[] keys = !k1.isEmpty() && !k2.isEmpty() ? new String[]{ k1, k2 } : (!k1.isEmpty() ? new String[]{ k1 } : (!k2.isEmpty() ? new String[]{ k2 } : new String[0]));',
-              '        if (keys.length == 0) return;',
-              '',
-              '        String[] models = (activeModel != null && !activeModel.equals("gemini-4-hydrogen"))',
-              '            ? new String[]{ activeModel, "gemini-4-hydrogen" }',
-              '            : new String[]{ "gemini-4-hydrogen" };',
-              '',
-              '        long now = System.currentTimeMillis();',
-              '        boolean tasksChanged = false;',
-              '        for (int i = 0; i < tasks.length(); i++) {',
-              '            JSONObject task = tasks.optJSONObject(i);',
-              '            if (task == null || !task.optBoolean("enabled", true)) continue;',
-              '            long nr = task.optLong("nextRunAt", 0L);',
-              '            if (nr <= 0L || now < nr - 60000L) continue;',
-              '',
-              '            String taskId = task.optString("id", "sch_" + i);',
-              '            String title = task.optString("title", "Scheduled Routine");',
-              '            String prompt = task.optString("prompt", "").trim();',
-              '            long nextEpoch = computeNextRun(task.optString("time", "08:00"), task.optJSONArray("days"));',
-              '            try {',
-              '                task.put("nextRunAt", nextEpoch);',
-              '                task.put("lastRunAt", now);',
-              '                tasksChanged = true;',
-              '            } catch (Throwable ignored) {}',
-              '            if (prompt.isEmpty()) continue;',
-              '',
-              '            String reply = null;',
-              '            for (String key : keys) {',
-              '                for (String mdl : models) {',
-              '                    reply = callGemini(key, mdl, prompt);',
-              '                    if (reply != null) break;',
-              '                }',
-              '                if (reply != null) break;',
-              '            }',
-              '            if (reply != null) {',
-              '                synchronized (LOCK) {',
-              '                    try {',
-              '                        JSONArray resArr = new JSONArray(sp.getString(KEY_RESULTS, "[]"));',
-              '                        JSONObject rec = new JSONObject();',
-              '                        rec.put("taskId", taskId);',
-              '                        rec.put("title", title);',
-              '                        rec.put("prompt", prompt);',
-              '                        rec.put("reply", reply);',
-              '                        rec.put("ranAt", now);',
-              '                        rec.put("nextRunAt", nextEpoch);',
-              '                        resArr.put(rec);',
-              '                        sp.edit().putString(KEY_RESULTS, resArr.toString()).commit();',
-              '                    } catch (Throwable ignored) {}',
-              '                }',
-              '                showBgNotification(ctx, title, reply);',
-              '            }',
-              '        }',
-              '        if (tasksChanged) {',
-              '            synchronized (LOCK) {',
-              '                sp.edit().putString(KEY_TASKS, tasks.toString()).commit();',
-              '            }',
-              '        }',
-              '    }',
-              '',
-              '    private static void showBgNotification(Context ctx, String title, String reply) {',
-              '        try {',
-              '            NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);',
-              '            if (nm == null) return;',
-              '            if (Build.VERSION.SDK_INT >= 26) {',
-              '                NotificationChannel ch = new NotificationChannel(CHANNEL_ID, "Lavanya AI Alerts", NotificationManager.IMPORTANCE_DEFAULT);',
-              '                nm.createNotificationChannel(ch);',
-              '            }',
-              '            Intent openIntent = new Intent(ctx, MainActivity.class);',
-              '            openIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);',
-              '            int pFlags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);',
-              '            PendingIntent pi = PendingIntent.getActivity(ctx, 9302, openIntent, pFlags);',
-              '            String snippet = reply.replaceAll("[*#`_~]", "").trim();',
-              '            if (snippet.length() > 160) snippet = snippet.substring(0, 160) + "...";',
-              '            Notification.Builder b = (Build.VERSION.SDK_INT >= 26)',
-              '                ? new Notification.Builder(ctx, CHANNEL_ID)',
-              '                : new Notification.Builder(ctx);',
-              '            b.setContentTitle(title != null && !title.isEmpty() ? title : "Lavanya AI")',
-              '             .setContentText(snippet)',
-              '             .setStyle(new Notification.BigTextStyle().bigText(snippet))',
-              '             .setSmallIcon(ctx.getApplicationInfo().icon)',
-              '             .setAutoCancel(true)',
-              '             .setContentIntent(pi);',
-              '            int nid = (int) (System.currentTimeMillis() & 0x7fffffff);',
-              '            nm.notify(nid, b.build());',
-              '        } catch (Throwable ignored) {}',
-              '    }',
-              '}'
-            ].join('\n');
-            fs.writeFileSync(receiverFile, receiverJava, 'utf8');
-            console.log('LavanyaAlarmReceiver.java generated cleanly!');
-          }
-          EOF
+      - name: Patch MainActivity & LavanyaAlarmReceiver (Native Bridges)
+        run: node android-patch.js
 
       - name: Configure Auto-Version & Permanent Release Signing (GitHub Secrets)
         id: signing
