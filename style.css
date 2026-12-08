@@ -5571,3 +5571,399 @@ button {
   color: #fdd663;
   border: 1px solid rgba(253, 214, 99, 0.3);
 }
+
+
+/* ============================================================================
+   v84 POLISH: Two-Row Auto-Expanding Composer, Compact Inline Edit,
+   Free-Tier Paid Model Lock & Clean Gemini-Style Connected Apps
+   ============================================================================ */
+
+/* 1. Gemini-style Two-Row Auto-Expanding Composer */
+.prompt-capsule.two-row-composer {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  border-radius: 26px;
+  padding: 10px 10px 8px 14px;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+.prompt-capsule.two-row-composer .prompt-textarea-wrap {
+  width: 100%;
+  display: flex;
+  align-items: center;
+}
+.prompt-capsule.two-row-composer .prompt-textarea {
+  width: 100%;
+  min-height: 26px;
+  max-height: 168px;
+  padding: 2px 4px;
+  font-size: 16px;
+  line-height: 1.45;
+  resize: none;
+  overflow-y: auto;
+}
+.prompt-capsule-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding-top: 2px;
+}
+.prompt-toolbar-left,
+.prompt-toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.prompt-capsule.two-row-composer .prompt-plus-btn {
+  margin-left: -4px;
+}
+
+/* 2. Compact Non-Accidental Inline Message Edit */
+.user-bubble-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  max-width: 100%;
+}
+.user-bubble-edit-trigger {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0.65;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+.user-bubble-edit-trigger:active {
+  background: var(--bg-card);
+  opacity: 1;
+}
+.user-bubble-edit-trigger svg {
+  width: 14px;
+  height: 14px;
+}
+.user-edit-card.compact {
+  width: 100%;
+  max-width: 100%;
+  background: var(--bg-pill);
+  border: 1px solid var(--border-strong);
+  border-radius: 20px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.user-edit-card.compact .user-edit-textarea {
+  width: 100%;
+  min-height: 26px;
+  max-height: 150px;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 15.5px;
+  line-height: 1.45;
+  padding: 0;
+  resize: none;
+  overflow-y: auto;
+}
+.user-edit-card.compact .user-edit-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border-subtle);
+}
+.user-edit-card.compact .user-edit-hint {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+/* 3. Locked Paid Model Badge in Model Dropdown */
+.md-item.is-locked {
+  opacity: 0.62;
+}
+.md-paid-lock-pill {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(251, 188, 4, 0.14);
+  color: #fdd663;
+  border: 1px solid rgba(251, 188, 4, 0.28);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+[data-theme="light"] .md-paid-lock-pill {
+  background: #fef7e0;
+  color: #b06000;
+  border-color: rgba(176, 96, 0, 0.24);
+}
+
+/* 4. Gemini-Style Connected Apps List & Detail Page */
+.gem-conn-page {
+  padding-bottom: 24px;
+}
+.gem-conn-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 4px;
+}
+.gem-conn-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 4px;
+  border-radius: 16px;
+  transition: background 0.14s ease;
+}
+.gem-conn-row:active {
+  background: var(--bg-card);
+}
+.gem-conn-row-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  cursor: pointer;
+}
+.gem-conn-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.gem-conn-row-text {
+  flex: 1;
+  min-width: 0;
+}
+.gem-conn-row-title {
+  font-size: 15.5px;
+  font-weight: 500;
+  color: var(--text-primary);
+  line-height: 1.3;
+}
+.gem-conn-row-sub {
+  font-size: 13px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 2px;
+}
+.gem-conn-act-btn {
+  flex-shrink: 0;
+  color: var(--text-secondary);
+}
+.gem-conn-empty {
+  padding: 18px 8px;
+  font-size: 13.5px;
+  color: var(--text-secondary);
+}
+
+/* Detail Page */
+.gem-conn-detail {
+  padding: 0 2px 32px;
+}
+.gem-conn-detail-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 0 14px;
+  position: sticky;
+  top: 0;
+  background: var(--bg-pure);
+  z-index: 8;
+}
+.gem-conn-detail-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.gem-conn-connect-pill {
+  border: none;
+  border-radius: 999px;
+  padding: 8px 18px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  background: #a8c7fa;
+  color: #062e6f;
+  transition: opacity 0.15s ease;
+}
+.gem-conn-connect-pill.is-disconnected {
+  background: #8ab4f8;
+  color: #041e49;
+}
+[data-theme="light"] .gem-conn-connect-pill {
+  background: #1a73e8;
+  color: #ffffff;
+}
+.gem-conn-detail-hero {
+  padding: 4px 2px 16px;
+}
+.gem-conn-detail-logo {
+  width: 44px;
+  height: 44px;
+  border-radius: 13px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 14px;
+}
+.gem-conn-detail-logo svg {
+  width: 26px;
+  height: 26px;
+}
+.gem-conn-detail-title {
+  font-size: 26px;
+  font-weight: 500;
+  color: var(--text-primary);
+  margin: 0 0 8px;
+  line-height: 1.2;
+}
+.gem-conn-detail-desc {
+  font-size: 14.5px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+  margin: 0;
+}
+.gem-conn-setup-box {
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: 16px;
+  padding: 12px 14px;
+  margin: 4px 0 18px;
+}
+.gem-conn-setup-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.gem-conn-setup-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.gem-conn-setup-sub {
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  margin-top: 2px;
+}
+.gem-conn-cap-heading {
+  font-size: 15.5px;
+  font-weight: 500;
+  color: var(--text-primary);
+  margin: 8px 0 12px;
+}
+.gem-conn-cap-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+.gem-conn-cap-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+.gem-conn-cap-check {
+  width: 17px;
+  height: 17px;
+  color: var(--text-primary);
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.gem-conn-prompts {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 24px;
+}
+.gem-conn-prompt-card {
+  width: 100%;
+  text-align: left;
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: 16px;
+  padding: 14px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.45;
+  cursor: pointer;
+}
+.gem-conn-prompt-card:active {
+  background: var(--bg-pill);
+}
+.gem-conn-prompt-card svg {
+  width: 17px;
+  height: 17px;
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+.gem-conn-info-sec,
+.gem-conn-related-sec {
+  margin-top: 18px;
+}
+.gem-conn-info-heading {
+  font-size: 15.5px;
+  font-weight: 500;
+  color: var(--text-primary);
+  margin-bottom: 8px;
+}
+.gem-conn-info-line {
+  font-size: 13.5px;
+  color: var(--text-secondary);
+  margin-bottom: 4px;
+}
+.gem-conn-related-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.gem-conn-related-row {
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: none;
+  padding: 10px 4px;
+  border-radius: 14px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  cursor: pointer;
+}
+.gem-conn-related-row:active {
+  background: var(--bg-card);
+}

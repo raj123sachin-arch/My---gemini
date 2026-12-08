@@ -18,47 +18,92 @@ const CONNECTOR_DEFS = [
     handle: '@Search',
     name: 'Google Search',
     group: 'google',
-    desc: 'Real-time web grounding & clickable live sources via Gemini API.',
+    category: 'Search & Web',
+    shortDesc: 'Get real-time web answers and clickable live sources',
+    desc: 'Search the live web using Google Search grounding to verify facts, check current prices, and get clickable source links directly inside your chat.',
+    capabilities: [
+      'Find up-to-date facts, local news, and live information',
+      'Attach clickable website sources so you can verify answers'
+    ],
+    prompts: [
+      'Search today’s top agriculture and weather news in Maharashtra',
+      'Find the latest updates on Gemini API free tier limits'
+    ],
+    related: ['webreader', 'wiki'],
     needs: 'none',
     badge: 'Built-in',
     color: '#4285f4',
     logoSvg: `<svg viewBox="0 0 24 24" width="22" height="22"><path fill="#4285F4" d="M21.8 12.2c0-.7-.1-1.4-.2-2H12v3.8h5.5c-.2 1.2-1 2.3-2 3v2.5h3.2c1.9-1.8 3.1-4.3 3.1-7.3z"/><path fill="#34A853" d="M12 22c2.8 0 5.1-.9 6.8-2.5l-3.2-2.5c-.9.6-2.1 1-3.6 1-2.8 0-5.1-1.9-6-4.4H2.7v2.6C4.4 19.6 7.9 22 12 22z"/><path fill="#FBBC05" d="M6 13.6c-.2-.6-.3-1.3-.3-2s.1-1.4.3-2V7H2.7C2 8.4 1.6 10 1.6 11.6s.4 3.2 1.1 4.6l3.3-2.6z"/><path fill="#EA4335" d="M12 5.2c1.5 0 2.9.5 3.9 1.5l2.9-2.9C17.1 2.2 14.8 1.2 12 1.2 7.9 1.2 4.4 3.6 2.7 7l3.3 2.6c.9-2.5 3.2-4.4 6-4.4z"/></svg>`
   },
   {
-    id: 'coderun',
-    handle: '@CodeRun',
-    aliases: ['@Code', '@Python'],
-    name: 'Code Execution (Python)',
-    group: 'google',
-    desc: 'Built-in Gemini server-side Python sandbox — अचूक गणिते, आकडेमोड आणि CSV/Excel डेटा विश्लेषणासाठी.',
-    needs: 'none',
-    badge: 'Built-in',
-    color: '#81c995',
-    logoSvg: `<svg viewBox="0 0 24 24" width="22" height="22"><rect x="2.5" y="3.5" width="19" height="17" rx="4" fill="#132a1d" stroke="#81C995" stroke-width="1.5"/><path d="M8 9l3 3-3 3M13 15h4" fill="none" stroke="#81C995" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`
-  },
-  {
     id: 'webreader',
     handle: '@WebReader',
     aliases: ['@Read', '@URL'],
-    name: 'Web Reader (URL)',
+    name: 'Web Reader',
     group: 'google',
-    desc: 'Gemini urlContext + मोफत r.jina.ai/ रीडर (Zero-CORS) वापरून कोणतीही वेबसाइट लिंक वाचून अचूक सारांश मिळवा.',
+    category: 'Search & Web',
+    shortDesc: 'Read and summarise any webpage link pasted in chat',
+    desc: 'Read full articles, documentation pages, and public web links automatically whenever you paste a URL or mention @WebReader.',
+    capabilities: [
+      'Summarise long articles and blog posts from any pasted URL',
+      'Extract key points, tables, and specifications from webpages'
+    ],
+    prompts: [
+      'Summarise the main points from this webpage link: ',
+      'Read this article and list 5 key takeaways: '
+    ],
+    related: ['search', 'notebooklm'],
     needs: 'none',
     badge: 'Built-in',
     color: '#78d9ec',
     logoSvg: `<svg viewBox="0 0 24 24" width="22" height="22"><rect x="3" y="3" width="18" height="18" rx="4" fill="#112833" stroke="#78D9EC" stroke-width="1.5"/><path d="M7 8.5h10M7 12h10M7 15.5h6" stroke="#78D9EC" stroke-width="1.8" stroke-linecap="round"/><circle cx="17" cy="15.5" r="2" fill="#4285F4"/></svg>`
   },
   {
-    id: 'imagegen',
-    handle: '@ImageGen',
-    aliases: ['@Image', '@Img'],
-    name: 'Image Generator',
+    id: 'youtube',
+    handle: '@YouTube',
+    name: 'YouTube',
     group: 'google',
-    desc: 'Paid Gemini API वापरून थेट चॅटमध्येच टेक्स्ट किंवा फोटोवरून नवीन इमेजेस जनरेट करून डाऊनलोड करा.',
+    category: 'Media',
+    shortDesc: 'Search videos, tutorials and music directly in chat',
+    desc: 'Search YouTube videos and tutorials without needing an API key, and watch playable video cards directly inside Lavanya AI.',
+    capabilities: [
+      'Search videos, tutorials, and channels on any topic',
+      'Display playable video cards with thumbnails and channel details'
+    ],
+    prompts: [
+      'Find step-by-step Adenium root training videos on YouTube',
+      'Search YouTube for Marathi pranayama and breathing tutorials'
+    ],
+    related: ['notebooklm', 'search'],
+    needs: 'optional_key',
+    keyField: 'youtubeApiKey',
+    keyLabel: 'YouTube Data API v3 Key (Optional)',
+    keyHint: 'Works FREE with zero key! Optionally add a YouTube Data API v3 key for higher quota.',
+    color: '#ff0000',
+    logoSvg: `<svg viewBox="0 0 24 24" width="22" height="22"><rect x="2" y="5" width="20" height="14" rx="4" fill="#FF0000"/><polygon points="10,9 16,12 10,15" fill="#FFFFFF"/></svg>`
+  },
+  {
+    id: 'notebooklm',
+    handle: '@Notebook',
+    aliases: ['@NotebookLM', '@NB'],
+    name: 'Lavanya Notebook',
+    group: 'google',
+    category: 'From Lavanya',
+    shortDesc: 'Notebooks organise your PDFs, notes and saved sources',
+    desc: 'Query your saved Notebooks (PDFs, study notes, web links, and YouTube sources) with strict source grounding, or create new notebooks from chat.',
+    capabilities: [
+      'Reference your uploaded PDFs and saved sources when responding',
+      'Create, organise, and search dedicated project notebooks'
+    ],
+    prompts: [
+      'Create a new notebook for my research project',
+      'List all my saved notebooks and summarise their sources'
+    ],
+    related: ['drive', 'docs'],
     needs: 'none',
-    badge: 'Built-in',
-    color: '#fdd663',
-    logoSvg: `<svg viewBox="0 0 24 24" width="22" height="22"><rect x="2.5" y="3.5" width="19" height="17" rx="4" fill="#2c2411" stroke="#FDD663" stroke-width="1.5"/><circle cx="8.5" cy="9" r="1.8" fill="#FDD663"/><path d="M4.5 17.5l4.8-4.8 3.2 3 3.5-4.2 3.5 6" fill="none" stroke="#81C995" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+    badge: 'Ready',
+    color: '#a8c7fa',
+    logoSvg: `<svg viewBox="0 0 24 24" width="22" height="22"><rect x="3" y="3" width="18" height="18" rx="4" fill="#1b2848" stroke="#8AB4F8" stroke-width="1.4"/><path d="M7 16c0-4.2 2.4-7 5-7s5 2.8 5 7" fill="none" stroke="#A8C7FA" stroke-width="1.8" stroke-linecap="round"/><path d="M9.5 16c0-2.5 1.1-4.2 2.5-4.2s2.5 1.7 2.5 4.2" fill="none" stroke="#81C995" stroke-width="1.6" stroke-linecap="round"/><circle cx="12" cy="16" r="1.3" fill="#FDD663"/></svg>`
   },
   {
     id: 'earth',
@@ -66,68 +111,182 @@ const CONNECTOR_DEFS = [
     aliases: ['@Agri'],
     name: 'Google Earth & Agri',
     group: 'google',
-    desc: 'Satellite farm map, area tool (Acres/Guntha), 7-day spray weather, mandi search & direct Mahabhulekh (7/12) website link.',
+    category: 'Maps & Agriculture',
+    shortDesc: 'Satellite farm map, area measurement & mandi insights',
+    desc: 'Open interactive satellite maps to measure land in Acres and Guntha, check 7-day spray weather, search APMC mandi rates, and open Mahabhulekh 7/12.',
+    capabilities: [
+      'Measure farm boundaries in Acres, Guntha, and Hectares on satellite map',
+      'Check soil moisture, 7-day agricultural spray weather, and mandi rates'
+    ],
+    prompts: [
+      'Open satellite farm map for Nagpur to measure land area',
+      'Check soybean APMC mandi rates and 7-day spray weather in Nagpur'
+    ],
+    related: ['maps', 'weather'],
     needs: 'none',
     badge: 'Free Mode',
     color: '#22c55e',
     logoSvg: `<svg viewBox="0 0 24 24" width="22" height="22"><circle cx="12" cy="12" r="9.5" fill="#1a73e8"/><path fill="#34A853" d="M7.5 6.2c1.8-.8 3.7-.3 4.6.9.7 1-.2 2.4-1.3 2.8-1 .4-1.6 1.5-1.1 2.4.6 1 2.5.7 3.2 1.8.6 1-.3 2.6-1.6 3.5-2.6-.4-5.1-2-6.2-4.6-.7-1.6-.5-4.8 2.4-6.8z"/><path fill="#81C995" d="M15.8 7.5c1.5 1 2.7 2.8 2.6 5-.1 1.6-.9 3.1-2 4.1-.5-1.3-.1-2.8-.9-3.9-.8-1-2.2-1.1-2.2-2.2 0-1.2 1.4-2.1 2.5-3z"/><circle cx="12" cy="12" r="9.5" fill="none" stroke="#8AB4F8" stroke-width="1.1"/></svg>`
   },
   {
-    id: 'notebooklm',
-    handle: '@Notebook',
-    aliases: ['@NotebookLM', '@NB'],
-    name: 'NotebookLM Studio',
-    group: 'google',
-    desc: 'Query your Lavanya Notebooks (PDFs, notes, web links & YouTube sources) with @NotebookLM, plus quick access to official Google NotebookLM.',
-    needs: 'none',
-    badge: 'Ready',
-    color: '#a8c7fa',
-    logoSvg: `<svg viewBox="0 0 24 24" width="22" height="22"><rect x="3" y="3" width="18" height="18" rx="4" fill="#1b2848" stroke="#8AB4F8" stroke-width="1.4"/><path d="M7 16c0-4.2 2.4-7 5-7s5 2.8 5 7" fill="none" stroke="#A8C7FA" stroke-width="1.8" stroke-linecap="round"/><path d="M9.5 16c0-2.5 1.1-4.2 2.5-4.2s2.5 1.7 2.5 4.2" fill="none" stroke="#81C995" stroke-width="1.6" stroke-linecap="round"/><circle cx="12" cy="16" r="1.3" fill="#FDD663"/></svg>`
-  },
-  {
-    id: 'council',
-    handle: '@Council',
-    aliases: ['@Debate', '@Panel'],
-    name: 'AI Council (3-Expert Debate)',
-    group: 'google',
-    desc: 'महत्त्वाच्या निर्णयांसाठी ३ तज्ज्ञांची चर्चा (Optimist, Critic आणि Final Judge) करून संतुलित अंतिम निर्णय मिळवा.',
-    needs: 'none',
-    badge: 'Built-in',
-    color: '#c58af9',
-    logoSvg: `<svg viewBox="0 0 24 24" width="22" height="22"><rect x="2.5" y="3.5" width="19" height="17" rx="4" fill="#231636" stroke="#C58AF9" stroke-width="1.5"/><path d="M12 6.5v11M7.5 10.5l4.5-2 4.5 2M6.5 14.5l1.5-4 1.5 4zM14.5 14.5l1.5-4 1.5 4z" fill="none" stroke="#C58AF9" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`
-  },
-  {
-    id: 'youtube',
-    handle: '@YouTube',
-    name: 'YouTube',
-    group: 'google',
-    desc: 'कीशिवाय (Zero-Key Free Mode) थेट YouTube व्हिडिओ शोधा आणि चॅटमध्ये प्ले करता येणारी व्हिडिओ कार्ड्स पहा (API Key ऐच्छिक).',
-    needs: 'optional_key',
-    keyField: 'youtubeApiKey',
-    keyLabel: 'YouTube Data API v3 Key (ऐच्छिक)',
-    keyHint: 'कीशिवायही Free Mode मध्ये YouTube व्हिडिओ शोध थेट चालतो. जास्त वेगासाठी हवी असल्यास YouTube Data API v3 Key टाकू शकता.',
-    color: '#ff0000',
-    logoSvg: `<svg viewBox="0 0 24 24" width="22" height="22"><rect x="2" y="5" width="20" height="14" rx="4" fill="#FF0000"/><polygon points="10,9 16,12 10,15" fill="#FFFFFF"/></svg>`
-  },
-  {
     id: 'maps',
     handle: '@Maps',
     name: 'Google Maps',
     group: 'google',
-    desc: 'Find places, cafes, shops & directions (Google Places API or Free OSM + Google Earth links).',
+    category: 'Maps & Travel',
+    shortDesc: 'Find places, shops, routes and directions',
+    desc: 'Search nearby places, addresses, and navigation directions using free OpenStreetMap + Google Maps links (or optional Google Places API key).',
+    capabilities: [
+      'Find locations, landmarks, and businesses in any city',
+      'Generate instant directions and map links'
+    ],
+    prompts: [
+      'Find nurseries and gardening supply stores in Nagpur',
+      'Show map location of Mahal, Nagpur'
+    ],
+    related: ['earth', 'weather'],
     needs: 'optional_key',
     keyField: 'mapsApiKey',
     keyLabel: 'Google Maps Places API Key (Optional)',
-    keyHint: 'Optional: Enable "Places API (New)" in Google Cloud. Leave blank to use free OpenStreetMap + Google Maps & Earth links.',
+    keyHint: 'Works FREE with zero key via OpenStreetMap + Google Maps links.',
     color: '#34a853',
     logoSvg: `<svg viewBox="0 0 24 24" width="22" height="22"><path fill="#34A853" d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7z"/><circle cx="12" cy="9" r="2.7" fill="#FFFFFF"/></svg>`
+  },
+  {
+    id: 'imagegen',
+    handle: '@ImageGen',
+    aliases: ['@Image', '@Img'],
+    name: 'Image Generator',
+    group: 'google',
+    category: 'Creativity',
+    shortDesc: 'Generate and restyle images directly in chat',
+    desc: 'Create original images or restyle uploaded photos directly inside chat using @ImageGen or Image Studio.',
+    capabilities: [
+      'Generate custom illustrations, architectural concepts, and artwork',
+      'Edit and restyle uploaded photos with natural language prompts'
+    ],
+    prompts: [
+      '@ImageGen A peaceful modern wada courtyard with terracotta pots and warm sunlight',
+      '@ImageGen Minimalist architectural bamboo pavilion sketch'
+    ],
+    related: ['notebooklm', 'search'],
+    needs: 'none',
+    badge: 'Built-in',
+    color: '#fdd663',
+    logoSvg: `<svg viewBox="0 0 24 24" width="22" height="22"><rect x="2.5" y="3.5" width="19" height="17" rx="4" fill="#2c2411" stroke="#FDD663" stroke-width="1.5"/><circle cx="8.5" cy="9" r="1.8" fill="#FDD663"/><path d="M4.5 17.5l4.8-4.8 3.2 3 3.5-4.2 3.5 6" fill="none" stroke="#81C995" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+  },
+  {
+    id: 'phone',
+    handle: '@Phone',
+    aliases: ['@Call', '@WhatsApp', '@Alarm', '@SMS'],
+    name: 'Phone Actions',
+    group: 'open',
+    category: 'Device & Productivity',
+    shortDesc: 'Set phone alarms, search contacts, Call, WhatsApp & SMS',
+    desc: 'Trigger native Android alarms, look up phonebook contacts, and launch 1-tap Call, WhatsApp, or SMS actions directly from your conversation.',
+    capabilities: [
+      'Set native Android alarms with custom time and label',
+      'Search phonebook contacts and start 1-tap Call, WhatsApp, or SMS'
+    ],
+    prompts: [
+      'Set an alarm for 5:30 AM for morning pranayama',
+      'Find contact details or send a WhatsApp message'
+    ],
+    related: ['calendar', 'gmail'],
+    needs: 'phone_contacts',
+    badge: 'Android Intent',
+    color: '#34a853',
+    logoSvg: `<svg viewBox="0 0 24 24" width="22" height="22"><rect x="3" y="3" width="18" height="18" rx="4" fill="#10291b" stroke="#34A853" stroke-width="1.5"/><path d="M8.5 7.5c.4-.4 1-.4 1.4 0l1.4 1.4c.4.4.4 1 0 1.4l-.8.8a6.8 6.8 0 0 0 2.4 2.4l.8-.8c.4-.4 1-.4 1.4 0l1.4 1.4c.4.4.4 1 0 1.4l-.7.7c-1 .9-2.6.8-4.4-.2a12.5 12.5 0 0 1-3.4-3.4c-1-1.8-1.1-3.4-.2-4.4l.7-.7z" fill="#81C995"/></svg>`
+  },
+  {
+    id: 'weather',
+    handle: '@Weather',
+    name: 'Weather',
+    group: 'thirdparty',
+    category: 'Daily Info',
+    shortDesc: 'Live temperature, humidity and 3-day weather forecast',
+    desc: 'Check live temperature, humidity, wind speed, and multi-day weather forecasts for Nagpur or any city worldwide (zero-key via Open-Meteo).',
+    capabilities: [
+      'Get real-time temperature, humidity, and rain forecast',
+      'Plan outdoor gardening and travel with 3-day forecasts'
+    ],
+    prompts: [
+      'What is today’s weather and humidity in Nagpur?',
+      'Check 3-day rain forecast for Nagpur'
+    ],
+    related: ['earth', 'maps'],
+    needs: 'optional_key',
+    keyField: 'weatherApiKey',
+    keyLabel: 'OpenWeatherMap API Key (Optional)',
+    keyHint: 'Works FREE with zero key via Open-Meteo!',
+    color: '#fdd663',
+    logoSvg: `<svg viewBox="0 0 24 24" width="22" height="22"><circle cx="10" cy="10" r="4.5" fill="#FDD663"/><path d="M8 19h9.5a3.5 3.5 0 0 0 .4-7 5 5 0 0 0-9.6-1.2A3.5 3.5 0 0 0 8 19z" fill="#8AB4F8"/></svg>`
+  },
+  {
+    id: 'wiki',
+    handle: '@Wiki',
+    aliases: ['@Wikipedia'],
+    name: 'Wikipedia',
+    group: 'open',
+    category: 'Knowledge',
+    shortDesc: 'Verified encyclopedia summaries in English & Marathi',
+    desc: 'Fetch structured, reliable encyclopedia summaries from English and Marathi Wikipedia with zero API keys.',
+    capabilities: [
+      'Look up scientific, botanical, and historical topics accurately',
+      'Read summaries in both Marathi and English'
+    ],
+    prompts: [
+      'Search Wikipedia for Adenium obesum care and native habitat',
+      'Find historical information about Bhosale dynasty of Nagpur on Wikipedia'
+    ],
+    related: ['search', 'notebooklm'],
+    needs: 'none',
+    badge: 'Zero-Key',
+    color: '#e8eaed',
+    logoSvg: `<svg viewBox="0 0 24 24" width="22" height="22"><circle cx="12" cy="12" r="9.5" fill="#1d2026" stroke="#E8EAED" stroke-width="1.4"/><text x="12" y="16" text-anchor="middle" font-family="Georgia,serif" font-size="12.5" font-weight="700" fill="#FFFFFF">W</text></svg>`
+  },
+  {
+    id: 'github',
+    handle: '@GitHub',
+    aliases: ['@Repo'],
+    name: 'GitHub',
+    group: 'open',
+    category: 'Developer Tools',
+    shortDesc: 'Browse repositories, inspect files and search code',
+    desc: 'Inspect files, folder structures, and repositories on GitHub directly from chat (works free on public repos, optional token for private repos).',
+    capabilities: [
+      'List repository files and read source code directly in chat',
+      'Search public repositories and inspect project updates'
+    ],
+    prompts: [
+      'List files in my GitHub repository raj123sachin-arch/My---gemini',
+      'Read build-android-apk.yml from raj123sachin-arch/My---gemini'
+    ],
+    related: ['webreader', 'notebooklm'],
+    needs: 'optional_key',
+    keyField: 'githubToken',
+    keyLabel: 'GitHub Personal Access Token (Optional)',
+    keyHint: 'Public repos work 100% free without a token.',
+    color: '#e8eaed',
+    logoSvg: `<svg viewBox="0 0 24 24" width="22" height="22"><path fill="#E8EAED" d="M12 2C6.48 2 2 6.58 2 12.26c0 4.53 2.87 8.37 6.84 9.73.5.09.68-.22.68-.49 0-.24-.01-.88-.01-1.72-2.78.62-3.37-1.37-3.37-1.37-.45-1.18-1.11-1.5-1.11-1.5-.91-.64.07-.63.07-.63 1 .07 1.53 1.06 1.53 1.06.89 1.56 2.34 1.11 2.91.85.09-.66.35-1.11.63-1.37-2.22-.26-4.56-1.14-4.56-5.08 0-1.12.39-2.04 1.03-2.76-.1-.26-.45-1.31.1-2.72 0 0 .84-.28 2.75 1.05A9.3 9.3 0 0 1 12 6.84c.85 0 1.71.12 2.51.35 1.91-1.33 2.75-1.05 2.75-1.05.55 1.41.2 2.46.1 2.72.64.72 1.03 1.64 1.03 2.76 0 3.95-2.34 4.82-4.57 5.07.36.32.68.94.68 1.9 0 1.37-.01 2.48-.01 2.82 0 .27.18.59.69.49A10.22 10.22 0 0 0 22 12.26C22 6.58 17.52 2 12 2z"/></svg>`
   },
   {
     id: 'gmail',
     handle: '@Gmail',
     name: 'Gmail',
     group: 'workspace',
-    desc: 'Search & summarize your emails via Android Apps Script Bridge or OAuth 2.0.',
+    category: 'Google Workspace',
+    shortDesc: 'Search and summarise your emails via Workspace Bridge',
+    desc: 'Search your inbox, find important messages, and summarise email threads securely via Google Apps Script Bridge or OAuth.',
+    capabilities: [
+      'Search recent emails by sender, subject, or keyword',
+      'Summarise long email threads into clear action items'
+    ],
+    prompts: [
+      'Find my latest unread emails in Gmail',
+      'Search Gmail for invoices or order confirmations'
+    ],
+    related: ['drive', 'calendar', 'docs'],
     needs: 'oauth',
     scope: 'https://www.googleapis.com/auth/gmail.readonly',
     color: '#ea4335',
@@ -138,7 +297,18 @@ const CONNECTOR_DEFS = [
     handle: '@Drive',
     name: 'Google Drive',
     group: 'workspace',
-    desc: 'Search your Drive files, PDFs & folders directly from chat.',
+    category: 'Google Workspace',
+    shortDesc: 'Find your Drive files, PDFs and folders from chat',
+    desc: 'Search across your Google Drive documents, spreadsheets, and folders directly from your conversation.',
+    capabilities: [
+      'Search Drive files and folders by title or topic',
+      'Quickly locate PDFs and spreadsheets in your workspace'
+    ],
+    prompts: [
+      'Search my Google Drive for recent spreadsheets',
+      'Find PDF files in my Google Drive'
+    ],
+    related: ['docs', 'gmail', 'notebooklm'],
     needs: 'oauth',
     scope: 'https://www.googleapis.com/auth/drive.metadata.readonly',
     color: '#fbbc04',
@@ -149,7 +319,18 @@ const CONNECTOR_DEFS = [
     handle: '@Calendar',
     name: 'Google Calendar',
     group: 'workspace',
-    desc: 'Check upcoming events, meetings & daily schedule.',
+    category: 'Google Workspace',
+    shortDesc: 'Check upcoming events, meetings and daily schedule',
+    desc: 'View upcoming events, appointments, and reminders from your Google Calendar.',
+    capabilities: [
+      'Check today’s and this week’s scheduled events',
+      'Search upcoming meetings and reminders'
+    ],
+    prompts: [
+      'What events are on my Google Calendar this week?',
+      'Check my upcoming appointments'
+    ],
+    related: ['gmail', 'phone'],
     needs: 'oauth',
     scope: 'https://www.googleapis.com/auth/calendar.readonly',
     color: '#4285f4',
@@ -160,109 +341,44 @@ const CONNECTOR_DEFS = [
     handle: '@Docs',
     name: 'Google Docs',
     group: 'workspace',
-    desc: 'Read and summarize your Google Docs content via Apps Script Bridge or OAuth 2.0.',
+    category: 'Google Workspace',
+    shortDesc: 'Read and summarise your Google Docs documents',
+    desc: 'Read and summarise content from your Google Docs files via Google Apps Script Bridge or OAuth.',
+    capabilities: [
+      'Read text from your Google Docs documents',
+      'Summarise notes and extract key points from Docs'
+    ],
+    prompts: [
+      'Find and summarise my recent Google Docs',
+      'Read notes from my Google Docs'
+    ],
+    related: ['drive', 'notebooklm'],
     needs: 'oauth',
     scope: 'https://www.googleapis.com/auth/documents.readonly',
     color: '#4c8df6',
     logoSvg: `<svg viewBox="0 0 24 24" width="22" height="22"><path d="M6 2h8l5 5v15H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z" fill="#4285F4"/><path d="M8 12h8M8 15.5h8M8 19h5" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round"/></svg>`
   },
   {
-    id: 'weather',
-    handle: '@Weather',
-    name: 'Weather',
-    group: 'thirdparty',
-    desc: 'Live temperature, humidity & 3-day forecast (Free Open-Meteo or OpenWeatherMap).',
-    needs: 'optional_key',
-    keyField: 'weatherApiKey',
-    keyLabel: 'OpenWeatherMap API Key (Optional)',
-    keyHint: 'Works FREE with zero key via Open-Meteo! Optionally paste an OpenWeatherMap key if preferred.',
-    color: '#fdd663',
-    logoSvg: `<svg viewBox="0 0 24 24" width="22" height="22"><circle cx="10" cy="10" r="4.5" fill="#FDD663"/><path d="M8 19h9.5a3.5 3.5 0 0 0 .4-7 5 5 0 0 0-9.6-1.2A3.5 3.5 0 0 0 8 19z" fill="#8AB4F8"/></svg>`
-  },
-  {
-    id: 'hisob',
-    handle: '@Hisob',
-    aliases: ['@Kharch', '@Diary'],
-    name: 'Hisob (खर्च व शेती डायरी)',
-    group: 'open',
-    desc: 'दैनिक खर्च, शेती/खत खर्च आणि उत्पन्न तारीख-श्रेणीसह सेव्ह करा आणि कधीही एकूण बेरीज + चार्ट बघा (Offline Local).',
-    needs: 'none',
-    badge: 'Local Diary',
-    color: '#fdd663',
-    logoSvg: `<svg viewBox="0 0 24 24" width="22" height="22"><rect x="3" y="3" width="18" height="18" rx="4" fill="#2c2411" stroke="#FDD663" stroke-width="1.5"/><path d="M8 8h8M8 12h6M10 12c2.2 0 3.2 1.2 3.2 2.5S12 17 10 17h4" fill="none" stroke="#FDD663" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>`
-  },
-  {
-    id: 'phone',
-    handle: '@Phone',
-    aliases: ['@Call', '@WhatsApp', '@Alarm', '@SMS'],
-    name: 'Phone Actions (Call / WA / Alarm)',
-    group: 'open',
-    desc: 'Search Android phonebook contacts, set native phone alarms, and launch 1-tap Call, WhatsApp & SMS actions from chat.',
-    needs: 'phone_contacts',
-    badge: 'Android Intent',
-    color: '#34a853',
-    logoSvg: `<svg viewBox="0 0 24 24" width="22" height="22"><rect x="3" y="3" width="18" height="18" rx="4" fill="#10291b" stroke="#34A853" stroke-width="1.5"/><path d="M8.5 7.5c.4-.4 1-.4 1.4 0l1.4 1.4c.4.4.4 1 0 1.4l-.8.8a6.8 6.8 0 0 0 2.4 2.4l.8-.8c.4-.4 1-.4 1.4 0l1.4 1.4c.4.4.4 1 0 1.4l-.7.7c-1 .9-2.6.8-4.4-.2a12.5 12.5 0 0 1-3.4-3.4c-1-1.8-1.1-3.4-.2-4.4l.7-.7z" fill="#81C995"/></svg>`
-  },
-  {
-    id: 'wiki',
-    handle: '@Wiki',
-    aliases: ['@Wikipedia'],
-    name: 'Wikipedia (EN & मराठी)',
-    group: 'open',
-    desc: 'इंग्रजी आणि मराठी Wikipedia REST API वरून कोणत्याही विषयाची अचूक व सविस्तर माहिती मिळवा (Zero-Key).',
-    needs: 'none',
-    badge: 'Zero-Key',
-    color: '#e8eaed',
-    logoSvg: `<svg viewBox="0 0 24 24" width="22" height="22"><circle cx="12" cy="12" r="9.5" fill="#1d2026" stroke="#E8EAED" stroke-width="1.4"/><text x="12" y="16" text-anchor="middle" font-family="Georgia,serif" font-size="12.5" font-weight="700" fill="#FFFFFF">W</text></svg>`
-  },
-  {
-    id: 'indiainfo',
-    handle: '@IndiaInfo',
-    aliases: ['@Pin', '@Pincode', '@IFSC'],
-    name: 'India Pin Code & IFSC',
-    group: 'open',
-    desc: 'भारतातील कोणताही ६-अंकी Pin Code (पोस्ट ऑफिस) आणि बँकेचा IFSC Code (Razorpay API) तपासा.',
-    needs: 'none',
-    badge: 'Zero-Key',
-    color: '#ff9933',
-    logoSvg: `<svg viewBox="0 0 24 24" width="22" height="22"><rect x="2.5" y="4" width="19" height="5.3" rx="1.2" fill="#FF9933"/><rect x="2.5" y="9.3" width="19" height="5.4" fill="#FFFFFF"/><rect x="2.5" y="14.7" width="19" height="5.3" rx="1.2" fill="#138808"/><circle cx="12" cy="12" r="2.1" fill="none" stroke="#000080" stroke-width="1.3"/></svg>`
-  },
-  {
-    id: 'finance',
-    handle: '@Finance',
-    aliases: ['@Currency', '@FX'],
-    name: 'Live Currency Converter',
-    group: 'open',
-    desc: 'मोफत api.frankfurter.app वापरून USD, INR, EUR, GBP व इतर चलनांचे लाईव्ह विनिमय दर (Live FX Rates).',
-    needs: 'none',
-    badge: 'Zero-Key',
-    color: '#34a853',
-    logoSvg: `<svg viewBox="0 0 24 24" width="22" height="22"><rect x="2.5" y="3.5" width="19" height="17" rx="4" fill="#11291b" stroke="#34A853" stroke-width="1.5"/><path d="M7 15.5l3.5-4 3 2.5L17.5 8.5" fill="none" stroke="#81C995" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="17.5" cy="8.5" r="1.5" fill="#FDD663"/></svg>`
-  },
-  {
-    id: 'github',
-    handle: '@GitHub',
-    aliases: ['@Repo'],
-    name: 'GitHub Repo & File Reader',
-    group: 'open',
-    desc: 'पब्लिक GitHub REST API वापरून कोणत्याही रेपॉझिटरीच्या फाईल्स बघा, कोड वाचा आणि रेपो/इश्यूज शोधा (Zero-Key).',
-    needs: 'optional_key',
-    keyField: 'githubToken',
-    keyLabel: 'GitHub Personal Access Token (Optional)',
-    keyHint: 'Public repos व फाईल रीडिंग विना-टोकन १००% मोफत चालते. फक्त Private repos किंवा जास्त rate-limit साठीच PAT जोडा.',
-    color: '#e8eaed',
-    logoSvg: `<svg viewBox="0 0 24 24" width="22" height="22"><path fill="#E8EAED" d="M12 2C6.48 2 2 6.58 2 12.26c0 4.53 2.87 8.37 6.84 9.73.5.09.68-.22.68-.49 0-.24-.01-.88-.01-1.72-2.78.62-3.37-1.37-3.37-1.37-.45-1.18-1.11-1.5-1.11-1.5-.91-.64.07-.63.07-.63 1 .07 1.53 1.06 1.53 1.06.89 1.56 2.34 1.11 2.91.85.09-.66.35-1.11.63-1.37-2.22-.26-4.56-1.14-4.56-5.08 0-1.12.39-2.04 1.03-2.76-.1-.26-.45-1.31.1-2.72 0 0 .84-.28 2.75 1.05A9.3 9.3 0 0 1 12 6.84c.85 0 1.71.12 2.51.35 1.91-1.33 2.75-1.05 2.75-1.05.55 1.41.2 2.46.1 2.72.64.72 1.03 1.64 1.03 2.76 0 3.95-2.34 4.82-4.57 5.07.36.32.68.94.68 1.9 0 1.37-.01 2.48-.01 2.82 0 .27.18.59.69.49A10.22 10.22 0 0 0 22 12.26C22 6.58 17.52 2 12 2z"/></svg>`
-  },
-  {
     id: 'notion',
     handle: '@Notion',
     name: 'Notion',
     group: 'thirdparty',
-    desc: 'Android APK मध्ये Proxy शिवाय थेट Notion पेजेस व डेटाबेस शोधा आणि मजकूर वाचा (फक्त Notion Token पुरेसा).',
+    category: 'Productivity',
+    shortDesc: 'Search and read your Notion pages & databases directly',
+    desc: 'Connect your Notion Integration Token to search pages, read notes, and pull database entries directly inside Android APK with zero proxy.',
+    capabilities: [
+      'Search across your shared Notion pages and databases',
+      'Read full page text and summarise Notion notes in chat'
+    ],
+    prompts: [
+      'Search my Notion workspace for recent notes',
+      'Find pages in my Notion database'
+    ],
+    related: ['notebooklm', 'docs'],
     needs: 'notion',
     keyField: 'notionToken',
     keyLabel: 'Notion Integration Token (ntn_... / secret_...)',
-    keyHint: 'Android APK मध्ये फक्त Notion Integration Token टाका — Proxy URL ची गरज नाही! (वेब ब्राउझरवर वापरत असाल तरच Proxy URL ऐच्छिक आहे.)',
+    keyHint: 'Paste your Notion Internal Integration Secret token — works directly in Android APK!',
     color: '#ffffff',
     logoSvg: `<svg viewBox="0 0 24 24" width="22" height="22"><rect x="3" y="3" width="18" height="18" rx="3.5" fill="#1b1d22" stroke="#E8EAED" stroke-width="1.6"/><text x="12" y="16.5" text-anchor="middle" font-size="12" font-weight="700" fill="#FFFFFF">N</text></svg>`
   }
@@ -272,18 +388,13 @@ function createDefaultConnectorsState() {
   return {
     enabled: {
       search: true,
-      coderun: true,
       webreader: true,
       imagegen: true,
       wiki: true,
-      indiainfo: true,
-      finance: true,
       github: true,
       phone: true,
-      hisob: true,
       earth: true,
       notebooklm: true,
-      council: true,
       youtube: true,
       maps: true,
       gmail: false,
@@ -1472,11 +1583,8 @@ const ConnectorsEngine = {
     docs: /\b(google\s*docs?|gdoc)\b|(गुगल\s*डॉक)/i,
     maps: /\b(google\s*maps?|directions?|nearby|near\s+me|location|address|route)\b|(नकाशा|मॅप|जवळच|जवळचे|ठिकाण|पत्ता)/i,
     weather: /\b(weather|temperature|forecast|rain|humidity|climate\s+today)\b|(हवामान|तापमान|पाऊस|थंडी|उष्णता)/i,
-    hisob: /\b(hisob|kharch|expense|expenses|income|ledger|budget\s*log)\b|(हिशोब|हिशेब|खर्च|उत्पन्न|खत\s*₹?\d+|₹\s*\d+\s*(?:खर्च|दिले|मिळाले|उत्पन्न))/i,
     phone: /\b(call\s+\w+|dial\s+\d+|whatsapp|send\s+sms|set\s+alarm|wake\s+me\s+at)\b|(कॉल\s*लाव|फोन\s*लाव|व्हॉट्सॲप|वॉट्सॲप|अलार्म\s*लाव|गजर\s*लाव|मेसेज\s*कर)/i,
     wiki: /\b(wikipedia|wiki)\b|(विकिपीडिया|विकी)/i,
-    indiainfo: /\b(pin\s*code|pincode|postal\s*code|post\s*office|ifsc|\d{6}\b|[A-Z]{4}0[A-Z0-9]{6}\b)\b|(पिन\s*कोड|पिनकोड|पोस्ट\s*ऑफिस|आयएफएससी)/i,
-    finance: /\b(currency|exchange\s*rate|forex|convert\s+\d+|usd\s+to\s+inr|inr\s+to\s+usd|eur\s+to\s+inr|gbp\s+to\s+inr|dollar\s+rate|euro\s+rate)\b|(करन्सी|विनिमय\s*दर|डॉलर\s*भाव|डॉलर\s*दर|रुपये\s*किती)/i,
     github: /\b(github|github\.com|repo|repos|repository|pull\s*request)\b|(गिटहब|रेपॉझिटरी)/i,
     notion: /\b(notion)\b|(नोशन)/i
   },
@@ -1490,6 +1598,9 @@ const ConnectorsEngine = {
   parseMentions(text) {
     const found = [];
     const raw = String(text || '');
+    if (/(?:^|\s)@(?:Council|Debate|Panel)\b/i.test(raw)) {
+      found.push('council');
+    }
     for (const d of CONNECTOR_DEFS) {
       const handles = [d.handle, ...(d.aliases || [])];
       if (handles.some((h) => new RegExp(`(^|\\s)${h}\\b`, 'i').test(raw))) {
@@ -1550,11 +1661,6 @@ const ConnectorsEngine = {
     const urls = this.extractUrls(raw).filter((u) => !/(youtube\.com|youtu\.be|github\.com)/i.test(u));
     if (urls.length > 0 && ConnectorsStore.isEnabled('webreader')) {
       return { mode: 'web_reader', declarations: [], forced: ['webreader'], urls };
-    }
-
-    // 4. Smart Auto-Trigger for @CodeRun when user asks for Python execution / exact math verification
-    if (ConnectorsStore.isEnabled('coderun') && /\b(code\s*execution|run\s*python|python\s*code\s*run|execute\s*python)\b|(पायथन\s*चालव|कोड\s*रन\s*कर)/i.test(raw)) {
-      return { mode: 'code_execution', declarations: [], forced: ['coderun'] };
     }
 
     // 5. Function-Calling Auto Intent Matching
@@ -4246,165 +4352,294 @@ Return the latest available dates, APMC market names, variety (if available), Mi
 
 /* ---------- Connectors Dedicated UI (Cards + Switches + OAuth + @Mentions) ---------- */
 const ConnectorsUI = {
-  renderPanelHtml(searchQuery = '') {
-    const q = (searchQuery || '').trim().toLowerCase();
-    const filterList = (grp) => CONNECTOR_DEFS.filter((d) => {
-      if (d.group !== grp) return false;
-      if (!q) return true;
-      const aliasStr = (d.aliases || []).join(' ').toLowerCase();
-      return d.name.toLowerCase().includes(q) || d.handle.toLowerCase().includes(q) || aliasStr.includes(q) || d.desc.toLowerCase().includes(q);
-    });
+  _activeOpen: true,
+  _inactiveOpen: true,
+  _activeDetailId: null,
 
-    const gCore = filterList('google');
-    const gOpen = filterList('open');
-    const gWork = filterList('workspace');
-    const gThird = filterList('thirdparty');
+  openDetail(id) {
+    const def = CONNECTOR_DEFS.find((d) => d.id === id);
+    if (!def) return;
+    App.closeAllSheets();
+    this._activeDetailId = id;
+    if (typeof App !== 'undefined' && App._pushHistory) App._pushHistory(`conn:${id}`);
+    if (App.currentView === 'gems') KnowledgeUI.renderGems();
+    else if (App.currentView === 'settings') SettingsUI.render('connectors');
+  },
 
+  closeDetail() {
+    App.closeAllSheets();
+    this._activeDetailId = null;
+    if (App.currentView === 'gems') KnowledgeUI.renderGems();
+    else if (App.currentView === 'settings') SettingsUI.render('connectors');
+  },
+
+  openRowMenu(id, el, e) {
+    if (e) e.stopPropagation();
+    const d = CONNECTOR_DEFS.find((x) => x.id === id);
+    if (!d) return;
+    App.closeAllSheets();
+    if (typeof App !== 'undefined' && App._pushHistory) App._pushHistory('menu');
+    const rect = el ? el.getBoundingClientRect() : { bottom: 120, right: window.innerWidth - 16 };
+    const menu = document.createElement('div');
+    menu.className = 'dropdown-menu gem-conn-popover';
+    const topPos = Math.min(window.innerHeight - 160, Math.max(58, Math.round(rect.bottom + 6)));
+    menu.style.top = `${topPos}px`;
+    menu.style.right = '16px';
+    menu.style.left = 'auto';
+
+    const hasSetup = d.needs && d.needs !== 'none';
+    menu.innerHTML = `
+      <button type="button" class="dropdown-item" onclick="App.closeAllSheets();ConnectorsUI.tryInChat('${d.handle}')">
+        <i data-lucide="message-square"></i><span>Use now</span>
+      </button>
+      <button type="button" class="dropdown-item" onclick="App.closeAllSheets();ConnectorsUI.openDetail('${d.id}')">
+        <i data-lucide="info"></i><span>Details${hasSetup ? ' &amp; Setup' : ''}</span>
+      </button>
+      <button type="button" class="dropdown-item danger" onclick="App.closeAllSheets();ConnectorsUI.toggle('${d.id}')">
+        <i data-lucide="unplug"></i><span>Disconnect</span>
+      </button>
+    `;
+    document.body.appendChild(menu);
+    document.getElementById('sheet-backdrop').classList.remove('hidden');
+    App.refreshIcons();
+  },
+
+  usePromptInChat(promptText, handle = '') {
+    this._activeDetailId = null;
+    App.navigate('chat');
+    setTimeout(() => {
+      const inp = document.getElementById('chat-input');
+      if (inp) {
+        const clean = String(promptText || '').trim();
+        inp.value = clean.startsWith('@') || !handle ? clean : `${handle} ${clean}`;
+        ChatUI.autoGrow(inp);
+        inp.focus();
+      }
+    }, 60);
+  },
+
+  _renderDetailHtml(id) {
+    const d = CONNECTOR_DEFS.find((x) => x.id === id);
+    if (!d) {
+      this._activeDetailId = null;
+      return this.renderPanelHtml('');
+    }
+    const on = ConnectorsStore.isEnabled(d.id);
     const signedIn = GoogleAuth.isSignedIn();
     const hasBridgeUrl = Boolean(ConnectorsStore.getKey('workspaceScriptUrl'));
-    const hasClientId = Boolean(ConnectorsStore.getKey('googleOAuthClientId'));
-    const originHint = window.location.origin || 'https://raj123sachin-arch.github.io';
+    const caps = Array.isArray(d.capabilities) && d.capabilities.length
+      ? d.capabilities
+      : [d.desc];
+    const prompts = Array.isArray(d.prompts) && d.prompts.length
+      ? d.prompts
+      : [`Use ${d.handle} to help me`];
+    const relatedDefs = (d.related || [])
+      .map((rid) => CONNECTOR_DEFS.find((x) => x.id === rid))
+      .filter(Boolean);
 
-    const statusTag = (d) => {
-      const on = ConnectorsStore.isEnabled(d.id);
-      if (!on) return `<span class="conn-badge off">OFF</span>`;
-      if (d.needs === 'none') return `<span class="conn-badge ok">${MD.escapeHtml(d.badge || 'Ready')}</span>`;
-      if (d.needs === 'oauth') {
-        if (hasBridgeUrl) return `<span class="conn-badge ok">Apps Script ✓</span>`;
-        return signedIn
-          ? `<span class="conn-badge ok">Signed in (${GoogleAuth.getRemainingMin()}m)</span>`
-          : `<span class="conn-badge warn">Setup Bridge</span>`;
-      }
-      if (d.needs === 'key') {
-        return ConnectorsStore.getKey(d.keyField)
-          ? `<span class="conn-badge ok">Key set</span>`
-          : `<span class="conn-badge warn">Add API Key</span>`;
-      }
-      if (d.needs === 'phone_contacts') {
-        const cnt = (Store.state.settings.phoneContacts || []).length;
-        return `<span class="conn-badge ok">${cnt > 0 ? cnt + ' Contact(s)' : 'Ready'}</span>`;
-      }
-      if (d.needs === 'optional_key') {
-        return ConnectorsStore.getKey(d.keyField)
-          ? `<span class="conn-badge ok">Key set</span>`
-          : `<span class="conn-badge ok">Free Mode</span>`;
-      }
-      if (d.needs === 'notion') {
-        const hasTok = Boolean(ConnectorsStore.getKey('notionToken'));
-        const hasPrx = Boolean(ConnectorsStore.getKey('notionProxyUrl'));
-        const nativeApk = ConnectorsEngine._hasNativeHttp();
-        if (hasTok && (nativeApk || hasPrx)) {
-          return `<span class="conn-badge ok">${nativeApk && !hasPrx ? 'Direct APK ✓' : 'Configured'}</span>`;
-        }
-        if (hasTok) return `<span class="conn-badge warn">Proxy (Web)</span>`;
-        return `<span class="conn-badge warn">Add Token</span>`;
-      }
-      return '';
-    };
-
-    const renderCard = (d) => {
-      const on = ConnectorsStore.isEnabled(d.id);
-      const handlesHtml = [d.handle, ...(d.aliases || [])]
-        .map((h) => `<span class="conn-handle">${MD.escapeHtml(h)}</span>`)
-        .join(' ');
-      return `
-        <div class="conn-card ${on ? 'is-on' : ''}">
-          <div class="conn-card-top">
-            <div class="conn-card-brand">
-              <div class="conn-logo-box">${d.logoSvg}</div>
-              <div class="conn-title-wrap">
-                <div class="conn-title-line">
-                  <span class="conn-name">${MD.escapeHtml(d.name)}</span>
-                  ${handlesHtml}
-                </div>
-                <div class="conn-status-row">${statusTag(d)}</div>
-              </div>
+    let setupCardHtml = '';
+    if (d.needs === 'oauth') {
+      setupCardHtml = `
+        <div class="gem-conn-setup-box">
+          <div class="gem-conn-setup-row">
+            <div>
+              <div class="gem-conn-setup-title">${hasBridgeUrl ? '✓ Google Workspace Bridge Connected' : (signedIn ? '✓ Google OAuth Signed In' : 'Connect Google Workspace')}</div>
+              <div class="gem-conn-setup-sub">${hasBridgeUrl ? 'Apps Script Bridge is active for Gmail, Drive, Calendar & Docs.' : 'Link your free Google Apps Script Bridge for popup-free access in Android APK.'}</div>
             </div>
-            <button type="button" class="switch ${on ? 'on' : ''}" aria-label="Toggle ${MD.escapeHtml(d.name)}" onclick="ConnectorsUI.toggle('${d.id}')"></button>
-          </div>
-          <div class="conn-card-desc">${MD.escapeHtml(d.desc)}</div>
-          <div class="conn-card-actions">
-            ${d.needs !== 'none' ? `
-              <button type="button" class="btn btn-secondary btn-sm" onclick="ConnectorsUI.openConfigModal('${d.id}')">
-                <i data-lucide="${d.needs === 'oauth' ? 'key-round' : 'sliders-horizontal'}" style="width:14px;height:14px"></i>
-                <span>${d.needs === 'oauth' ? 'Workspace Bridge' : (d.needs === 'phone_contacts' ? 'Contacts & Alarm' : 'Setup Key')}</span>
-              </button>
-            ` : (d.id === 'notebooklm' ? `
-              <div style="display:flex;gap:6px;flex-wrap:wrap">
-                <button type="button" class="btn btn-secondary btn-sm" onclick="App.navigate('notebooks')">Open Notebooks</button>
-                <a class="btn btn-secondary btn-sm" href="https://notebooklm.google.com/" target="_blank" rel="noopener noreferrer" style="text-decoration:none">Official ↗</a>
-              </div>
-            ` : `<span style="font-size:12px;color:var(--text-muted)">${d.group === 'open' || d.id === 'earth' ? '100% Free • Zero-Key • No CORS' : 'Built-in Paid Gemini API Tool'}</span>`)}
-            <button type="button" class="conn-try-btn" onclick="ConnectorsUI.tryInChat('${d.handle}')">
-              Use ${MD.escapeHtml(d.handle)} &rarr;
-            </button>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button type="button" class="btn btn-primary btn-sm" onclick="ConnectorsUI.openWorkspaceBridgeModal()">${hasBridgeUrl ? 'Bridge Settings' : 'Setup Bridge'}</button>
+              ${hasBridgeUrl ? `<button type="button" class="btn btn-secondary btn-sm" onclick="ConnectorsUI.testWorkspaceBridge()">Test</button>` : ''}
+            </div>
           </div>
         </div>
       `;
-    };
-
-    return `
-      <div class="cust-page-head" style="padding-bottom:12px">
-        <h1 class="cust-page-title">Connectors &amp; Extensions</h1>
-        <div class="cust-page-sub">Turn tools ON/OFF and call them in chat using <code>@Search</code>, <code>@CodeRun</code>, <code>@WebReader</code>, <code>@ImageGen</code>, <code>@Wiki</code>, <code>@IndiaInfo</code>, <code>@Finance</code>, <code>@GitHub</code> &amp; more</div>
-      </div>
-
-      ${gCore.length > 0 ? `
-        <div class="conn-group-label">Paid Gemini Built-in Tools &amp; Google Apps</div>
-        <div class="conn-grid">${gCore.map(renderCard).join('')}</div>
-      ` : ''}
-
-      ${gOpen.length > 0 ? `
-        <div class="conn-group-label" style="margin-top:20px">100% Free &amp; Zero-Key Open Connectors</div>
-        <div class="conn-grid">${gOpen.map(renderCard).join('')}</div>
-      ` : ''}
-
-      ${gWork.length > 0 ? `
-        <div class="conn-group-label" style="margin-top:20px">Google Workspace (Android Apps Script Bridge)</div>
-        <div class="conn-oauth-banner">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+    } else if (d.needs === 'notion') {
+      const hasTok = Boolean(ConnectorsStore.getKey('notionToken'));
+      setupCardHtml = `
+        <div class="gem-conn-setup-box">
+          <div class="gem-conn-setup-row">
             <div>
-              <div style="font-size:14.5px;font-weight:600;color:var(--text-primary)">
-                ${hasBridgeUrl
-                  ? '✓ Apps Script Bridge Connected'
-                  : (signedIn ? '✓ Google OAuth Connected' : 'Connect Gmail, Drive, Calendar & Docs')}
-              </div>
-              <div style="font-size:12px;color:var(--text-secondary);margin-top:2px">
-                ${hasBridgeUrl
-                  ? 'Android ॲपमध्ये लॉगिन पॉपअपशिवाय थेट चालू — Gmail, Drive, Calendar आणि Docs तयार आहेत.'
-                  : 'Android APK मध्ये OAuth पॉपअप ब्लॉक होतो — मोफत Google Apps Script लिंक जोडून १००% थेट चालवा.'}
-              </div>
+              <div class="gem-conn-setup-title">${hasTok ? '✓ Notion Integration Token Saved' : 'Connect Notion Workspace'}</div>
+              <div class="gem-conn-setup-sub">Works directly inside Android APK with your Notion secret token.</div>
             </div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap">
-              <button type="button" class="btn btn-primary btn-sm" onclick="ConnectorsUI.openWorkspaceBridgeModal()">${hasBridgeUrl ? 'Bridge Settings' : 'Setup Apps Script'}</button>
-              ${hasBridgeUrl
-                ? `<button type="button" class="btn btn-secondary btn-sm" onclick="ConnectorsUI.testWorkspaceBridge()">Test</button>`
-                : `<button type="button" class="btn btn-secondary btn-sm" onclick="ConnectorsUI.openWorkspaceOAuthModal()">Web OAuth</button>`
-              }
-            </div>
+            <button type="button" class="btn btn-primary btn-sm" onclick="ConnectorsUI.openConfigModal('${d.id}')">${hasTok ? 'Edit Token' : 'Add Token'}</button>
           </div>
         </div>
-        <div class="conn-grid">${gWork.map(renderCard).join('')}</div>
-      ` : ''}
-
-      ${gThird.length > 0 ? `
-        <details class="conn-adv-details">
-          <summary class="conn-adv-summary">
-            <span>Third-Party Plugins</span>
-            <span class="conn-adv-sub">Notion (External Integration)</span>
-          </summary>
-          <div class="conn-grid" style="margin-top:12px">${gThird.map(renderCard).join('')}</div>
-        </details>
-      ` : ''}
-
-      <div class="conn-env-box">
-        <div style="font-size:13px;font-weight:500;color:var(--text-primary);margin-bottom:4px">🔐 Key &amp; OAuth Security</div>
-        <div style="font-size:12px;color:var(--text-secondary);line-height:1.5">
-          Android ॲपमध्ये सर्व Connector API Keys थेट Android Keystore (AES-256-GCM) मध्ये एन्क्रिप्ट होऊन सेव्ह होतात. Google OAuth Access Token फक्त तात्पुरत्या रॅम (Memory) मध्ये राहतो — localStorage मध्ये कधीही सेव्ह होत नाही.
+      `;
+    } else if (d.needs === 'phone_contacts') {
+      const cnt = (Store.state.settings.phoneContacts || []).length;
+      setupCardHtml = `
+        <div class="gem-conn-setup-box">
+          <div class="gem-conn-setup-row">
+            <div>
+              <div class="gem-conn-setup-title">Android Contacts &amp; Alarms</div>
+              <div class="gem-conn-setup-sub">${cnt > 0 ? `${cnt} saved quick contact(s) + native Android phonebook.` : 'Grant Contacts permission or add quick contacts for 1-tap calls.'}</div>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="ConnectorsUI.openConfigModal('${d.id}')">Manage</button>
+          </div>
         </div>
-        <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
-          <button type="button" class="btn btn-secondary btn-sm" onclick="ConnectorsUI.downloadEnvTemplate()">Download .env.example</button>
+      `;
+    } else if (d.needs === 'optional_key') {
+      const hasK = Boolean(ConnectorsStore.getKey(d.keyField));
+      setupCardHtml = `
+        <div class="gem-conn-setup-box">
+          <div class="gem-conn-setup-row">
+            <div>
+              <div class="gem-conn-setup-title">${hasK ? '✓ Custom API Key Active' : 'Zero-Key Free Mode Active'}</div>
+              <div class="gem-conn-setup-sub">${MD.escapeHtml(d.keyHint || 'Works free without an API key.')}</div>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="ConnectorsUI.openConfigModal('${d.id}')">${hasK ? 'Edit Key' : 'Optional Key'}</button>
+          </div>
         </div>
+      `;
+    } else if (d.id === 'notebooklm') {
+      setupCardHtml = `
+        <div class="gem-conn-setup-box">
+          <div class="gem-conn-setup-row">
+            <div>
+              <div class="gem-conn-setup-title">Manage Your Notebooks</div>
+              <div class="gem-conn-setup-sub">Upload PDFs, notes &amp; links to query with ${MD.escapeHtml(d.handle)}.</div>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="ConnectorsUI._activeDetailId=null;App.navigate('notebooks')">Open Notebooks</button>
+          </div>
+        </div>
+      `;
+    }
+
+    return `
+      <div class="gem-conn-detail">
+        <div class="gem-conn-detail-bar">
+          <button type="button" class="icon-btn" title="Back to Connected apps" onclick="ConnectorsUI.closeDetail()">
+            <i data-lucide="arrow-left"></i>
+          </button>
+          <div class="gem-conn-detail-actions">
+            <button type="button" class="gem-conn-connect-pill ${on ? 'is-connected' : 'is-disconnected'}" onclick="ConnectorsUI.toggle('${d.id}')">
+              ${on ? 'Disconnect' : 'Connect'}
+            </button>
+            <button type="button" class="icon-btn sm" title="More actions" onclick="ConnectorsUI.openRowMenu('${d.id}', this, event)">
+              <i data-lucide="more-horizontal"></i>
+            </button>
+          </div>
+        </div>
+
+        <div class="gem-conn-detail-hero">
+          <div class="gem-conn-detail-logo">${d.logoSvg}</div>
+          <h1 class="gem-conn-detail-title">${MD.escapeHtml(d.name)}</h1>
+          <p class="gem-conn-detail-desc">${MD.escapeHtml(d.desc)}</p>
+        </div>
+
+        ${setupCardHtml}
+
+        <div class="gem-conn-cap-heading">Using the ${MD.escapeHtml(d.name)} app, Lavanya can:</div>
+        <div class="gem-conn-cap-list">
+          ${caps.map((c) => `
+            <div class="gem-conn-cap-item">
+              <i data-lucide="check" class="gem-conn-cap-check"></i>
+              <span>${MD.escapeHtml(c)}</span>
+            </div>
+          `).join('')}
+        </div>
+
+        <div class="gem-conn-prompts">
+          ${prompts.map((pr) => {
+            const safePr = String(pr).replace(/'/g, "\\'");
+            return `
+              <button type="button" class="gem-conn-prompt-card" onclick="ConnectorsUI.usePromptInChat('${safePr}', '${d.handle}')">
+                <span>${MD.escapeHtml(pr)}</span>
+                <i data-lucide="corner-down-right"></i>
+              </button>
+            `;
+          }).join('')}
+        </div>
+
+        <div class="gem-conn-info-sec">
+          <div class="gem-conn-info-heading">Information</div>
+          <div class="gem-conn-info-line">Categories: ${MD.escapeHtml(d.category || 'Tools')}</div>
+          <div class="gem-conn-info-line">Handle: ${MD.escapeHtml(d.handle)}</div>
+        </div>
+
+        ${relatedDefs.length > 0 ? `
+          <div class="gem-conn-related-sec">
+            <div class="gem-conn-info-heading">Related apps</div>
+            <div class="gem-conn-related-list">
+              ${relatedDefs.map((rel) => `
+                <button type="button" class="gem-conn-related-row" onclick="ConnectorsUI.openDetail('${rel.id}')">
+                  <div class="gem-conn-icon">${rel.logoSvg}</div>
+                  <div class="gem-conn-row-text">
+                    <div class="gem-conn-row-title">${MD.escapeHtml(rel.name)}</div>
+                    <div class="gem-conn-row-sub">${MD.escapeHtml(rel.shortDesc || rel.desc)}</div>
+                  </div>
+                </button>
+              `).join('')}
+            </div>
+          </div>
+        ` : ''}
+      </div>
+    `;
+  },
+
+  renderPanelHtml(searchQuery = '') {
+    if (this._activeDetailId) {
+      return this._renderDetailHtml(this._activeDetailId);
+    }
+
+    const q = (searchQuery || '').trim().toLowerCase();
+    const filtered = CONNECTOR_DEFS.filter((d) => {
+      if (!q) return true;
+      const aliasStr = (d.aliases || []).join(' ').toLowerCase();
+      return (
+        d.name.toLowerCase().includes(q) ||
+        d.handle.toLowerCase().includes(q) ||
+        aliasStr.includes(q) ||
+        (d.shortDesc || d.desc).toLowerCase().includes(q)
+      );
+    });
+
+    const activeItems = filtered.filter((d) => ConnectorsStore.isEnabled(d.id));
+    const inactiveItems = filtered.filter((d) => !ConnectorsStore.isEnabled(d.id));
+
+    const renderRow = (d, isInactive = false) => `
+      <div class="gem-conn-row">
+        <div class="gem-conn-row-main" onclick="ConnectorsUI.openDetail('${d.id}')">
+          <div class="gem-conn-icon">${d.logoSvg}</div>
+          <div class="gem-conn-row-text">
+            <div class="gem-conn-row-title">${MD.escapeHtml(d.name)}</div>
+            <div class="gem-conn-row-sub">${MD.escapeHtml(d.shortDesc || d.desc)}</div>
+          </div>
+        </div>
+        ${isInactive
+          ? `<button type="button" class="icon-btn sm gem-conn-act-btn" title="Connect ${MD.escapeHtml(d.name)}" onclick="ConnectorsUI.toggle('${d.id}')"><i data-lucide="plus"></i></button>`
+          : `<button type="button" class="icon-btn sm gem-conn-act-btn" title="Options" onclick="ConnectorsUI.openRowMenu('${d.id}', this, event)"><i data-lucide="more-horizontal"></i></button>`
+        }
+      </div>
+    `;
+
+    return `
+      <div class="gem-conn-page">
+        <div class="cust-page-head" style="padding-bottom:14px">
+          <h1 class="cust-page-title">Connected apps</h1>
+          <div class="cust-page-sub">Connect your tools to get more done</div>
+        </div>
+
+        <button type="button" class="cust-section-toggle" onclick="ConnectorsUI._activeOpen=!ConnectorsUI._activeOpen;if(App.currentView==='gems')KnowledgeUI.renderGems();else SettingsUI.render('connectors');">
+          <span>Active (${activeItems.length})</span>
+          <i data-lucide="${this._activeOpen ? 'chevron-down' : 'chevron-right'}"></i>
+        </button>
+        ${this._activeOpen
+          ? (activeItems.length
+              ? `<div class="gem-conn-list">${activeItems.map((d) => renderRow(d, false)).join('')}</div>`
+              : `<div class="gem-conn-empty">No active apps match your search.</div>`)
+          : ''}
+
+        ${inactiveItems.length > 0 ? `
+          <button type="button" class="cust-section-toggle" style="margin-top:18px" onclick="ConnectorsUI._inactiveOpen=!ConnectorsUI._inactiveOpen;if(App.currentView==='gems')KnowledgeUI.renderGems();else SettingsUI.render('connectors');">
+            <span>Inactive (${inactiveItems.length})</span>
+            <i data-lucide="${this._inactiveOpen ? 'chevron-down' : 'chevron-right'}"></i>
+          </button>
+          ${this._inactiveOpen
+            ? `<div class="gem-conn-list">${inactiveItems.map((d) => renderRow(d, true)).join('')}</div>`
+            : ''}
+        ` : ''}
       </div>
     `;
   },
@@ -4415,10 +4650,11 @@ const ConnectorsUI = {
     const def = CONNECTOR_DEFS.find((d) => d.id === id);
     if (App.currentView === 'gems') KnowledgeUI.renderGems();
     if (App.currentView === 'settings') SettingsUI.render('connectors');
-    App.toast(`${def?.name || id}: ${next ? 'ON' : 'OFF'}`);
+    App.toast(`${def?.name || id}: ${next ? 'Connected' : 'Disconnected'}`);
   },
 
   tryInChat(handle) {
+    this._activeDetailId = null;
     App.navigate('chat');
     setTimeout(() => {
       const inp = document.getElementById('chat-input');

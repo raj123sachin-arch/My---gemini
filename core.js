@@ -109,6 +109,7 @@ function createDefaultState() {
       autoFallback: true,
       modelAutoFallback: true,
       modelPreset: 'neon', // neon | carbon | argon | hydrogen
+      keyTier: 'unknown', // 'unknown' | 'free' | 'paid'
       liveModel: 'gemini-3.8-live', // Real-time Voice & Camera Live API model
       thinkingLevel: 'high', // low | medium | high | xhigh
       openRouterKey: '',
@@ -591,6 +592,12 @@ const Store = {
     if (legacyPresetMap[this.state.api.modelPreset]) {
       this.state.api.modelPreset = legacyPresetMap[this.state.api.modelPreset];
     }
+    if (!this.state.api.keyTier) {
+      this.state.api.keyTier = 'unknown';
+    }
+    if (this.state.api.keyTier === 'free' && ['neon', 'argon', 'carbon'].includes(this.state.api.modelPreset)) {
+      this.state.api.modelPreset = 'hydrogen';
+    }
     if (!this.state.api.liveModel) {
       this.state.api.liveModel = 'gemini-3.8-live';
     }
@@ -924,6 +931,7 @@ const CloudSync = {
       autoFallback: scrubbed.api?.autoFallback !== false,
       modelAutoFallback: scrubbed.api?.modelAutoFallback !== false,
       modelPreset: scrubbed.api?.modelPreset || 'neon',
+      keyTier: scrubbed.api?.keyTier || 'unknown',
       liveModel: scrubbed.api?.liveModel || 'gemini-3.8-live',
       thinkingLevel: scrubbed.api?.thinkingLevel || 'high',
       openRouterModel: scrubbed.api?.openRouterModel || 'openrouter/free',
@@ -1255,11 +1263,59 @@ const GeminiAPI = {
     return parts.join('\n\n---\n\n');
   },
 
+  isPaidPreset(id) {
+    return ['neon', 'argon', 'carbon'].includes(String(id || '').toLowerCase());
+  },
+
+  isFreeTierLocked() {
+    return Store.state.api?.keyTier === 'free';
+  },
+
+  markKeyTier(tier, silent = false) {
+    if (!['free', 'paid', 'unknown'].includes(tier)) return;
+    const prev = Store.state.api?.keyTier || 'unknown';
+    Store.state.api.keyTier = tier;
+    if (tier === 'free' && this.isPaidPreset(Store.state.api.modelPreset)) {
+      Store.state.api.modelPreset = 'hydrogen';
+      if (!silent && prev !== 'free') {
+        App.toast('ℹ️ Free API Key ओळखली गेली — 4 Hydrogen (Free) निवडले आणि Paid मॉडेल्स लॉक केले.', 3800);
+      }
+    }
+    Store.save();
+  },
+
+  isSimpleFastQuery(contents) {
+    try {
+      if (!Array.isArray(contents) || contents.length === 0) return false;
+      const last = contents[contents.length - 1];
+      if (!last || last.role !== 'user' || !Array.isArray(last.parts)) return false;
+      if (last.parts.some((p) => p && (p.inlineData || p.fileData))) return false;
+      const txt = last.parts
+        .filter((p) => typeof p?.text === 'string')
+        .map((p) => p.text)
+        .join(' ')
+        .trim();
+      if (!txt || txt.length > 48) return false;
+      if (/https?:\/\/|@[\w-]+/i.test(txt)) return false;
+      const words = txt.split(/\s+/).filter(Boolean);
+      if (words.length > 6) return false;
+      if (/\b(why|how|explain|code|write|create|build|compare|list|summary|analyze|calculate|price|weather|news|today|latest)\b/i.test(txt)) return false;
+      if (/(का|कसे|कसा|कशी|समजाव|स्पष्ट|कोड|लिही|बनव|तुलना|सारांश|विश्लेषण|गणित|भाव|हवामान|बातम्या|आज|ताज्या)/i.test(txt)) return false;
+      if (words.length <= 3) return true;
+      return /^(hi+|hello+|hey+|namaste|namaskar|good\s*(morning|afternoon|evening|night)|how\s*are\s*you|what'?s\s*up|ok+|okay|thanks|thank\s*you|bye+|test|नमस्कार|हाय|हॅलो|कसा\s*आहेस|कशी\s*आहेस|काय\s*चाललंय|ठीक\s*आहे|बरं\s*आहे|धन्यवाद|खूप\s*आभार)[!.?,\s]*$/i.test(txt);
+    } catch (_) {
+      return false;
+    }
+  },
+
   resolvePreset(presetOverride = null) {
     let key = presetOverride || Store.state.api.modelPreset || 'neon';
     if (LEGACY_PRESET_MAP[key]) key = LEGACY_PRESET_MAP[key];
+    if (!presetOverride && this.isFreeTierLocked() && this.isPaidPreset(key)) {
+      key = 'hydrogen';
+    }
     const p = MODEL_PRESETS[key];
-    if (!p || p.isLiveOnly) return MODEL_PRESETS.neon;
+    if (!p || p.isLiveOnly) return MODEL_PRESETS.hydrogen;
     return p;
   },
 
@@ -1273,7 +1329,14 @@ const GeminiAPI = {
 
   getFallbackModelChain(presetOverride = null) {
     const primary = this.resolvePreset(presetOverride);
+    const hydrogenBackups = [
+      { id: 'hydrogen-b1', shortLabel: '2.5 Flash', model: 'gemini-2.5-flash' },
+      { id: 'hydrogen-b2', shortLabel: '2.5 Flash-Lite', model: 'gemini-2.5-flash-lite' }
+    ];
     if (Store.state.api.modelAutoFallback === false) return [primary];
+    if (primary.id === 'hydrogen') {
+      return [primary, ...hydrogenBackups];
+    }
     const chains = {
       carbon: ['carbon', 'argon', 'neon', 'hydrogen'],
       argon: ['argon', 'neon', 'hydrogen'],
@@ -1290,6 +1353,7 @@ const GeminiAPI = {
         out.push(p);
       }
     }
+    out.push(...hydrogenBackups);
     return out.length ? out : [primary];
   },
 
@@ -1538,7 +1602,11 @@ const GeminiAPI = {
     Store.checkMonthlyBudgetGuard(modelChain[0].model);
 
     const fullSystem = this.buildSystemPrompt(systemInstruction);
-    const searchActive = useSearch !== null ? Boolean(useSearch) : Boolean(Store.state.settings.googleSearchEnabled);
+    const hasExplicitBuiltInGen = Array.isArray(builtInTools) && builtInTools.length > 0;
+    const isFastSimpleGen = !hasExplicitBuiltInGen && this.isSimpleFastQuery(contents);
+    const searchActive = isFastSimpleGen
+      ? false
+      : (useSearch !== null ? Boolean(useSearch) : Boolean(Store.state.settings.googleSearchEnabled));
     this.lastModelLabel = modelChain[0].shortLabel;
     this.lastWasFallback = false;
 
@@ -1552,7 +1620,7 @@ const GeminiAPI = {
 
       const payload = {
         contents,
-        generationConfig: this.buildGenConfig(model, temperature)
+        generationConfig: this.buildGenConfig(model, temperature, isFastSimpleGen ? { noThinking: true } : {})
       };
       if (fullSystem) {
         payload.systemInstruction = { parts: [{ text: fullSystem }] };
@@ -1764,7 +1832,11 @@ const GeminiAPI = {
     Store.checkMonthlyBudgetGuard(modelChain[0].model);
 
     const fullSystem = this.buildSystemPrompt(systemInstruction);
-    const searchActive = useSearch !== null ? Boolean(useSearch) : Boolean(Store.state.settings.googleSearchEnabled);
+    const hasExplicitBuiltInStream = Array.isArray(builtInTools) && builtInTools.length > 0;
+    const isFastSimple = !hasExplicitBuiltInStream && this.isSimpleFastQuery(contents);
+    const searchActive = isFastSimple
+      ? false
+      : (useSearch !== null ? Boolean(useSearch) : Boolean(Store.state.settings.googleSearchEnabled));
     this.lastModelLabel = modelChain[0].shortLabel;
     this.lastWasFallback = false;
 
@@ -1777,9 +1849,10 @@ const GeminiAPI = {
       }
 
       const buildPayload = (opts = {}) => {
+        const mergedOpts = isFastSimple ? { noThinking: true, ...opts } : opts;
         const p = {
           contents,
-          generationConfig: this.buildGenConfig(model, temperature, opts)
+          generationConfig: this.buildGenConfig(model, temperature, mergedOpts)
         };
         if (fullSystem) p.systemInstruction = { parts: [{ text: fullSystem }] };
         if (!opts.noTools) {
@@ -1982,6 +2055,9 @@ const GeminiAPI = {
         if (err?.name === 'AbortError') throw err;
         lastErr = err;
         if (i + 1 < keys.length) continue;
+        if (mIdx === 0 && this.isPaidPreset(presetObj.id) && /(quota|billing|free.?tier|limit:\s*0|not found|not supported|permission)/i.test(String(err?.message || ''))) {
+          this.markKeyTier('free', false);
+        }
         if (mIdx + 1 < modelChain.length && this._isModelFallbackError(err?.httpStatus || 0, err?.message || '')) {
           allowModelFallback = true;
           break;
@@ -2853,16 +2929,38 @@ const GeminiAPI = {
   },
 
   async testKey(key) {
-    if (!key || !key.trim()) throw new Error('Key is empty');
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen:generateContent?key=${encodeURIComponent(key.trim())}`;
+    const cleanKey = (key || '').trim();
+    if (!cleanKey) throw new Error('Key is empty');
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen:generateContent?key=${encodeURIComponent(cleanKey)}`;
     const res = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'Reply with OK' }] }] })
+      body: JSON.stringify({
+        contents: [{ role: 'user', parts: [{ text: 'OK' }] }],
+        generationConfig: { maxOutputTokens: 4 }
+      })
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data?.error?.message || `HTTP ${res.status}`);
-    return true;
+
+    let detectedTier = 'free';
+    try {
+      const paidUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-4-neon:generateContent?key=${encodeURIComponent(cleanKey)}`;
+      const pRes = await fetch(paidUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: 'OK' }] }],
+          generationConfig: { maxOutputTokens: 2 }
+        })
+      });
+      if (pRes.ok) {
+        detectedTier = 'paid';
+      }
+    } catch (_) {}
+
+    this.markKeyTier(detectedTier, true);
+    return { ok: true, tier: detectedTier };
   }
 };
 
@@ -4396,6 +4494,11 @@ const App = {
     }
     if (atMenu && !atMenu.classList.contains('hidden')) {
       atMenu.classList.add('hidden');
+      return true;
+    }
+    // 3b. Connector Detail sub-page inside Customise -> Connectors
+    if (this.currentView === 'gems' && typeof ConnectorsUI !== 'undefined' && ConnectorsUI._activeDetailId) {
+      ConnectorsUI.closeDetail();
       return true;
     }
     // 4. Mobile sidebar drawer

@@ -151,6 +151,13 @@ const ChatUI = {
   },
 
   startNewChat(opts = {}) {
+    if (this.abortController) {
+      try { this.abortController.abort(); } catch (_) {}
+      this.abortController = null;
+    }
+    this.isGenerating = false;
+    this.streamingMsgId = null;
+    this._liveThoughtHeadline = '';
     this.isTempChat = Boolean(opts.temp);
     this.tempChat = null;
     Store.state.activeChatId = null;
@@ -1192,7 +1199,7 @@ const ChatUI = {
       const isSel = t.id === this._sidebarImgTemplateId;
       return `
         <button type="button" class="sb-tpl-card ${isSel ? 'selected' : ''}" onclick="ChatUI.selectSidebarImageTemplate('${t.id}')">
-          <img class="sb-tpl-img" src="./vendor/studio-thumbs/${t.thumbId}.jpg" data-style-id="${t.thumbId}" alt="${MD.escapeHtml(t.name)}" loading="lazy" decoding="async" onerror="ChatUI._onStudioThumbError(this)">
+          <img class="sb-tpl-img" src="${this._getStudioThumbUrl(t.thumbId)}" data-style-id="${t.thumbId}" alt="${MD.escapeHtml(t.name)}" decoding="async">
           <div class="sb-tpl-grad"></div>
           ${isSel ? `<span class="img-style-check"><i data-lucide="check"></i></span>` : ''}
           <span class="sb-tpl-name">${MD.escapeHtml(t.name)}</span>
@@ -1206,7 +1213,7 @@ const ChatUI = {
       ? `<div class="sb-img-chip-row">
           ${selTpl ? `
             <span class="img-comp-chip style-chip">
-              <img class="img-chip-mini-thumb" src="./vendor/studio-thumbs/${selTpl.thumbId}.jpg" data-style-id="${selTpl.thumbId}" alt="" onerror="ChatUI._onStudioThumbError(this)">
+              <img class="img-chip-mini-thumb" src="${this._getStudioThumbUrl(selTpl.thumbId)}" data-style-id="${selTpl.thumbId}" alt="">
               <span>${MD.escapeHtml(selTpl.name)}</span>
               <button type="button" onclick="ChatUI.selectSidebarImageTemplate('${selTpl.id}')">&times;</button>
             </span>
@@ -1299,7 +1306,7 @@ const ChatUI = {
     const gridCardsHtml = filteredStyles.map((st) => {
       const isSel = st.id === this._imgStudioStyleId;
       const animCls = st.anim ? `anim-${st.anim}` : '';
-      const photoSrc = `./vendor/studio-thumbs/${st.id}.jpg`;
+      const photoSrc = this._getStudioThumbUrl(st.id);
       const fxOverlay = st.anim === 'violet-aura'
         ? '<div class="img-fx-violet" aria-hidden="true"></div>'
         : (st.anim === 'laser-sweep'
@@ -1388,7 +1395,7 @@ const ChatUI = {
             </button>
             ${selectedStyle ? `
               <span class="img-comp-chip style-chip">
-                <img class="img-chip-mini-thumb" src="./vendor/studio-thumbs/${selectedStyle.id}.jpg" data-style-id="${selectedStyle.id}" alt="" onerror="ChatUI._onStudioThumbError(this)">
+                <img class="img-chip-mini-thumb" src="${this._getStudioThumbUrl(selectedStyle.id)}" data-style-id="${selectedStyle.id}" alt="">
                 <span>${MD.escapeHtml(selectedStyle.name)}</span>
                 <button type="button" class="img-white-x-dot sm" title="Remove style" onclick="ChatUI.clearImageStudioStyle(event)">${whiteXSvg}</button>
               </span>
@@ -1413,7 +1420,7 @@ const ChatUI = {
           </div>
           <textarea id="chat-input" class="img-comp-textarea" rows="1" lang="mr" autocomplete="on" autocorrect="on" autocapitalize="sentences" placeholder="${promptPlaceholder}" oninput="ChatUI.autoGrow(this)" onkeydown="ChatUI.handleKeydown(event)"></textarea>
           <div class="img-comp-controls">
-            <button type="button" class="icon-btn prompt-plus-btn" title="Upload reference photo" onclick="ChatUI.openImageStudioPhotoSheet()">
+            <button type="button" class="icon-btn prompt-plus-btn" title="Add tools &amp; files" onclick="ChatUI.openToolsSheet()">
               <i data-lucide="plus"></i>
             </button>
             <div class="img-comp-right-btns">
@@ -1796,7 +1803,7 @@ const ChatUI = {
 
       <div id="chat-feed" class="chat-feed">${feedHtml}</div>
 
-      <div class="prompt-dock">
+      <div class="prompt-dock ${this.editingMsgIdx !== null ? 'hidden' : ''}">
         ${bannerHtml}
         <div id="voice-rec-slot"></div>
         <div id="at-mention-menu" class="at-mention-menu hidden"></div>
@@ -1878,16 +1885,22 @@ const ChatUI = {
               ${researchBottom}
             </div>`;
         })() : `
-        <div class="prompt-capsule ${this.pendingAttachments.length > 0 ? 'has-attachments' : ''}">
+        <div class="prompt-capsule two-row-composer ${this.pendingAttachments.length > 0 ? 'has-attachments' : ''}">
           ${attStrip}
-          <div class="prompt-capsule-row">
-            <button class="icon-btn prompt-plus-btn" title="Add tools & files" onclick="ChatUI.openToolsSheet()"><i data-lucide="plus"></i></button>
+          <div class="prompt-textarea-wrap">
             <textarea id="chat-input" class="prompt-textarea" rows="1" lang="mr" autocomplete="on" autocorrect="on" autocapitalize="sentences" spellcheck="true" enterkeyhint="enter" placeholder="Ask Lavanya" oninput="ChatUI.autoGrow(this)" onkeydown="ChatUI.handleKeydown(event)"></textarea>
-            <button type="button" class="icon-btn sm magic-enhance-btn" id="btn-magic-enhance" title="Magic Prompt Enhancer (✨)" onclick="ProTools.enhancePrompt()"><i data-lucide="sparkles"></i></button>
-            <button class="icon-btn sm mic-btn ${this.isRecording ? 'recording' : ''}" id="btn-mic" title="Voice input" onclick="ChatUI.toggleVoiceInput()"><i data-lucide="mic"></i></button>
-            <button class="prompt-send-btn ${primaryBtnClass}" id="btn-send" data-mode="${primaryBtnMode}" title="${primaryBtnTitle}" onclick="ChatUI.handlePrimaryAction()">
-              <i data-lucide="${primaryBtnIcon}"></i>
-            </button>
+          </div>
+          <div class="prompt-capsule-toolbar">
+            <div class="prompt-toolbar-left">
+              <button type="button" class="icon-btn prompt-plus-btn" title="Add tools &amp; files" onclick="ChatUI.openToolsSheet()"><i data-lucide="plus"></i></button>
+            </div>
+            <div class="prompt-toolbar-right">
+              <button type="button" class="icon-btn sm magic-enhance-btn" id="btn-magic-enhance" title="Magic Prompt Enhancer (✨)" onclick="ProTools.enhancePrompt()"><i data-lucide="sparkles"></i></button>
+              <button type="button" class="icon-btn sm mic-btn ${this.isRecording ? 'recording' : ''}" id="btn-mic" title="Voice input" onclick="ChatUI.toggleVoiceInput()"><i data-lucide="mic"></i></button>
+              <button type="button" class="prompt-send-btn ${primaryBtnClass}" id="btn-send" data-mode="${primaryBtnMode}" title="${primaryBtnTitle}" onclick="ChatUI.handlePrimaryAction()">
+                <i data-lucide="${primaryBtnIcon}"></i>
+              </button>
+            </div>
           </div>
         </div>`}
       </div>
@@ -1994,11 +2007,11 @@ const ChatUI = {
         return `
           <div class="msg-row-user">
             ${atts}
-            <div class="user-edit-card">
-              <textarea id="inline-edit-textarea" class="user-edit-textarea" onkeydown="if(event.key==='Escape'){ChatUI.cancelEditMessage();}else if(event.key==='Enter'&&(event.ctrlKey||event.metaKey)){ChatUI.submitEditMessage(${idx});}">${MD.escapeHtml(m.text || '')}</textarea>
+            <div class="user-edit-card compact">
+              <textarea id="inline-edit-textarea" class="user-edit-textarea" rows="1" lang="mr" oninput="ChatUI.autoGrowEdit(this)" onkeydown="if(event.key==='Escape'){ChatUI.cancelEditMessage();}else if(event.key==='Enter'&&(event.ctrlKey||event.metaKey)){ChatUI.submitEditMessage(${idx});}">${MD.escapeHtml(m.text || '')}</textarea>
               <div class="user-edit-footer">
-                <span class="user-edit-hint">येथून पुढील सर्व मेसेज काढून नवीन उत्तर तयार होईल</span>
-                <div style="display:flex;gap:8px">
+                <span class="user-edit-hint">पुढील उत्तरे पुन्हा तयार होतील</span>
+                <div style="display:flex;gap:8px;flex-shrink:0">
                   <button type="button" class="or-btn ghost" style="padding:6px 12px;font-size:12.5px" onclick="ChatUI.cancelEditMessage()">Cancel</button>
                   <button type="button" class="or-btn" style="padding:6px 13px;font-size:12.5px" onclick="ChatUI.submitEditMessage(${idx})">Update &amp; Send</button>
                 </div>
@@ -2012,7 +2025,14 @@ const ChatUI = {
       return `
         <div class="msg-row-user" id="msg-row-${uId}">
           ${atts}
-          ${m.text ? `<div class="user-bubble editable" title="Tap to Copy or Edit" onclick="ChatUI.openUserMsgMenu(${idx}, this, event)" oncontextmenu="ChatUI.openUserMsgMenu(${idx}, this, event)">${MD.escapeHtml(m.text)}</div>` : ''}
+          ${m.text ? `
+            <div class="user-bubble-wrap">
+              <button type="button" class="user-bubble-edit-trigger" title="Copy or Edit" onclick="ChatUI.openUserMsgMenu(${idx}, this, event)">
+                <i data-lucide="pencil"></i>
+              </button>
+              <div class="user-bubble editable" title="Hold to Copy or Edit" ontouchstart="ChatUI._startBubbleHold(${idx}, this, event)" ontouchend="ChatUI._cancelBubbleHold()" ontouchmove="ChatUI._cancelBubbleHold()" oncontextmenu="ChatUI.openUserMsgMenu(${idx}, this, event)">${MD.escapeHtml(m.text)}</div>
+            </div>
+          ` : ''}
         </div>
       `;
     }
@@ -2646,6 +2666,30 @@ ${prevText}` }] }],
     App.refreshIcons();
   },
 
+  _bubbleHoldTimer: null,
+
+  _startBubbleHold(idx, el, ev) {
+    this._cancelBubbleHold();
+    this._bubbleHoldTimer = setTimeout(() => {
+      this._bubbleHoldTimer = null;
+      if (typeof App !== 'undefined' && App.haptic) App.haptic(15);
+      this.openUserMsgMenu(idx, el, ev);
+    }, 420);
+  },
+
+  _cancelBubbleHold() {
+    if (this._bubbleHoldTimer) {
+      clearTimeout(this._bubbleHoldTimer);
+      this._bubbleHoldTimer = null;
+    }
+  },
+
+  autoGrowEdit(el) {
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = Math.min(el.scrollHeight, 150) + 'px';
+  },
+
   startEditMessage(idx) {
     App.closeAllSheets();
     if (this.isGenerating) {
@@ -2657,6 +2701,7 @@ ${prevText}` }] }],
     setTimeout(() => {
       const ta = document.getElementById('inline-edit-textarea');
       if (ta) {
+        this.autoGrowEdit(ta);
         ta.focus();
         ta.setSelectionRange(ta.value.length, ta.value.length);
         ta.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -2707,8 +2752,9 @@ ${prevText}` }] }],
   },
 
   autoGrow(el) {
+    if (!el) return;
     el.style.height = 'auto';
-    el.style.height = Math.min(el.scrollHeight, 132) + 'px';
+    el.style.height = Math.min(el.scrollHeight, 168) + 'px';
     this.syncSendButton();
     if (typeof ConnectorsUI !== 'undefined' && el && el.id === 'chat-input') {
       ConnectorsUI.updateAtMentionMenu(el);
@@ -2749,16 +2795,20 @@ ${prevText}` }] }],
     ];
     const curThinkLbl = (levelDefs.find((lv) => lv.id === curThink) || levelDefs[2]).lbl;
 
+    const freeTierLocked = typeof GeminiAPI !== 'undefined' && GeminiAPI.isFreeTierLocked();
     const presetRows = Object.values(MODEL_PRESETS).map((p) => {
-      const isSelected = !p.isLiveOnly && (p.id === curPreset);
+      const isPaidLocked = freeTierLocked && typeof GeminiAPI !== 'undefined' && GeminiAPI.isPaidPreset(p.id);
+      const isSelected = !p.isLiveOnly && !isPaidLocked && (p.id === curPreset);
       const rightEl = p.isLiveOnly
         ? `<span class="md-start-pill">Start</span>`
-        : (isSelected ? `<i data-lucide="check" class="md-check-icon"></i>` : '');
+        : (isPaidLocked
+            ? `<span class="md-paid-lock-pill">🔒 Paid</span>`
+            : (isSelected ? `<i data-lucide="check" class="md-check-icon"></i>` : ''));
       return `
-        <button type="button" class="md-item ${isSelected ? 'selected' : ''}" onclick="ChatUI.selectModelPreset('${p.id}')">
+        <button type="button" class="md-item ${isSelected ? 'selected' : ''} ${isPaidLocked ? 'is-locked' : ''}" onclick="ChatUI.selectModelPreset('${p.id}')">
           <div class="md-item-text">
             <div class="md-item-title">${MD.escapeHtml(p.label)}</div>
-            <div class="md-item-sub">${MD.escapeHtml(p.desc)}</div>
+            <div class="md-item-sub">${isPaidLocked ? 'Paid API Billing लागते (सध्या Free Key चालू)' : MD.escapeHtml(p.desc)}</div>
           </div>
           ${rightEl}
         </button>
@@ -2829,6 +2879,11 @@ ${prevText}` }] }],
       Store.save();
       App.closeAllSheets();
       this.openLiveVoice();
+      return;
+    }
+    if (typeof GeminiAPI !== 'undefined' && GeminiAPI.isFreeTierLocked() && GeminiAPI.isPaidPreset(p.id)) {
+      App.closeAllSheets();
+      App.toast(`🔒 ${p.shortLabel} साठी Paid Billing लागते — तुमची Free Key सध्या 4 Hydrogen वर चालू आहे.`, 3800);
       return;
     }
     Store.state.api.modelPreset = p.id;
@@ -3637,7 +3692,11 @@ ${prevText}` }] }],
           dataUrl,
           base64: dataUrl.split(',')[1]
         });
-        this.render();
+        if (typeof App !== 'undefined' && App.currentView === 'images') {
+          this.renderSidebarImagesPage();
+        } else {
+          this.render();
+        }
       };
       reader.readAsDataURL(file);
     });

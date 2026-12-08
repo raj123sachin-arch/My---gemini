@@ -1798,6 +1798,7 @@ RULES:
     else bodyHtml = this._renderCustomiseSkills();
 
     pane.innerHTML = `
+      ${(this.gemTab === 'connectors' && typeof ConnectorsUI !== 'undefined' && ConnectorsUI._activeDetailId) ? '' : `
       <header class="top-bar">
         <div class="top-bar-left">
           <button type="button" class="icon-btn" onclick="App.openSidebar()"><i data-lucide="menu"></i></button>
@@ -1814,6 +1815,7 @@ RULES:
           ` : ''}
         </div>
       </header>
+      `}
 
       ${this.customiseSearchOpen ? `
         <div class="cust-search-wrap">
@@ -1829,11 +1831,13 @@ RULES:
         </div>
       ` : ''}
 
+      ${(this.gemTab === 'connectors' && typeof ConnectorsUI !== 'undefined' && ConnectorsUI._activeDetailId) ? '' : `
       <div class="cust-pill-tabs">
         <button type="button" class="cust-pill-tab ${this.gemTab === 'discover' ? 'active' : ''}" onclick="KnowledgeUI.setGemTab('discover')">Discover</button>
         <button type="button" class="cust-pill-tab ${this.gemTab === 'connectors' ? 'active' : ''}" onclick="KnowledgeUI.setGemTab('connectors')">Connectors</button>
         <button type="button" class="cust-pill-tab ${this.gemTab === 'skills' ? 'active' : ''}" onclick="KnowledgeUI.setGemTab('skills')">Skills</button>
       </div>
+      `}
 
       <div class="page-scroll" style="padding-top:6px">
         ${bodyHtml}

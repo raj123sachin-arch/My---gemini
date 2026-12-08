@@ -388,18 +388,23 @@ const SettingsUI = {
           </div>
 
           <div style="border-top:1px solid var(--border-subtle);margin:16px 0 12px;padding-top:14px">
-            <div style="font-size:15px;font-weight:600;margin-bottom:4px">Gemini 4 Official API Models</div>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px">
+              <div style="font-size:15px;font-weight:600">Gemini 4 Official API Models</div>
+              <span style="font-size:11px;font-weight:600;padding:3px 9px;border-radius:999px;background:${Store.state.api.keyTier === 'free' ? 'rgba(129,201,149,0.16)' : (Store.state.api.keyTier === 'paid' ? 'rgba(138,180,248,0.18)' : 'var(--bg-card)')};color:${Store.state.api.keyTier === 'free' ? '#81c995' : (Store.state.api.keyTier === 'paid' ? '#8ab4f8' : 'var(--text-secondary)')}">
+                ${Store.state.api.keyTier === 'free' ? 'Free Key (Hydrogen Active)' : (Store.state.api.keyTier === 'paid' ? 'Paid Key (All Unlocked)' : 'Tier Auto-Detect')}
+              </span>
+            </div>
             <div style="font-size:12px;color:var(--text-secondary);margin-bottom:12px">
-              Neon / Carbon / Argon साठी Paid API Billing लागते; Free Key साठी Hydrogen व 3.8 Live निवडा.
+              Neon / Carbon / Argon साठी Paid API Billing लागते; Free Key वर ते आपोआप लॉक राहतात आणि 4 Hydrogen थेट चालते.
             </div>
 
             <div class="field">
               <label>Default Chat Model ID</label>
               <select id="acc-model-preset" class="select">
-                <option value="neon" ${activeChatPreset === 'neon' ? 'selected' : ''}>Gemini 4 Neon (gemini-4-neon) — Coding &amp; Fast Analysis [Default]</option>
-                <option value="carbon" ${activeChatPreset === 'carbon' ? 'selected' : ''}>Gemini 4 Carbon (gemini-4-carbon) — Deepest Reasoning</option>
-                <option value="argon" ${activeChatPreset === 'argon' ? 'selected' : ''}>Gemini 4 Argon (gemini-4-argon) — Balanced</option>
-                <option value="hydrogen" ${activeChatPreset === 'hydrogen' ? 'selected' : ''}>Gemini 4 Hydrogen (gemini-4-hydrogen) — Everyday Fast (Free/Low Cost)</option>
+                <option value="neon" ${activeChatPreset === 'neon' ? 'selected' : ''} ${Store.state.api.keyTier === 'free' ? 'disabled' : ''}>Gemini 4 Neon (gemini-4-neon) ${Store.state.api.keyTier === 'free' ? '— 🔒 Paid Only' : '— Coding & Fast Analysis'}</option>
+                <option value="carbon" ${activeChatPreset === 'carbon' ? 'selected' : ''} ${Store.state.api.keyTier === 'free' ? 'disabled' : ''}>Gemini 4 Carbon (gemini-4-carbon) ${Store.state.api.keyTier === 'free' ? '— 🔒 Paid Only' : '— Deepest Reasoning'}</option>
+                <option value="argon" ${activeChatPreset === 'argon' ? 'selected' : ''} ${Store.state.api.keyTier === 'free' ? 'disabled' : ''}>Gemini 4 Argon (gemini-4-argon) ${Store.state.api.keyTier === 'free' ? '— 🔒 Paid Only' : '— Balanced'}</option>
+                <option value="hydrogen" ${activeChatPreset === 'hydrogen' ? 'selected' : ''}>Gemini 4 Hydrogen (gemini-4-hydrogen) — Everyday Fast (Free)</option>
               </select>
             </div>
 
@@ -521,8 +526,8 @@ const SettingsUI = {
     Store.state.profile.name = document.getElementById('acc-name')?.value.trim() || 'Personal Workspace';
     Store.state.profile.initial = (document.getElementById('acc-initial')?.value.trim() || Store.state.profile.name[0] || 'S').toUpperCase();
     // Preserve existing masked key if input was left blank!
-    if (k1) Store.state.api.primaryKey = k1;
-    if (k2) Store.state.api.secondaryKey = k2;
+    if (k1) { Store.state.api.primaryKey = k1; Store.state.api.keyTier = 'unknown'; }
+    if (k2) { Store.state.api.secondaryKey = k2; Store.state.api.keyTier = 'unknown'; }
     if (kOai) Store.state.api.openaiKey = kOai;
     if (kAnt) Store.state.api.anthropicKey = kAnt;
     if (kOr) Store.state.api.openRouterKey = kOr;
@@ -580,8 +585,14 @@ const SettingsUI = {
     if (!key) return App.toast('Paste an API key first.');
     App.toast('Testing connection...');
     try {
-      await GeminiAPI.testKey(key);
-      App.toast('Connection OK! API key is valid.');
+      const info = await GeminiAPI.testKey(key);
+      if (info && info.tier === 'free') {
+        App.toast('✓ Free API Key वैध आहे! 4 Hydrogen (Free) सक्रिय केले आहे.', 3800);
+      } else {
+        App.toast('✓ Paid API Key वैध आहे! सर्व Gemini 4 मॉडेल्स अनलॉक आहेत.', 3800);
+      }
+      if (App.currentView === 'settings') this.render('account');
+      if (typeof ChatUI !== 'undefined' && App.currentView === 'chat') ChatUI.render();
     } catch (err) {
       const safeMsg = typeof SecureVault !== 'undefined' ? SecureVault.redactSecrets(err.message) : err.message;
       App.toast(`Key test failed: ${safeMsg}`, 4000);
