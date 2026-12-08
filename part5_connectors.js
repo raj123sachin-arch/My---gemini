@@ -127,7 +127,7 @@ const CONNECTOR_DEFS = [
     handle: '@Gmail',
     name: 'Gmail',
     group: 'workspace',
-    desc: 'Search & summarize your emails using Google OAuth 2.0 (read-only).',
+    desc: 'Search & summarize your emails via Android Apps Script Bridge or OAuth 2.0.',
     needs: 'oauth',
     scope: 'https://www.googleapis.com/auth/gmail.readonly',
     color: '#ea4335',
@@ -160,7 +160,7 @@ const CONNECTOR_DEFS = [
     handle: '@Docs',
     name: 'Google Docs',
     group: 'workspace',
-    desc: 'Read and summarize your Google Docs content via OAuth 2.0.',
+    desc: 'Read and summarize your Google Docs content via Apps Script Bridge or OAuth 2.0.',
     needs: 'oauth',
     scope: 'https://www.googleapis.com/auth/documents.readonly',
     color: '#4c8df6',
@@ -300,7 +300,9 @@ function createDefaultConnectorsState() {
       githubToken: '',
       notionToken: '',
       notionProxyUrl: '',
-      googleOAuthClientId: ''
+      googleOAuthClientId: '',
+      workspaceScriptUrl: '',
+      workspaceScriptSecret: ''
     }
   };
 }
@@ -2191,16 +2193,73 @@ Return the latest available dates, APMC market names, variety (if available), Mi
     };
   },
 
-  /* --- 2. Gmail REST API (OAuth 2.0) --- */
+  /* --- 1Z. Google Apps Script Bridge Helper (Zero-CORS, Android WebView Friendly) --- */
+  _getWorkspaceBridgeConfig() {
+    return {
+      url: ConnectorsStore.getKey('workspaceScriptUrl'),
+      secret: ConnectorsStore.getKey('workspaceScriptSecret')
+    };
+  },
+
+  async _callWorkspaceBridge(action, params = {}) {
+    const cfg = this._getWorkspaceBridgeConfig();
+    if (!cfg.url) return null;
+    if (!/^https:\/\/script\.google\.com\/macros\//i.test(cfg.url)) {
+      throw new Error('Apps Script URL चुकीची आहे — ती https://script.google.com/macros/s/.../exec अशी असावी.');
+    }
+    const res = await fetch(cfg.url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      redirect: 'follow',
+      body: JSON.stringify({
+        action,
+        secret: cfg.secret || '',
+        ...params
+      })
+    });
+    const rawText = await res.text();
+    let json = null;
+    try {
+      json = JSON.parse(rawText);
+    } catch (_) {
+      if (/<html|<!doctype|accounts\.google\.com/i.test(rawText)) {
+        throw new Error('Apps Script ने लॉगिन पेज परत दिले. Deploy करताना "Execute as: Me" आणि "Who has access: Anyone" निवडल्याची खात्री करा.');
+      }
+      throw new Error(`Workspace Bridge invalid response (HTTP ${res.status})`);
+    }
+    if (!res.ok || json.ok === false) {
+      throw new Error(json?.error || `Workspace Bridge error (HTTP ${res.status})`);
+    }
+    return json;
+  },
+
+  /* --- 2. Gmail (Apps Script Bridge OR OAuth 2.0) --- */
   async _execGmail({ query = '', maxResults = 5 }) {
+    const max = Math.min(8, Math.max(1, Number(maxResults) || 5));
+    if (this._getWorkspaceBridgeConfig().url) {
+      const b = await this._callWorkspaceBridge('gmail', { query, maxResults: max });
+      const emails = Array.isArray(b.emails) ? b.emails : [];
+      return {
+        data: { source: 'Apps Script Bridge', query: b.query || query, count: emails.length, emails },
+        cards: emails.slice(0, 4).map((e) => ({
+          type: 'link',
+          source: 'Gmail',
+          icon: 'mail',
+          color: '#ea4335',
+          title: e.subject || '(No subject)',
+          sub: `${String(e.from || '').replace(/<[^>]+>/g, '').trim()} • ${String(e.snippet || '').slice(0, 75)}`,
+          url: e.url || 'https://mail.google.com'
+        }))
+      };
+    }
+
     const token = GoogleAuth.getToken();
     if (!token) {
       return {
-        data: { error: 'Google अकाउंट लॉगिन नाही. Customise → Connectors → Google Workspace मध्ये "Sign in with Google" वर टॅप करा.' },
+        data: { error: 'Google Workspace कनेक्ट नाही. Customise → Connectors → Google Workspace मध्ये "Setup Apps Script" वर टॅप करून लिंक जोडा.' },
         cards: []
       };
     }
-    const max = Math.min(8, Math.max(1, Number(maxResults) || 5));
     const listUrl = `https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=${max}${query ? `&q=${encodeURIComponent(query)}` : ''}`;
     const listRes = await fetch(listUrl, { headers: { Authorization: `Bearer ${token}` } });
     const listJson = await listRes.json();
@@ -2241,16 +2300,33 @@ Return the latest available dates, APMC market names, variety (if available), Mi
     };
   },
 
-  /* --- 3. Google Drive REST API (OAuth 2.0) --- */
+  /* --- 3. Google Drive (Apps Script Bridge OR OAuth 2.0) --- */
   async _execDrive({ query = '', maxResults = 6 }) {
+    const max = Math.min(10, Math.max(1, Number(maxResults) || 6));
+    if (this._getWorkspaceBridgeConfig().url) {
+      const b = await this._callWorkspaceBridge('drive', { query, maxResults: max });
+      const files = Array.isArray(b.files) ? b.files : [];
+      return {
+        data: { source: 'Apps Script Bridge', query, count: files.length, files },
+        cards: files.slice(0, 4).map((f) => ({
+          type: 'link',
+          source: 'Drive',
+          icon: 'hard-drive',
+          color: '#fbbc04',
+          title: f.name || 'Drive File',
+          sub: `Updated ${f.modified || ''}`,
+          url: f.url || 'https://drive.google.com'
+        }))
+      };
+    }
+
     const token = GoogleAuth.getToken();
     if (!token) {
       return {
-        data: { error: 'Google अकाउंट लॉगिन नाही. Connectors → Google Workspace मध्ये "Sign in with Google" करा.' },
+        data: { error: 'Google Workspace कनेक्ट नाही. Connectors → Google Workspace मध्ये "Setup Apps Script" जोडा.' },
         cards: []
       };
     }
-    const max = Math.min(10, Math.max(1, Number(maxResults) || 6));
     const safeQ = String(query || '').replace(/'/g, "\\'");
     const qParam = safeQ ? `name contains '${safeQ}' and trashed = false` : 'trashed = false';
     const url = `https://www.googleapis.com/drive/v3/files?pageSize=${max}&q=${encodeURIComponent(qParam)}&fields=files(id,name,mimeType,modifiedTime,webViewLink)&orderBy=modifiedTime desc`;
@@ -2280,17 +2356,35 @@ Return the latest available dates, APMC market names, variety (if available), Mi
     };
   },
 
-  /* --- 4. Google Calendar REST API (OAuth 2.0) --- */
+  /* --- 4. Google Calendar (Apps Script Bridge OR OAuth 2.0) --- */
   async _execCalendar({ query = '', daysAhead = 7 }) {
+    const days = Math.min(60, Math.max(1, Number(daysAhead) || 7));
+    if (this._getWorkspaceBridgeConfig().url) {
+      const b = await this._callWorkspaceBridge('calendar', { query, daysAhead: days });
+      const events = Array.isArray(b.events) ? b.events : [];
+      return {
+        data: { source: 'Apps Script Bridge', daysAhead: days, count: events.length, events },
+        cards: events.slice(0, 4).map((ev) => ({
+          type: 'link',
+          source: 'Calendar',
+          icon: 'calendar',
+          color: '#4285f4',
+          title: ev.summary || '(Untitled event)',
+          sub: `${String(ev.start || '').replace('T', ' ').slice(0, 16)}${ev.location ? ' • ' + ev.location : ''}`,
+          url: ev.url || 'https://calendar.google.com'
+        }))
+      };
+    }
+
     const token = GoogleAuth.getToken();
     if (!token) {
       return {
-        data: { error: 'Google अकाउंट लॉगिन नाही. Connectors → Google Workspace मध्ये "Sign in with Google" करा.' },
+        data: { error: 'Google Workspace कनेक्ट नाही. Connectors → Google Workspace मध्ये "Setup Apps Script" जोडा.' },
         cards: []
       };
     }
     const now = new Date();
-    const end = new Date(now.getTime() + Math.min(60, Math.max(1, Number(daysAhead) || 7)) * 86400000);
+    const end = new Date(now.getTime() + days * 86400000);
     let url = `https://www.googleapis.com/calendar/v3/calendars/primary/events?singleEvents=true&orderBy=startTime&maxResults=10&timeMin=${encodeURIComponent(now.toISOString())}&timeMax=${encodeURIComponent(end.toISOString())}`;
     if (query) url += `&q=${encodeURIComponent(query)}`;
 
@@ -2307,7 +2401,7 @@ Return the latest available dates, APMC market names, variety (if available), Mi
     }));
 
     return {
-      data: { daysAhead, count: events.length, events },
+      data: { daysAhead: days, count: events.length, events },
       cards: events.slice(0, 4).map((ev) => ({
         type: 'link',
         source: 'Calendar',
@@ -2320,12 +2414,34 @@ Return the latest available dates, APMC market names, variety (if available), Mi
     };
   },
 
-  /* --- 5. Google Docs REST API (OAuth 2.0) --- */
+  /* --- 5. Google Docs (Apps Script Bridge OR OAuth 2.0) --- */
   async _execDocs({ queryOrDocId = '' }) {
+    if (this._getWorkspaceBridgeConfig().url) {
+      const b = await this._callWorkspaceBridge('docs', { queryOrDocId });
+      return {
+        data: {
+          source: 'Apps Script Bridge',
+          id: b.id || '',
+          title: b.title || queryOrDocId,
+          url: b.url || 'https://docs.google.com',
+          excerpt: b.excerpt || ''
+        },
+        cards: [{
+          type: 'link',
+          source: 'Docs',
+          icon: 'file-text',
+          color: '#4c8df6',
+          title: b.title || queryOrDocId,
+          sub: String(b.excerpt || '').slice(0, 85),
+          url: b.url || 'https://docs.google.com'
+        }]
+      };
+    }
+
     const token = GoogleAuth.getToken();
     if (!token) {
       return {
-        data: { error: 'Google अकाउंट लॉगिन नाही. Connectors → Google Workspace मध्ये "Sign in with Google" करा.' },
+        data: { error: 'Google Workspace कनेक्ट नाही. Connectors → Google Workspace मध्ये "Setup Apps Script" जोडा.' },
         cards: []
       };
     }
@@ -3807,6 +3923,7 @@ const ConnectorsUI = {
     const gThird = filterList('thirdparty');
 
     const signedIn = GoogleAuth.isSignedIn();
+    const hasBridgeUrl = Boolean(ConnectorsStore.getKey('workspaceScriptUrl'));
     const hasClientId = Boolean(ConnectorsStore.getKey('googleOAuthClientId'));
     const originHint = window.location.origin || 'https://raj123sachin-arch.github.io';
 
@@ -3815,9 +3932,10 @@ const ConnectorsUI = {
       if (!on) return `<span class="conn-badge off">OFF</span>`;
       if (d.needs === 'none') return `<span class="conn-badge ok">${MD.escapeHtml(d.badge || 'Ready')}</span>`;
       if (d.needs === 'oauth') {
+        if (hasBridgeUrl) return `<span class="conn-badge ok">Apps Script ✓</span>`;
         return signedIn
           ? `<span class="conn-badge ok">Signed in (${GoogleAuth.getRemainingMin()}m)</span>`
-          : `<span class="conn-badge warn">Sign in needed</span>`;
+          : `<span class="conn-badge warn">Setup Bridge</span>`;
       }
       if (d.needs === 'key') {
         return ConnectorsStore.getKey(d.keyField)
@@ -3868,7 +3986,7 @@ const ConnectorsUI = {
             ${d.needs !== 'none' ? `
               <button type="button" class="btn btn-secondary btn-sm" onclick="ConnectorsUI.openConfigModal('${d.id}')">
                 <i data-lucide="${d.needs === 'oauth' ? 'key-round' : 'sliders-horizontal'}" style="width:14px;height:14px"></i>
-                <span>${d.needs === 'oauth' ? 'Workspace OAuth' : (d.needs === 'phone_contacts' ? 'Quick Contacts' : 'Setup Key')}</span>
+                <span>${d.needs === 'oauth' ? 'Workspace Bridge' : (d.needs === 'phone_contacts' ? 'Contacts & Alarm' : 'Setup Key')}</span>
               </button>
             ` : (d.id === 'notebooklm' ? `
               <div style="display:flex;gap:6px;flex-wrap:wrap">
@@ -3900,41 +4018,41 @@ const ConnectorsUI = {
         <div class="conn-grid">${gOpen.map(renderCard).join('')}</div>
       ` : ''}
 
-      ${(gWork.length > 0 || gThird.length > 0) ? `
-        <details class="conn-adv-details">
-          <summary class="conn-adv-summary">
-            <span>Advanced / External Setup (OAuth &amp; Proxy)</span>
-            <span class="conn-adv-sub">Gmail, Drive, Calendar, Docs, Notion</span>
-          </summary>
-          ${gWork.length > 0 ? `
-            <div class="conn-group-label" style="margin-top:14px">Google Workspace (Web OAuth 2.0 — requires Client ID)</div>
-            <div class="conn-oauth-banner">
-              <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
-                <div>
-                  <div style="font-size:14px;font-weight:500;color:var(--text-primary)">
-                    ${signedIn ? '✓ Google Account Connected' : 'Google Account Sign-In (OAuth 2.0)'}
-                  </div>
-                  <div style="font-size:12px;color:var(--text-secondary);margin-top:2px">
-                    ${signedIn
-                      ? `Session active (~${GoogleAuth.getRemainingMin()} min left).`
-                      : `Requires Google OAuth Client ID (works best in desktop/web browser; Android WebView may restrict OAuth popups).`}
-                  </div>
-                </div>
-                <div style="display:flex;gap:8px;flex-wrap:wrap">
-                  <button type="button" class="btn btn-secondary btn-sm" onclick="ConnectorsUI.openWorkspaceOAuthModal()">OAuth ID</button>
-                  ${signedIn
-                    ? `<button type="button" class="btn btn-danger btn-sm" onclick="ConnectorsUI.signOutGoogle()">Disconnect</button>`
-                    : `<button type="button" class="btn btn-primary btn-sm" onclick="ConnectorsUI.signInGoogle()">Sign in</button>`
-                  }
-                </div>
+      ${gWork.length > 0 ? `
+        <div class="conn-group-label" style="margin-top:20px">Google Workspace (Android Apps Script Bridge)</div>
+        <div class="conn-oauth-banner">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+            <div>
+              <div style="font-size:14.5px;font-weight:600;color:var(--text-primary)">
+                ${hasBridgeUrl
+                  ? '✓ Apps Script Bridge Connected'
+                  : (signedIn ? '✓ Google OAuth Connected' : 'Connect Gmail, Drive, Calendar & Docs')}
+              </div>
+              <div style="font-size:12px;color:var(--text-secondary);margin-top:2px">
+                ${hasBridgeUrl
+                  ? 'Android ॲपमध्ये लॉगिन पॉपअपशिवाय थेट चालू — Gmail, Drive, Calendar आणि Docs तयार आहेत.'
+                  : 'Android APK मध्ये OAuth पॉपअप ब्लॉक होतो — मोफत Google Apps Script लिंक जोडून १००% थेट चालवा.'}
               </div>
             </div>
-            <div class="conn-grid">${gWork.map(renderCard).join('')}</div>
-          ` : ''}
-          ${gThird.length > 0 ? `
-            <div class="conn-group-label" style="margin-top:16px">External Proxy Plugins (Requires Token + CORS Proxy)</div>
-            <div class="conn-grid">${gThird.map(renderCard).join('')}</div>
-          ` : ''}
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button type="button" class="btn btn-primary btn-sm" onclick="ConnectorsUI.openWorkspaceBridgeModal()">${hasBridgeUrl ? 'Bridge Settings' : 'Setup Apps Script'}</button>
+              ${hasBridgeUrl
+                ? `<button type="button" class="btn btn-secondary btn-sm" onclick="ConnectorsUI.testWorkspaceBridge()">Test</button>`
+                : `<button type="button" class="btn btn-secondary btn-sm" onclick="ConnectorsUI.openWorkspaceOAuthModal()">Web OAuth</button>`
+              }
+            </div>
+          </div>
+        </div>
+        <div class="conn-grid">${gWork.map(renderCard).join('')}</div>
+      ` : ''}
+
+      ${gThird.length > 0 ? `
+        <details class="conn-adv-details">
+          <summary class="conn-adv-summary">
+            <span>Third-Party Plugins</span>
+            <span class="conn-adv-sub">Notion (External Integration)</span>
+          </summary>
+          <div class="conn-grid" style="margin-top:12px">${gThird.map(renderCard).join('')}</div>
         </details>
       ` : ''}
 
@@ -3975,7 +4093,7 @@ const ConnectorsUI = {
     const d = CONNECTOR_DEFS.find((x) => x.id === id);
     if (!d) return;
     if (d.needs === 'oauth') {
-      this.openWorkspaceOAuthModal();
+      this.openWorkspaceBridgeModal();
       return;
     }
     if (d.needs === 'phone_contacts') {
@@ -4037,6 +4155,107 @@ const ConnectorsUI = {
     if (App.currentView === 'gems') KnowledgeUI.renderGems();
     if (App.currentView === 'settings') SettingsUI.render('connectors');
     App.toast(`${d.name} key काढली`);
+  },
+
+  WORKSPACE_APPS_SCRIPT_CODE: "/**\n * Lavanya AI \u2014 Google Workspace Bridge (v81)\n * 1. Open https://script.google.com -> New project -> paste this code.\n * 2. Change SECRET_TOKEN below to your own private password.\n * 3. Click Deploy -> New deployment -> Web app:\n *    - Execute as: Me\n *    - Who has access: Anyone\n * 4. Authorize Gmail, Drive, Calendar & Docs once, then copy the /exec Web App URL\n *    into Lavanya AI -> Connectors -> Google Workspace -> Setup Apps Script.\n */\n\nconst SECRET_TOKEN = 'CHANGE_THIS_TO_YOUR_SECRET_PIN';\n\nfunction _jsonOut(obj) {\n  return ContentService\n    .createTextOutput(JSON.stringify(obj))\n    .setMimeType(ContentService.MimeType.JSON);\n}\n\nfunction doGet(e) {\n  return _jsonOut({\n    ok: true,\n    service: 'Lavanya Workspace Bridge v81',\n    note: 'Use POST from Lavanya AI app with your Secret Token.'\n  });\n}\n\nfunction doPost(e) {\n  try {\n    const raw = (e && e.postData && e.postData.contents) ? e.postData.contents : '{}';\n    const req = JSON.parse(raw);\n\n    if (SECRET_TOKEN && SECRET_TOKEN !== 'CHANGE_THIS_TO_YOUR_SECRET_PIN') {\n      if (String(req.secret || '').trim() !== String(SECRET_TOKEN).trim()) {\n        return _jsonOut({ ok: false, error: 'Invalid Secret Token (Lavanya \u0906\u0923\u093f Apps Script \u092e\u0927\u0932\u093e Secret \u091c\u0941\u0933\u0924 \u0928\u093e\u0939\u0940).' });\n      }\n    }\n\n    const action = String(req.action || 'ping').toLowerCase();\n\n    if (action === 'ping') {\n      let email = '';\n      try { email = Session.getActiveUser().getEmail() || ''; } catch (_) {}\n      return _jsonOut({\n        ok: true,\n        email: email || 'Google Account',\n        services: ['gmail', 'drive', 'calendar', 'docs']\n      });\n    }\n\n    if (action === 'gmail') {\n      const q = String(req.query || '').trim() || 'in:inbox';\n      const max = Math.min(8, Math.max(1, Number(req.maxResults) || 5));\n      const threads = GmailApp.search(q, 0, max);\n      const emails = [];\n      for (let i = 0; i < threads.length; i++) {\n        const msgs = threads[i].getMessages();\n        const m = msgs[msgs.length - 1];\n        const id = m.getId();\n        let bodySnippet = '';\n        try {\n          bodySnippet = String(m.getPlainBody() || '').replace(/\\s+/g, ' ').trim().slice(0, 220);\n        } catch (_) {}\n        emails.push({\n          id: id,\n          subject: m.getSubject() || '(No subject)',\n          from: m.getFrom() || '',\n          date: m.getDate() ? m.getDate().toISOString() : '',\n          snippet: bodySnippet,\n          url: 'https://mail.google.com/mail/u/0/#inbox/' + threads[i].getId()\n        });\n      }\n      return _jsonOut({ ok: true, query: q, count: emails.length, emails: emails });\n    }\n\n    if (action === 'drive') {\n      const q = String(req.query || '').trim();\n      const max = Math.min(10, Math.max(1, Number(req.maxResults) || 6));\n      const safeQ = q.replace(/\\\\/g, '\\\\\\\\').replace(/'/g, \"\\\\'\");\n      const iter = safeQ\n        ? DriveApp.searchFiles(\"title contains '\" + safeQ + \"' and trashed = false\")\n        : DriveApp.getFiles();\n      const files = [];\n      while (iter.hasNext() && files.length < max) {\n        const f = iter.next();\n        if (f.isTrashed()) continue;\n        files.push({\n          id: f.getId(),\n          name: f.getName(),\n          mimeType: f.getMimeType(),\n          modified: f.getLastUpdated() ? f.getLastUpdated().toISOString().slice(0, 10) : '',\n          url: f.getUrl()\n        });\n      }\n      return _jsonOut({ ok: true, query: q, count: files.length, files: files });\n    }\n\n    if (action === 'calendar') {\n      const q = String(req.query || '').trim();\n      const daysAhead = Math.min(60, Math.max(1, Number(req.daysAhead) || 7));\n      const now = new Date();\n      const end = new Date(now.getTime() + daysAhead * 86400000);\n      const cal = CalendarApp.getDefaultCalendar();\n      const list = q ? cal.getEvents(now, end, { search: q }) : cal.getEvents(now, end);\n      const events = list.slice(0, 12).map(function (ev) {\n        return {\n          summary: ev.getTitle() || '(Untitled event)',\n          start: ev.getStartTime() ? ev.getStartTime().toISOString() : '',\n          end: ev.getEndTime() ? ev.getEndTime().toISOString() : '',\n          location: ev.getLocation() || '',\n          url: 'https://calendar.google.com'\n        };\n      });\n      return _jsonOut({ ok: true, daysAhead: daysAhead, count: events.length, events: events });\n    }\n\n    if (action === 'docs') {\n      const rawRef = String(req.queryOrDocId || '').trim();\n      if (!rawRef) return _jsonOut({ ok: false, error: 'Google Doc \u091a\u0947 \u0928\u093e\u0935 \u0915\u093f\u0902\u0935\u093e ID \u0926\u094d\u092f\u093e.' });\n\n      let docId = rawRef;\n      const urlMatch = rawRef.match(/\\/document\\/d\\/([a-zA-Z0-9_-]{20,})/);\n      if (urlMatch) docId = urlMatch[1];\n\n      if (!/^[a-zA-Z0-9_-]{25,}$/.test(docId)) {\n        const safeQ = rawRef.replace(/\\\\/g, '\\\\\\\\').replace(/'/g, \"\\\\'\");\n        const iter = DriveApp.searchFiles(\n          \"mimeType = 'application/vnd.google-apps.document' and title contains '\" + safeQ + \"' and trashed = false\"\n        );\n        if (!iter.hasNext()) {\n          return _jsonOut({ ok: false, error: '\"' + rawRef + '\" \u0928\u093e\u0935\u093e\u091a\u0947 Google Doc \u0938\u093e\u092a\u0921\u0932\u0947 \u0928\u093e\u0939\u0940.' });\n        }\n        docId = iter.next().getId();\n      }\n\n      const doc = DocumentApp.openById(docId);\n      const text = String(doc.getBody().getText() || '').trim().slice(0, 12000);\n      return _jsonOut({\n        ok: true,\n        id: docId,\n        title: doc.getName(),\n        url: 'https://docs.google.com/document/d/' + docId + '/edit',\n        excerpt: text\n      });\n    }\n\n    return _jsonOut({ ok: false, error: 'Unknown action: ' + action });\n  } catch (err) {\n    return _jsonOut({ ok: false, error: String(err && err.message ? err.message : err) });\n  }\n}\n",
+
+  openWorkspaceBridgeModal() {
+    const curUrl = ConnectorsStore.getKey('workspaceScriptUrl');
+    const curSec = ConnectorsStore.getKey('workspaceScriptSecret');
+    const secMask = curSec ? (typeof SecureVault !== 'undefined' ? SecureVault.maskLast4(curSec) : '••••') : '';
+    App.openModal('Google Workspace — Apps Script Bridge', `
+      <div style="font-size:12.8px;color:var(--text-secondary);line-height:1.55;margin-bottom:12px">
+        Android APK मध्ये कोणतेही OAuth लॉगिन पॉपअप न येता <strong>Gmail, Drive, Calendar आणि Docs</strong> चालवण्यासाठी हा १-वेळचा मोफत सेटअप करा:
+        <ol style="margin:6px 0 0 18px;padding:0">
+          <li>खालील <strong>Copy Script Code</strong> दाबा व <a href="https://script.google.com/home/start" target="_blank" rel="noopener noreferrer" style="color:var(--accent)">script.google.com</a> वर नवीन प्रोजेक्टमध्ये पेस्ट करा.</li>
+          <li>कोडमधील <code>SECRET_TOKEN</code> च्या जागी तुमचा गुप्त पासवर्ड टाका.</li>
+          <li><strong>Deploy → New deployment → Web app</strong> निवडा (<em>Execute as: Me</em>, <em>Who has access: Anyone</em>) आणि एकदा परवानगी द्या.</li>
+          <li>मिळालेली <code>/exec</code> लिंक आणि तुमचा पासवर्ड खाली सेव्ह करा.</li>
+        </ol>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
+        <button type="button" class="btn btn-secondary btn-sm" onclick="ConnectorsUI.copyWorkspaceAppsScript()">📋 Copy Script Code</button>
+        <a class="btn btn-secondary btn-sm" href="https://script.google.com/home/start" target="_blank" rel="noopener noreferrer" style="text-decoration:none">Open script.google.com ↗</a>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="ConnectorsUI.openWorkspaceOAuthModal()">Web OAuth</button>
+      </div>
+      <div class="field">
+        <label>Google Apps Script Web App URL (<code>.../exec</code>)</label>
+        <input id="ws-bridge-url" class="input" type="url" autocomplete="off" placeholder="https://script.google.com/macros/s/AKfycb.../exec" value="${MD.escapeHtml(curUrl)}" />
+      </div>
+      <div class="field">
+        <label style="display:flex;justify-content:space-between;align-items:center">
+          <span>Secret Token (पासवर्ड)</span>
+          ${curSec ? `<span style="font-size:11.5px;color:#81c995;font-weight:600">✓ सेव्ह (${MD.escapeHtml(secMask)})</span>` : ''}
+        </label>
+        <input id="ws-bridge-secret" class="input" type="password" autocomplete="off" placeholder="${curSec ? 'सेव्ह आहे — बदलण्यासाठी नवा टाका' : 'स्क्रिप्टमधील SECRET_TOKEN इथे टाका'}" value="" />
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+        <button type="button" class="btn btn-primary" style="flex:1" onclick="ConnectorsUI.saveWorkspaceBridge(true)">Save &amp; Test</button>
+        <button type="button" class="btn btn-secondary" onclick="ConnectorsUI.saveWorkspaceBridge(false)">Save</button>
+        ${curUrl ? `<button type="button" class="btn btn-danger" onclick="ConnectorsUI.clearWorkspaceBridge()">Clear</button>` : ''}
+      </div>
+    `);
+  },
+
+  async copyWorkspaceAppsScript() {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(this.WORKSPACE_APPS_SCRIPT_CODE);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = this.WORKSPACE_APPS_SCRIPT_CODE;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        ta.remove();
+      }
+      App.toast('✓ Apps Script कोड कॉपी झाला! script.google.com वर पेस्ट करा.', 3200);
+    } catch (_) {
+      App.toast('कॉपी करताना अडचण — zip मधील LavanyaWorkspaceBridge.gs वापरा.', 3500);
+    }
+  },
+
+  async saveWorkspaceBridge(andTest = true) {
+    const urlVal = (document.getElementById('ws-bridge-url')?.value || '').trim();
+    const secVal = (document.getElementById('ws-bridge-secret')?.value || '').trim();
+    if (!urlVal) return App.toast('आधी Apps Script Web App URL टाका.');
+    if (!/^https:\/\/script\.google\.com\/macros\//i.test(urlVal)) {
+      return App.toast('लिंक https://script.google.com/macros/s/.../exec अशी असावी.', 3500);
+    }
+    if (typeof SecureVault !== 'undefined' && !SecureVault.canStoreSecretsSafely()) {
+      return App.toast('⚠️ Android Keystore उपलब्ध नाही — सेव्ह केले नाही.');
+    }
+    ConnectorsStore.setKey('workspaceScriptUrl', urlVal);
+    if (secVal) ConnectorsStore.setKey('workspaceScriptSecret', secVal);
+    ['gmail', 'drive', 'calendar', 'docs'].forEach((id) => ConnectorsStore.setEnabled(id, true));
+    App.closeModal();
+    if (App.currentView === 'gems') KnowledgeUI.renderGems();
+    if (App.currentView === 'settings') SettingsUI.render('connectors');
+    if (andTest) {
+      await this.testWorkspaceBridge();
+    } else {
+      App.toast('✓ Google Workspace Bridge सेव्ह झाले!');
+    }
+  },
+
+  async testWorkspaceBridge() {
+    App.toast('Google Workspace तपासत आहे...');
+    try {
+      const res = await ConnectorsEngine._callWorkspaceBridge('ping', {});
+      const who = res?.email ? ` (${res.email})` : '';
+      App.toast(`✓ कनेक्शन यशस्वी${who}! @Gmail @Drive @Calendar @Docs तयार आहेत.`, 4000);
+    } catch (err) {
+      App.toast(`Bridge एरर: ${err.message}`, 5000);
+    }
+  },
+
+  clearWorkspaceBridge() {
+    ConnectorsStore.setKey('workspaceScriptUrl', '');
+    ConnectorsStore.setKey('workspaceScriptSecret', '');
+    App.closeModal();
+    if (App.currentView === 'gems') KnowledgeUI.renderGems();
+    if (App.currentView === 'settings') SettingsUI.render('connectors');
+    App.toast('Apps Script Bridge काढले');
   },
 
   openWorkspaceOAuthModal() {
