@@ -6138,3 +6138,619 @@ html, body {
 .user-edit-btn:active {
   opacity: 0.78;
 }
+
+
+/* ============================================================================
+   v87 GEMINI-GRADE SETTINGS, ACCOUNT SHEET, USAGE LIMITS, VOICE & LANGUAGES
+   ============================================================================ */
+.gem-set-topbar {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  padding: 6px 10px !important;
+  border-bottom: none !important;
+  background: var(--bg-pure) !important;
+}
+.gem-set-title {
+  font-size: 18px;
+  font-weight: 500;
+  color: var(--text-primary);
+  text-align: center;
+}
+.gem-set-top-right {
+  min-width: 40px;
+  display: flex;
+  justify-content: flex-end;
+}
+.gem-set-scroll {
+  padding: 6px 16px 40px !important;
+}
+.gem-set-sec {
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  margin: 20px 6px 10px;
+}
+.gem-set-group {
+  background: #141518;
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  border-radius: 22px;
+  overflow: hidden;
+}
+[data-theme="light"] .gem-set-group {
+  background: #f4f6fa;
+  border-color: rgba(0, 0, 0, 0.06);
+}
+.gem-set-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 16px 18px;
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  color: var(--text-primary);
+  font-size: 16px;
+  font-weight: 400;
+  text-align: left;
+  cursor: pointer;
+}
+[data-theme="light"] .gem-set-row {
+  border-bottom-color: rgba(0, 0, 0, 0.06);
+}
+.gem-set-row:last-child {
+  border-bottom: none;
+}
+.gem-set-row:active {
+  background: rgba(255, 255, 255, 0.05);
+}
+.gem-set-row-tall {
+  padding: 16px 18px;
+  align-items: center;
+}
+.gem-set-row-left {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+  flex: 1;
+}
+.gem-set-row-left svg {
+  width: 21px;
+  height: 21px;
+  color: var(--text-primary);
+  opacity: 0.9;
+  flex-shrink: 0;
+}
+.gem-set-chev {
+  width: 18px;
+  height: 18px;
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+.gem-set-val {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14.5px;
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+.gem-set-val svg {
+  width: 16px;
+  height: 16px;
+}
+.gem-row-title {
+  font-size: 16px;
+  font-weight: 400;
+  color: var(--text-primary);
+  line-height: 1.35;
+}
+.gem-row-sub {
+  font-size: 13.5px;
+  color: var(--text-secondary);
+  margin-top: 3px;
+  line-height: 1.4;
+}
+
+/* Account Card & Sheet */
+.gem-acc-card {
+  background: #141518;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 26px;
+  overflow: hidden;
+  margin-bottom: 12px;
+}
+[data-theme="light"] .gem-acc-card {
+  background: #f4f6fa;
+  border-color: rgba(0, 0, 0, 0.07);
+}
+.gem-acc-hero {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px;
+}
+.gem-acc-avatar-wrap {
+  position: relative;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  padding: 3px;
+  background: conic-gradient(#4285f4, #34a853, #fbbc05, #ea4335, #4285f4);
+  flex-shrink: 0;
+  cursor: pointer;
+}
+.gem-acc-avatar {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  color: #fff;
+  font-size: 22px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid #141518;
+}
+.gem-acc-edit-dot {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #282a2f;
+  border: 1.5px solid #141518;
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.gem-acc-edit-dot svg { width: 11px; height: 11px; }
+.gem-acc-meta { flex: 1; min-width: 0; cursor: pointer; }
+.gem-acc-name { font-size: 18px; font-weight: 600; color: var(--text-primary); line-height: 1.25; }
+.gem-acc-email { font-size: 13px; color: var(--text-secondary); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gem-acc-tier-pill {
+  display: inline-block;
+  margin-top: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: rgba(138, 180, 248, 0.2);
+  color: #a8c7fa;
+  border: 1px solid rgba(138, 180, 248, 0.35);
+}
+.gem-acc-tier-pill.free { background: rgba(129, 201, 149, 0.16); color: #81c995; border-color: rgba(129, 201, 149, 0.32); }
+.gem-acc-tier-pill.warn { background: rgba(253, 214, 99, 0.16); color: #fdd663; border-color: rgba(253, 214, 99, 0.3); }
+.gem-acc-chev-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-primary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.gem-acc-expand {
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+.gem-acc-exp-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 18px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  text-align: left;
+  color: var(--text-primary);
+}
+.gem-acc-exp-row:last-child { border-bottom: none; }
+.gem-acc-mini-av {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: #7c4dff;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.gem-acc-mini-ic {
+  width: 32px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-primary);
+  flex-shrink: 0;
+}
+.gem-acc-exp-title { font-size: 15px; font-weight: 500; }
+.gem-acc-exp-sub { font-size: 12.5px; color: var(--text-secondary); }
+.gem-acc-pill-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 15px 18px;
+  border-radius: 22px;
+  background: #141518;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  color: var(--text-primary);
+  font-size: 15.5px;
+  font-weight: 500;
+}
+[data-theme="light"] .gem-acc-pill-btn { background: #f4f6fa; border-color: rgba(0, 0, 0, 0.07); }
+.gem-acc-foot-note { text-align: center; font-size: 12px; color: var(--text-muted); margin-top: 18px; }
+
+/* Usage Limits & API Key Highlight */
+.gem-big-title { font-size: 28px; font-weight: 400; color: var(--text-primary); margin: 0; letter-spacing: -0.02em; }
+.gem-big-sub { font-size: 14.5px; color: var(--text-secondary); line-height: 1.5; margin: 10px 0 0; }
+.gem-usage-updated { font-size: 13px; color: var(--text-secondary); margin: 14px 0 12px; }
+.gem-usage-badge {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 3px 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.09);
+  color: var(--text-secondary);
+}
+.gem-usage-badge.free { background: rgba(129, 201, 149, 0.16); color: #81c995; }
+.gem-usage-badge.pro { background: rgba(138, 180, 248, 0.2); color: #a8c7fa; }
+.gem-usage-badge.warn { background: rgba(253, 214, 99, 0.18); color: #fdd663; }
+.gem-usage-card-row {
+  padding: 16px 18px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+.gem-usage-card-row:last-child { border-bottom: none; }
+.gem-usage-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.gem-usage-lbl { font-size: 15.5px; font-weight: 600; color: var(--text-primary); }
+.gem-usage-pct { font-size: 15px; font-weight: 500; color: var(--text-primary); white-space: nowrap; }
+.gem-white-track {
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+  margin: 12px 0 10px;
+}
+[data-theme="light"] .gem-white-track { background: rgba(0, 0, 0, 0.1); }
+.gem-white-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: #f1f3f4;
+  min-width: 6px;
+}
+[data-theme="light"] .gem-white-fill { background: #1a73e8; }
+.gem-usage-foot { font-size: 13px; color: var(--text-secondary); }
+.gem-api-highlight-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 18px;
+  border-radius: 22px;
+  background: #141518;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+[data-theme="light"] .gem-api-highlight-card { background: #f4f6fa; border-color: rgba(0, 0, 0, 0.1); }
+.gem-api-hl-title { font-size: 15px; font-weight: 600; color: var(--text-primary); }
+.gem-api-hl-sub { font-size: 13px; color: #81c995; margin-top: 3px; }
+.gem-blue-pill-btn {
+  padding: 10px 20px;
+  border-radius: 999px;
+  background: #2548a8;
+  color: #e8f0fe;
+  font-size: 14.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+[data-theme="light"] .gem-blue-pill-btn { background: #1a73e8; color: #fff; }
+.gem-ghost-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: var(--text-primary);
+  font-size: 13.5px;
+  font-weight: 500;
+}
+.gem-ghost-pill-btn.primary { background: #a8c7fa; color: #062e6f; border-color: transparent; font-weight: 600; }
+.gem-model-tag {
+  font-size: 11.5px;
+  font-weight: 500;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(129, 201, 149, 0.14);
+  color: #81c995;
+}
+.gem-inline-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+}
+.gem-adv-details summary {
+  font-size: 13.5px;
+  font-weight: 500;
+  color: #a8c7fa;
+  cursor: pointer;
+}
+
+/* Personal Intelligence Blue Icon-Box Cards */
+.gem-pi-heading { font-size: 17px; font-weight: 500; color: var(--text-primary); margin: 4px 4px 14px; }
+.gem-pi-card {
+  width: 100%;
+  display: block;
+  text-align: left;
+  background: #1b1c1f;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 22px;
+  padding: 18px;
+  margin-bottom: 12px;
+}
+[data-theme="light"] .gem-pi-card { background: #f4f6fa; border-color: rgba(0, 0, 0, 0.07); }
+.gem-pi-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+.gem-pi-icon-box {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: rgba(66, 133, 244, 0.18);
+  color: #a8c7fa;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+[data-theme="light"] .gem-pi-icon-box { background: rgba(26, 115, 232, 0.12); color: #1a73e8; }
+.gem-pi-title { font-size: 19px; font-weight: 500; color: var(--text-primary); margin-bottom: 6px; }
+.gem-pi-desc { font-size: 14px; color: var(--text-secondary); line-height: 1.5; }
+.gem-pi-sub-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 13.5px;
+  color: var(--text-primary);
+}
+.gem-pi-link {
+  margin-top: 10px;
+  font-size: 13.5px;
+  color: #a8c7fa;
+  text-decoration: underline;
+  text-align: left;
+}
+
+/* Instructions & Memory Summary */
+.gem-inst-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 15px 16px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+.gem-inst-row:last-child { border-bottom: none; }
+.gem-inst-text { flex: 1; font-size: 14.5px; line-height: 1.55; color: var(--text-primary); white-space: pre-wrap; }
+.gem-mem-section { margin-bottom: 22px; }
+.gem-mem-cat { font-size: 17px; font-weight: 600; color: var(--text-primary); margin-bottom: 10px; }
+.gem-mem-bullets { display: flex; flex-direction: column; gap: 10px; }
+.gem-mem-row { display: flex; align-items: flex-start; gap: 10px; }
+.gem-mem-dot { color: var(--text-secondary); font-size: 18px; line-height: 1.3; }
+.gem-mem-txt { flex: 1; font-size: 15px; line-height: 1.55; color: var(--text-primary); cursor: pointer; }
+.gem-mem-floating-dock {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 10px 16px calc(16px + env(safe-area-inset-bottom));
+  background: linear-gradient(to top, var(--bg-pure) 70%, transparent);
+  z-index: 20;
+}
+.gem-mem-capsule {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px 8px 18px;
+  border-radius: 999px;
+  background: #1d1e22;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+[data-theme="light"] .gem-mem-capsule { background: #f0f4f9; border-color: rgba(0, 0, 0, 0.1); }
+.gem-mem-input { flex: 1; min-width: 0; background: transparent; border: none; outline: none; font-size: 16px; color: var(--text-primary); }
+
+/* Task Memory */
+.gem-tm-title { font-size: 20px; font-weight: 500; margin: 4px 4px 6px; }
+.gem-tm-sub { font-size: 13.5px; color: var(--text-secondary); margin: 0 4px 12px; line-height: 1.5; }
+.gem-inline-link { color: #a8c7fa; text-decoration: underline; font-size: inherit; }
+.gem-tm-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.gem-tm-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 16px;
+  background: #141518;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  text-align: left;
+}
+[data-theme="light"] .gem-tm-item { background: #f4f6fa; border-color: rgba(0, 0, 0, 0.06); }
+.gem-tm-ic {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.07);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.gem-tm-ic svg { width: 16px; height: 16px; color: var(--text-secondary); }
+.gem-tm-name { font-size: 14px; font-weight: 600; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gem-tm-desc { font-size: 12px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+
+/* Voice Picker & Languages */
+.gem-voice-list { display: flex; flex-direction: column; gap: 8px; }
+.gem-voice-pill {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 22px;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-secondary);
+  text-align: left;
+  transition: background 0.16s ease;
+}
+.gem-voice-pill.active {
+  background: #1f3374;
+  color: #e8f0fe;
+}
+[data-theme="light"] .gem-voice-pill.active { background: #d3e3fd; color: #062e6f; }
+.gem-voice-name { font-size: 24px; font-weight: 400; }
+.gem-voice-new {
+  font-size: 12px;
+  font-weight: 500;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text-secondary);
+}
+.gem-voice-footer {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 14px 20px calc(18px + env(safe-area-inset-bottom));
+  background: linear-gradient(to top, var(--bg-pure) 82%, transparent);
+  z-index: 20;
+}
+.gem-voice-sample-txt { font-size: 15px; line-height: 1.5; color: var(--text-primary); margin-bottom: 16px; }
+.gem-voice-btns { display: flex; align-items: center; justify-content: center; gap: 22px; }
+.gem-voice-cancel { font-size: 15px; font-weight: 500; color: var(--text-primary); padding: 10px 18px; }
+.gem-voice-confirm {
+  padding: 11px 28px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  color: var(--text-secondary);
+  font-size: 15px;
+  font-weight: 600;
+}
+.gem-voice-confirm.ready { background: #2c4ec7; color: #ffffff; }
+.gem-lang-sec-lbl { font-size: 13.5px; font-weight: 600; color: #a8c7fa; margin: 4px 4px 10px; }
+.gem-lang-row-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 6px;
+  color: var(--text-primary);
+  font-size: 16px;
+}
+.gem-lang-list { display: flex; flex-direction: column; gap: 4px; }
+.gem-lang-opt {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 15px 16px;
+  border-radius: 14px;
+  color: var(--text-primary);
+  font-size: 16px;
+  text-align: left;
+}
+.gem-lang-opt.active { background: #a8c7fa; color: #062e6f; font-weight: 600; }
+.gem-lang-opt.active svg { color: #062e6f !important; }
+
+/* Browser Radio & Danger Card */
+.gem-radio-row {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 16px 18px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  text-align: left;
+}
+.gem-radio-row:last-child { border-bottom: none; }
+.gem-radio-dot {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 2px solid var(--text-secondary);
+  margin-top: 2px;
+  flex-shrink: 0;
+  position: relative;
+}
+.gem-radio-dot.checked { border-color: var(--text-primary); }
+.gem-radio-dot.checked::after {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  border-radius: 50%;
+  background: var(--text-primary);
+}
+.gem-danger-card-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 18px;
+  border-radius: 22px;
+  background: #141518;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  color: #f28b82;
+  font-size: 16px;
+  font-weight: 500;
+}
+[data-theme="light"] .gem-danger-card-btn { background: #fce8e6; color: #c5221f; }
+
+/* Import Memory Numbered Steps */
+.gem-step-head { display: flex; align-items: center; gap: 12px; font-size: 15px; font-weight: 500; color: var(--text-primary); margin-bottom: 10px; }
+.gem-step-num {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.gem-import-box {
+  background: #141518;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 18px;
+  padding: 14px;
+}
+[data-theme="light"] .gem-import-box { background: #f4f6fa; border-color: rgba(0, 0, 0, 0.1); }
+.gem-import-prompt-txt { font-size: 13.5px; color: var(--text-secondary); line-height: 1.5; }
+.gem-import-ta {
+  width: 100%;
+  min-height: 96px;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 15px;
+  resize: vertical;
+}

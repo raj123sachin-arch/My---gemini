@@ -1657,9 +1657,10 @@ const ConnectorsEngine = {
       };
     }
 
-    // 3. Smart Auto-Trigger for @WebReader when user pastes a direct webpage URL
+    // 3. Smart Auto-Trigger for @WebReader respecting Settings -> Browser preferences
+    const brCfg = Store.state.settings?.browser || { mode: 'smart', permission: 'auto' };
     const urls = this.extractUrls(raw).filter((u) => !/(youtube\.com|youtu\.be|github\.com)/i.test(u));
-    if (urls.length > 0 && ConnectorsStore.isEnabled('webreader')) {
+    if (urls.length > 0 && ConnectorsStore.isEnabled('webreader') && brCfg.mode !== 'chrome' && brCfg.permission !== 'manual') {
       return { mode: 'web_reader', declarations: [], forced: ['webreader'], urls };
     }
 

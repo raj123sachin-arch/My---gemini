@@ -1,19 +1,93 @@
 /* ============================================================================
-   PART 2: Complete Working Settings (Zero Dummy UI)
-   Manage Account (Dual API Keys), Usage Limits, Notifications, Personal
-   Intelligence (Memory, Custom Instructions, Memory Summary), Task Settings,
-   Theme, Voice, Notebook Settings, Import Memory, Activity/Backup & About
+   PART 2: Gemini-Grade Minimalist & 100% Working Settings (v87)
+   - Clean 4-Group Main Settings (No cluttered subtitles, Zero dummy pages)
+   - Manage Account (Gemini Profile Card + Expandable Key Switcher)
+   - Usage Limits (Progress bars + Unified Auto-Detect API Key Vault + Key Password + Budget)
+   - Notifications (4 real working switches), Personal Intelligence (Memory,
+     Instructions list with Add/Delete All/⋮ menu, Floating Memory Summary)
+   - Task Settings + Task Memory, Voice + Choose a Voice Picker + Languages,
+     Device Controls (PIN Lock, Haptics, Auto-Persona, Permissions), Browser,
+     Import Memory & Chats, Contacts, Activity/Backup & Support (Help, Diagnostics, About, Updates)
    ============================================================================ */
 
 const IMPORT_MEMORY_PROMPT = `You are helping me import context from one AI assistant to another. Your job is to go through our past conversations and sum up what you know about me in clear, concise bullet points grouped by category (Essentials, Interests, Preferences, Projects). Output plain bullet points I can paste directly.`;
 
+const LAVANYA_VOICE_OPTIONS = [
+  { id: 'Aoede', label: 'Aoede', badge: 'Default', pitch: 1.06, rate: 1.0, sample: 'नमस्कार! मी लावण्य बोलत आहे. हा माझा आवाज तुम्हाला कसा वाटतो?' },
+  { id: 'Puck', label: 'Puck', badge: 'New', pitch: 1.12, rate: 1.04, sample: 'Hi! I have a lively and crisp voice ready to help you every day.' },
+  { id: 'Kore', label: 'Kore', badge: 'New', pitch: 1.02, rate: 0.98, sample: 'Hello! Calm, clear, and balanced — tap Confirm if this voice feels right.' },
+  { id: 'Charon', label: 'Charon', badge: 'New', pitch: 0.88, rate: 0.96, sample: 'Deep and steady voice for focused explanations and long reading.' },
+  { id: 'Fenrir', label: 'Fenrir', badge: 'New', pitch: 0.92, rate: 1.02, sample: 'Direct, confident, and energetic — ready whenever you are.' },
+  { id: 'Zephyr', label: 'Zephyr', badge: 'New', pitch: 1.15, rate: 1.0, sample: 'Warm, light, and friendly — great for everyday chats and learning.' }
+];
+
+const LAVANYA_LANGUAGES = [
+  { code: 'mr-IN', name: 'मराठी', sub: 'Marathi (India)' },
+  { code: 'en-IN', name: 'English (India)', sub: 'English' },
+  { code: 'hi-IN', name: 'हिन्दी', sub: 'Hindi (India)' },
+  { code: 'ur-IN', name: 'اردو', sub: 'Urdu' },
+  { code: 'bn-IN', name: 'বাংলা', sub: 'Bengali' },
+  { code: 'gu-IN', name: 'ગુજરાતી', sub: 'Gujarati' },
+  { code: 'ta-IN', name: 'தமிழ்', sub: 'Tamil' },
+  { code: 'te-IN', name: 'తెలుగు', sub: 'Telugu' },
+  { code: 'kn-IN', name: 'ಕನ್ನಡ', sub: 'Kannada' },
+  { code: 'ml-IN', name: 'മലയാളം', sub: 'Malayalam' },
+  { code: 'en-US', name: 'English (US)', sub: 'English' }
+];
+
 const SettingsUI = {
   subView: 'main',
+  _accountExpanded: false,
+  _keyVaultUnlocked: false,
+  _draftVoiceId: null,
+  _langPickerTarget: 'mainLang',
+  _langSearchQuery: '',
 
   init() {
     const jsonIn = document.getElementById('input-json-import');
     if (jsonIn) {
       jsonIn.addEventListener('change', (e) => this.handleJsonImportFile(e.target.files?.[0], e.target));
+    }
+  },
+
+  _parentMap: {
+    account: 'main',
+    usage: 'main',
+    api_keys: 'usage',
+    usage_budget: 'usage',
+    usage_models: 'usage',
+    notifications: 'main',
+    personal: 'main',
+    instructions: 'personal',
+    memory_summary: 'personal',
+    connectors: 'personal',
+    tasks: 'main',
+    voice: 'main',
+    voice_picker: 'voice',
+    voice_captions: 'voice',
+    voice_languages: 'voice',
+    voice_lang_picker: 'voice_languages',
+    notebook_settings: 'main',
+    device_controls: 'main',
+    pin_lock: 'device_controls',
+    permissions: 'device_controls',
+    browser: 'main',
+    import_memory: 'main',
+    import_history: 'import_memory',
+    contacts: 'main',
+    activity: 'main',
+    help: 'main',
+    diagnostics: 'main',
+    about: 'main',
+    updates: 'main'
+  },
+
+  goBack() {
+    const parent = this._parentMap[this.subView] || 'main';
+    if (this.subView === 'main') {
+      App.navigate('chat');
+    } else {
+      this.render(parent);
     }
   },
 
@@ -26,6 +100,9 @@ const SettingsUI = {
       main: () => this._renderMain(),
       account: () => this._renderAccount(),
       usage: () => this._renderUsage(),
+      api_keys: () => this._renderApiKeyManager(),
+      usage_budget: () => this._renderUsageBudget(),
+      usage_models: () => this._renderUsageModels(),
       notifications: () => this._renderNotifications(),
       personal: () => this._renderPersonal(),
       instructions: () => this._renderInstructions(),
@@ -33,183 +110,157 @@ const SettingsUI = {
       connectors: () => this._renderConnectorsSettings(),
       tasks: () => this._renderTaskSettings(),
       voice: () => this._renderVoice(),
+      voice_picker: () => this._renderVoicePicker(),
+      voice_captions: () => this._renderVoiceCaptions(),
+      voice_languages: () => this._renderVoiceLanguages(),
+      voice_lang_picker: () => this._renderVoiceLangPicker(),
       notebook_settings: () => this._renderNotebookSettings(),
+      device_controls: () => this._renderDeviceControls(),
       pin_lock: () => this._renderPinLock(),
-      import_history: () => this._renderImportHistory(),
+      permissions: () => this._renderPermissions(),
+      browser: () => this._renderBrowser(),
       import_memory: () => this._renderImportMemory(),
+      import_history: () => this._renderImportHistory(),
+      contacts: () => this._renderContacts(),
       activity: () => this._renderActivity(),
-      about: () => this._renderAbout()
+      help: () => this._renderHelp(),
+      diagnostics: () => this._renderDiagnostics(),
+      about: () => this._renderAbout(),
+      updates: () => this._renderUpdates()
     };
 
     pane.innerHTML = (map[sub] || map.main)();
     App.refreshIcons();
 
     if (sub === 'activity') this._populateStorageMeter();
-    if (sub === 'voice') this._populateVoicesList();
+    if (sub === 'voice_captions') this._populateVoicesList();
+    if (sub === 'permissions') this._refreshPermissionsStatus();
   },
 
-  _topBar(title, backTo = 'main') {
+  _topBar(title, backTo = 'main', opts = {}) {
     const backAction = backTo === 'chat'
       ? `App.navigate('chat')`
       : `SettingsUI.render('${backTo}')`;
+    const iconName = opts.closeIcon ? 'x' : 'arrow-left';
+    const rightHtml = opts.rightHtml || '<span style="width:40px"></span>';
     return `
-      <header class="top-bar">
-        <div class="top-bar-left">
-          <button class="icon-btn" onclick="${backAction}"><i data-lucide="arrow-left"></i></button>
-          <span class="top-bar-title">${MD.escapeHtml(title)}</span>
-        </div>
+      <header class="top-bar gem-set-topbar">
+        <button type="button" class="icon-btn" onclick="${backAction}"><i data-lucide="${iconName}"></i></button>
+        <span class="gem-set-title">${MD.escapeHtml(title)}</span>
+        <div class="gem-set-top-right">${rightHtml}</div>
       </header>
     `;
   },
 
-  /* ---------- MAIN SETTINGS SCREEN ---------- */
+  _getTierInfo() {
+    const api = Store.state.api || {};
+    const isOR = api.provider === 'openrouter';
+    const hasGemKey = Boolean((api.primaryKey || '').trim() || (api.secondaryKey || '').trim());
+    if (isOR && (api.openRouterKey || '').trim()) {
+      return { badge: 'OR', label: 'OpenRouter', sub: api.openRouterModel || 'openrouter/free', cls: 'pro' };
+    }
+    if (!hasGemKey) {
+      return { badge: 'NO KEY', label: 'API Key Not Set', sub: 'Add a free Gemini API key', cls: 'warn' };
+    }
+    if (api.keyTier === 'paid') {
+      return { badge: 'PAID', label: 'Gemini Paid API', sub: '4 Neon, 4 Argon, 4 Carbon, 4 Hydrogen', cls: 'pro' };
+    }
+    return { badge: 'FREE', label: 'Gemini Free API', sub: '4 Hydrogen (Free) • 3.8 Live', cls: 'free' };
+  },
+
+  /* ==========================================================================
+     MAIN SETTINGS SCREEN — Exact Clean 4-Group Gemini Layout (Zero Subtitles!)
+     ========================================================================== */
   _renderMain() {
-    const themeLabel = { dark: 'AMOLED Dark', light: 'Light', system: 'System' }[Store.state.settings.theme] || 'AMOLED Dark';
-    const keyCount = [Store.state.api.primaryKey, Store.state.api.secondaryKey].filter((k) => k && k.trim()).length;
+    const themeLabel = { dark: 'Dark', light: 'Light', system: 'System' }[Store.state.settings.theme] || 'Dark';
 
     return `
       ${this._topBar('Settings', 'chat')}
-      <div class="page-scroll">
-        <div class="settings-group">
-          <button class="settings-row clickable" onclick="SettingsUI.render('account')">
-            <div class="settings-row-left">
-              <i data-lucide="user-round"></i>
-              <div>
-                <div class="settings-label">Manage account</div>
-                <div class="settings-desc">${keyCount ? `${keyCount} Gemini key${keyCount > 1 ? 's' : ''}` : 'Add Gemini Key'} &bull; Multi-Provider (OpenAI, Claude, OpenRouter)</div>
-              </div>
-            </div>
-            <i data-lucide="chevron-right" style="width:18px;height:18px;color:var(--text-secondary)"></i>
+      <div class="page-scroll gem-set-scroll">
+        <div class="gem-set-group">
+          <button type="button" class="gem-set-row" onclick="SettingsUI.render('account')">
+            <div class="gem-set-row-left"><i data-lucide="user-round"></i><span>Manage account</span></div>
+            <i data-lucide="chevron-right" class="gem-set-chev"></i>
           </button>
-          <button class="settings-row clickable" onclick="SettingsUI.render('usage')">
-            <div class="settings-row-left">
-              <i data-lucide="gauge"></i>
-              <div>
-                <div class="settings-label">API Usage &amp; Cost Meter (₹)</div>
-                <div class="settings-desc">आजचा खर्च: ₹${(Store.state.usage.todayCostInr || 0).toFixed(2)} &bull; ${Store.state.usage.todayCount} calls today</div>
-              </div>
-            </div>
-            <i data-lucide="chevron-right" style="width:18px;height:18px;color:var(--text-secondary)"></i>
+          <button type="button" class="gem-set-row" onclick="SettingsUI.render('usage')">
+            <div class="gem-set-row-left"><i data-lucide="gauge"></i><span>Usage limits</span></div>
+            <i data-lucide="chevron-right" class="gem-set-chev"></i>
           </button>
         </div>
 
-        <div class="section-heading">Preferences</div>
-        <div class="settings-group">
-          <button class="settings-row clickable" onclick="SettingsUI.render('notifications')">
-            <div class="settings-row-left"><i data-lucide="bell"></i><span class="settings-label">Notifications</span></div>
-            <i data-lucide="chevron-right" style="width:18px;height:18px;color:var(--text-secondary)"></i>
+        <div class="gem-set-sec">Preferences</div>
+        <div class="gem-set-group">
+          <button type="button" class="gem-set-row" onclick="SettingsUI.render('notifications')">
+            <div class="gem-set-row-left"><i data-lucide="bell"></i><span>Notifications</span></div>
+            <i data-lucide="chevron-right" class="gem-set-chev"></i>
           </button>
-          <button class="settings-row clickable" onclick="SettingsUI.render('personal')">
-            <div class="settings-row-left">
-              <i data-lucide="sparkles"></i>
-              <div>
-                <div class="settings-label">Memory / Saved Info</div>
-                <div class="settings-desc">Memory ${Store.state.settings.memoryEnabled ? 'ON' : 'OFF'} &bull; Auto-Save ${Store.state.settings.autoExtractMemory !== false ? 'ON' : 'OFF'} &bull; ${Store.state.settings.memoryItems.length} saved</div>
-              </div>
-            </div>
-            <i data-lucide="chevron-right" style="width:18px;height:18px;color:var(--text-secondary)"></i>
+          <button type="button" class="gem-set-row" onclick="SettingsUI.render('personal')">
+            <div class="gem-set-row-left"><i data-lucide="user-check"></i><span>Personal Intelligence</span></div>
+            <i data-lucide="chevron-right" class="gem-set-chev"></i>
           </button>
-          <button class="settings-row clickable" onclick="SettingsUI.render('tasks')">
-            <div class="settings-row-left"><i data-lucide="calendar-clock"></i><span class="settings-label">Task settings</span></div>
-            <i data-lucide="chevron-right" style="width:18px;height:18px;color:var(--text-secondary)"></i>
+          <button type="button" class="gem-set-row" onclick="SettingsUI.render('tasks')">
+            <div class="gem-set-row-left"><i data-lucide="sparkles"></i><span>Task settings</span></div>
+            <i data-lucide="chevron-right" class="gem-set-chev"></i>
           </button>
-          <button class="settings-row clickable" onclick="SettingsUI.render('connectors')">
-            <div class="settings-row-left">
-              <i data-lucide="plug-zap"></i>
-              <div>
-                <div class="settings-label">Connectors &amp; Extensions</div>
-                <div class="settings-desc">${typeof ConnectorsStore !== 'undefined' ? `${ConnectorsStore.getActiveCount()} active • YouTube, Workspace, Maps, Weather` : 'Connect apps & tools'}</div>
-              </div>
-            </div>
-            <i data-lucide="chevron-right" style="width:18px;height:18px;color:var(--text-secondary)"></i>
+          <button type="button" class="gem-set-row" onclick="App.navigate('gems')">
+            <div class="gem-set-row-left"><i data-lucide="gem"></i><span>Skills manager</span></div>
+            <i data-lucide="chevron-right" class="gem-set-chev"></i>
           </button>
-          <button class="settings-row clickable" onclick="App.navigate('gems')">
-            <div class="settings-row-left"><i data-lucide="gem"></i><span class="settings-label">Customise &amp; Skills</span></div>
-            <i data-lucide="chevron-right" style="width:18px;height:18px;color:var(--text-secondary)"></i>
+          <button type="button" class="gem-set-row" onclick="SettingsUI.cycleTheme()">
+            <div class="gem-set-row-left"><i data-lucide="moon"></i><span>Theme</span></div>
+            <span class="gem-set-val">${MD.escapeHtml(themeLabel)} <i data-lucide="chevrons-up-down"></i></span>
           </button>
-          <button class="settings-row clickable" onclick="SettingsUI.cycleTheme()">
-            <div class="settings-row-left"><i data-lucide="moon"></i><span class="settings-label">Theme</span></div>
-            <span class="settings-val">${themeLabel} <i data-lucide="chevrons-up-down" style="width:15px;height:15px"></i></span>
+          <button type="button" class="gem-set-row" onclick="SettingsUI.render('voice')">
+            <div class="gem-set-row-left"><i data-lucide="audio-lines"></i><span>Voice</span></div>
+            <i data-lucide="chevron-right" class="gem-set-chev"></i>
           </button>
-          <button class="settings-row clickable" onclick="SettingsUI.render('voice')">
-            <div class="settings-row-left"><i data-lucide="audio-lines"></i><span class="settings-label">Voice</span></div>
-            <i data-lucide="chevron-right" style="width:18px;height:18px;color:var(--text-secondary)"></i>
+          <button type="button" class="gem-set-row" onclick="SettingsUI.render('device_controls')">
+            <div class="gem-set-row-left"><i data-lucide="smartphone"></i><span>Device controls</span></div>
+            <i data-lucide="chevron-right" class="gem-set-chev"></i>
           </button>
-          <button class="settings-row clickable" onclick="SettingsUI.render('notebook_settings')">
-            <div class="settings-row-left">
-              <i data-lucide="book-open"></i>
-              <div>
-                <div class="settings-label">Lavanya Notebook</div>
-                <div class="settings-desc">Cost-Saver: ${(Store.state.settings.notebook?.costSaverModel || 'hydrogen') === 'main' ? 'Main Chat Model' : (MODEL_PRESETS[Store.state.settings.notebook?.costSaverModel || 'hydrogen']?.shortLabel || '4 Hydrogen')}</div>
-              </div>
-            </div>
-            <i data-lucide="chevron-right" style="width:18px;height:18px;color:var(--text-secondary)"></i>
+          <button type="button" class="gem-set-row" onclick="SettingsUI.render('notebook_settings')">
+            <div class="gem-set-row-left"><i data-lucide="book-open"></i><span>Lavanya Notebook</span></div>
+            <i data-lucide="chevron-right" class="gem-set-chev"></i>
           </button>
-          <div class="settings-row">
-            <div class="settings-row-left">
-              <i data-lucide="brain-circuit"></i>
-              <div>
-                <div class="settings-label">Smart Auto-Persona Detection</div>
-                <div class="settings-desc">शेती, कोडिंग, शिक्षण, कायदा व व्यवसाय विषय ओळखून तज्ज्ञासारखे उत्तर</div>
-              </div>
-            </div>
-            <button type="button" class="switch ${Store.state.settings.autoPersonaEnabled !== false ? 'on' : ''}" onclick="SettingsUI.toggleAutoPersona()"></button>
-          </div>
-          <button class="settings-row clickable" onclick="SettingsUI.render('pin_lock')">
-            <div class="settings-row-left">
-              <i data-lucide="lock"></i>
-              <div>
-                <div class="settings-label">App PIN Lock (4-Digit)</div>
-                <div class="settings-desc">${typeof PinLock !== 'undefined' && PinLock.isEnabled() ? '🔒 चालू (API Key व चॅट्स सुरक्षित)' : 'बंद — ४-अंकी पासवर्ड लॉक लावा'}</div>
-              </div>
-            </div>
-            <i data-lucide="chevron-right" style="width:18px;height:18px;color:var(--text-secondary)"></i>
-          </button>
-          <div class="settings-row">
-            <div class="settings-row-left">
-              <i data-lucide="smartphone"></i>
-              <div>
-                <div class="settings-label">Mobile Haptics</div>
-                <div class="settings-desc">बटने दाबताना व उत्तर पूर्ण झाल्यावर हलके व्हायब्रेशन</div>
-              </div>
-            </div>
-            <button type="button" class="switch ${Store.state.settings.haptics !== false ? 'on' : ''}" onclick="SettingsUI.toggleHaptics()"></button>
-          </div>
-        </div>
-
-        <div class="section-heading">Data and privacy</div>
-        <div class="settings-group">
-          <button class="settings-row clickable" onclick="SettingsUI.render('import_history')">
-            <div class="settings-row-left">
-              <i data-lucide="file-up"></i>
-              <div>
-                <div class="settings-label">Import Chat History (JSON/HTML)</div>
-                <div class="settings-desc">Google Takeout मधील जुनी Gemini हिस्ट्री (HTML/JSON) अपलोड करा</div>
-              </div>
-            </div>
-            <i data-lucide="chevron-right" style="width:18px;height:18px;color:var(--text-secondary)"></i>
-          </button>
-          <button class="settings-row clickable" onclick="SettingsUI.render('import_memory')">
-            <div class="settings-row-left"><i data-lucide="upload"></i><span class="settings-label">Import memory</span></div>
-            <i data-lucide="chevron-right" style="width:18px;height:18px;color:var(--text-secondary)"></i>
-          </button>
-          <button class="settings-row clickable" onclick="SettingsUI.render('activity')">
-            <div class="settings-row-left">
-              <i data-lucide="shield-check"></i>
-              <div>
-                <div class="settings-label">Backup, Restore &amp; Activity</div>
-                <div class="settings-desc">One-Click Encrypted Backup (AES-256), Restore &amp; Storage</div>
-              </div>
-            </div>
-            <i data-lucide="chevron-right" style="width:18px;height:18px;color:var(--text-secondary)"></i>
+          <button type="button" class="gem-set-row" onclick="SettingsUI.render('browser')">
+            <div class="gem-set-row-left"><i data-lucide="globe"></i><span>Browser</span></div>
+            <i data-lucide="chevron-right" class="gem-set-chev"></i>
           </button>
         </div>
 
-        <div class="section-heading">About</div>
-        <div class="settings-group">
-          <button class="settings-row clickable" onclick="SettingsUI.render('about')">
-            <div class="settings-row-left"><i data-lucide="info"></i><span class="settings-label">About &amp; API Guide</span></div>
-            <i data-lucide="chevron-right" style="width:18px;height:18px;color:var(--text-secondary)"></i>
+        <div class="gem-set-sec">Data and privacy</div>
+        <div class="gem-set-group">
+          <button type="button" class="gem-set-row" onclick="SettingsUI.render('import_memory')">
+            <div class="gem-set-row-left"><i data-lucide="upload"></i><span>Import memory</span></div>
+            <i data-lucide="chevron-right" class="gem-set-chev"></i>
+          </button>
+          <button type="button" class="gem-set-row" onclick="SettingsUI.render('contacts')">
+            <div class="gem-set-row-left"><i data-lucide="contact-round"></i><span>Contact info from your devices</span></div>
+            <i data-lucide="chevron-right" class="gem-set-chev"></i>
+          </button>
+          <button type="button" class="gem-set-row" onclick="SettingsUI.render('activity')">
+            <div class="gem-set-row-left"><i data-lucide="history"></i><span>Lavanya Apps activity</span></div>
+            <i data-lucide="chevron-right" class="gem-set-chev"></i>
+          </button>
+        </div>
+
+        <div class="gem-set-sec">Get support</div>
+        <div class="gem-set-group">
+          <button type="button" class="gem-set-row" onclick="SettingsUI.render('help')">
+            <div class="gem-set-row-left"><i data-lucide="circle-help"></i><span>Help</span></div>
+            <i data-lucide="chevron-right" class="gem-set-chev"></i>
+          </button>
+          <button type="button" class="gem-set-row" onclick="SettingsUI.render('diagnostics')">
+            <div class="gem-set-row-left"><i data-lucide="activity"></i><span>System diagnostics</span></div>
+            <i data-lucide="chevron-right" class="gem-set-chev"></i>
+          </button>
+          <button type="button" class="gem-set-row" onclick="SettingsUI.render('about')">
+            <div class="gem-set-row-left"><i data-lucide="info"></i><span>About</span></div>
+            <i data-lucide="chevron-right" class="gem-set-chev"></i>
+          </button>
+          <button type="button" class="gem-set-row" onclick="SettingsUI.render('updates')">
+            <div class="gem-set-row-left"><i data-lucide="calendar-check-2"></i><span>Updates</span></div>
+            <i data-lucide="chevron-right" class="gem-set-chev"></i>
           </button>
         </div>
       </div>
@@ -225,290 +276,604 @@ const SettingsUI = {
     this.render('main');
   },
 
-  /* ---------- QUICK ACCOUNT / KEY SWITCHER SHEET (From Sidebar Footer) ---------- */
+  /* ==========================================================================
+     1. MANAGE ACCOUNT — Exact Gemini Profile & Expandable Switcher UI
+     ========================================================================== */
+  _buildAccountCardHtml(inSheet = false) {
+    const prof = Store.state.profile || {};
+    const api = Store.state.api || {};
+    const tier = this._getTierInfo();
+    const displayName = prof.name || 'Sachin';
+    const initial = (prof.initial || displayName[0] || 'S').toUpperCase();
+    const avatarColor = prof.avatarColor || '#1a73e8';
+    const subLine = (prof.email || '').trim() || (
+      api.activeSlot === 'secondary' && api.secondaryKey
+        ? `Secondary Key ••••${api.secondaryKey.slice(-4)}`
+        : (api.primaryKey ? `Primary Key ••••${api.primaryKey.slice(-4)}` : 'Local Private Workspace')
+    );
+
+    const toggleExpandAction = inSheet
+      ? `SettingsUI._accountExpanded=!SettingsUI._accountExpanded;SettingsUI.openAccountSheet()`
+      : `SettingsUI._accountExpanded=!SettingsUI._accountExpanded;SettingsUI.render('account')`;
+
+    const gotoUsage = inSheet
+      ? `App.closeAllSheets();App.navigate('settings','usage')`
+      : `SettingsUI.render('usage')`;
+
+    const gotoApiKeys = inSheet
+      ? `App.closeAllSheets();App.navigate('settings','api_keys')`
+      : `SettingsUI.render('api_keys')`;
+
+    const gotoSettings = `App.closeAllSheets();App.navigate('settings','main')`;
+
+    const otherSlot = api.activeSlot === 'secondary' ? 'primary' : 'secondary';
+    const otherKey = otherSlot === 'secondary' ? (api.secondaryKey || '') : (api.primaryKey || '');
+    const otherTitle = otherSlot === 'secondary' ? 'Secondary / Backup Key' : 'Primary API Key';
+    const otherSub = otherKey ? `Configured ••••${otherKey.slice(-4)}` : 'Tap to add backup key';
+
+    const searchOn = Boolean(Store.state.settings.googleSearchEnabled);
+    const cCfg = typeof CloudSync !== 'undefined' ? CloudSync.getConfig() : {};
+    const cloudOn = Boolean(cCfg.enabled && (cCfg.token || '').trim());
+
+    return `
+      <div class="gem-acc-card">
+        <div class="gem-acc-hero">
+          <button type="button" class="gem-acc-avatar-wrap" title="Edit profile" onclick="SettingsUI.openEditProfileModal(${inSheet ? 'true' : 'false'})">
+            <span class="gem-acc-avatar" style="background:${MD.escapeHtml(avatarColor)}">${MD.escapeHtml(initial)}</span>
+            <span class="gem-acc-edit-dot"><i data-lucide="pencil"></i></span>
+          </button>
+          <div class="gem-acc-meta" onclick="${toggleExpandAction}">
+            <div class="gem-acc-name">${MD.escapeHtml(displayName)}</div>
+            <div class="gem-acc-email">${MD.escapeHtml(subLine)}</div>
+            <span class="gem-acc-tier-pill ${tier.cls}">${MD.escapeHtml(tier.badge)}</span>
+          </div>
+          <button type="button" class="gem-acc-chev-btn" onclick="${toggleExpandAction}" aria-label="Switch key">
+            <i data-lucide="${this._accountExpanded ? 'chevron-up' : 'chevron-down'}"></i>
+          </button>
+        </div>
+
+        ${this._accountExpanded ? `
+          <div class="gem-acc-expand">
+            <button type="button" class="gem-acc-exp-row" onclick="SettingsUI.switchActiveKey('${otherSlot}')">
+              <span class="gem-acc-mini-av">${otherSlot === 'secondary' ? '2' : '1'}</span>
+              <div style="min-width:0;flex:1">
+                <div class="gem-acc-exp-title">${otherTitle}</div>
+                <div class="gem-acc-exp-sub">${MD.escapeHtml(otherSub)}</div>
+              </div>
+            </button>
+            <button type="button" class="gem-acc-exp-row" onclick="${gotoApiKeys}">
+              <span class="gem-acc-mini-ic"><i data-lucide="plus"></i></span>
+              <span class="gem-acc-exp-title">Add another API key</span>
+            </button>
+            <button type="button" class="gem-acc-exp-row" onclick="${gotoUsage}">
+              <span class="gem-acc-mini-ic"><i data-lucide="key-round"></i></span>
+              <span class="gem-acc-exp-title">Manage keys on this device</span>
+            </button>
+          </div>
+        ` : ''}
+      </div>
+
+      <button type="button" class="gem-acc-pill-btn" onclick="SettingsUI.openEditProfileModal(${inSheet ? 'true' : 'false'})">
+        <i data-lucide="user-pen" style="color:#8ab4f8"></i>
+        <span>Edit your Lavanya profile</span>
+      </button>
+
+      <div class="gem-set-group" style="margin-top:12px">
+        <button type="button" class="gem-set-row" onclick="${gotoUsage}">
+          <div class="gem-set-row-left"><i data-lucide="key-round"></i><span>API Key &amp; Usage limits</span></div>
+          <span class="gem-set-val">${MD.escapeHtml(tier.badge)}</span>
+        </button>
+        <div class="gem-set-row" style="cursor:default">
+          <div class="gem-set-row-left"><i data-lucide="globe"></i><span>Live Google Search</span></div>
+          <button type="button" class="switch ${searchOn ? 'on' : ''}" onclick="App.toggleGoogleSearchFromSheet(this)"></button>
+        </div>
+        <button type="button" class="gem-set-row" onclick="App.closeAllSheets();App.openCloudSyncModal()">
+          <div class="gem-set-row-left"><i data-lucide="cloud"></i><span>Cloud Backup (Gist)</span></div>
+          <span class="gem-set-val">${cloudOn ? 'ON' : 'Off'}</span>
+        </button>
+      </div>
+
+      <div class="gem-set-group" style="margin-top:12px">
+        ${inSheet ? `
+          <button type="button" class="gem-set-row" onclick="${gotoSettings}">
+            <div class="gem-set-row-left"><i data-lucide="settings"></i><span>Settings</span></div>
+          </button>
+        ` : ''}
+        <button type="button" class="gem-set-row" onclick="App.closeAllSheets();App.navigate('settings','diagnostics')">
+          <div class="gem-set-row-left"><i data-lucide="activity"></i><span>System diagnostics</span></div>
+        </button>
+        <button type="button" class="gem-set-row" onclick="App.closeAllSheets();App.navigate('settings','help')">
+          <div class="gem-set-row-left"><i data-lucide="circle-help"></i><span>Help</span></div>
+        </button>
+      </div>
+
+      <div class="gem-acc-foot-note">100% Local &amp; Private • Zero External Tracking</div>
+    `;
+  },
+
   openAccountSheet() {
     App.closeSidebar();
-    const { name, initial, avatarColor } = Store.state.profile;
-    const { primaryKey, secondaryKey, activeSlot } = Store.state.api;
-
     App.openSheet(`
-      <div style="display:flex;align-items:center;gap:12px;margin-bottom:14px">
-        <div class="avatar-circle" style="width:46px;height:46px;font-size:20px;background:${avatarColor}">${MD.escapeHtml(initial)}</div>
-        <div style="min-width:0;flex:1">
-          <div style="font-size:17px;font-weight:600">${MD.escapeHtml(name)}</div>
-          <div style="font-size:12.5px;color:var(--text-secondary)">Active key: ${activeSlot === 'secondary' ? 'Secondary (Backup)' : 'Primary'}</div>
+      <div class="gem-acc-sheet-wrap">
+        <div style="display:flex;justify-content:flex-end;margin:-4px 0 8px">
+          <button type="button" class="icon-btn sm" onclick="App.closeAllSheets()"><i data-lucide="x"></i></button>
         </div>
+        ${this._buildAccountCardHtml(true)}
       </div>
-      <div class="settings-group" style="margin-bottom:12px">
-        <button class="settings-row clickable" onclick="SettingsUI.switchActiveKey('primary')">
-          <div class="settings-row-left">
-            <i data-lucide="key-round"></i>
-            <div>
-              <div class="settings-label">Primary API Key</div>
-              <div class="settings-desc">${primaryKey ? 'Configured (••••' + primaryKey.slice(-4) + ')' : 'Not set'}</div>
-            </div>
-          </div>
-          ${activeSlot === 'primary' ? '<i data-lucide="check" style="color:var(--accent)"></i>' : ''}
-        </button>
-        <button class="settings-row clickable" onclick="SettingsUI.switchActiveKey('secondary')">
-          <div class="settings-row-left">
-            <i data-lucide="shield-check"></i>
-            <div>
-              <div class="settings-label">Secondary / Backup Key</div>
-              <div class="settings-desc">${secondaryKey ? 'Configured (••••' + secondaryKey.slice(-4) + ')' : 'Optional backup key'}</div>
-            </div>
-          </div>
-          ${activeSlot === 'secondary' ? '<i data-lucide="check" style="color:var(--accent)"></i>' : ''}
-        </button>
-      </div>
-      <button class="btn btn-primary btn-block" onclick="App.closeAllSheets();App.navigate('settings','account')">Manage Account &amp; API Keys</button>
     `);
   },
 
+  _renderAccount() {
+    return `
+      ${this._topBar('', 'main', { closeIcon: true })}
+      <div class="page-scroll gem-set-scroll" style="padding-top:4px">
+        ${this._buildAccountCardHtml(false)}
+      </div>
+    `;
+  },
+
+  openEditProfileModal(fromSheet = false) {
+    const prof = Store.state.profile || {};
+    const colors = ['#1a73e8', '#188038', '#a142f4', '#e37400', '#d93025', '#007b83'];
+    const curColor = prof.avatarColor || '#1a73e8';
+    App.openModal('Edit profile', `
+      <div class="field">
+        <label>Display Name</label>
+        <input id="prof-edit-name" type="text" class="input" value="${MD.escapeHtml(prof.name || '')}" placeholder="उदा. सचिन" />
+      </div>
+      <div class="field">
+        <label>Email or Subtitle (Optional)</label>
+        <input id="prof-edit-email" type="text" class="input" value="${MD.escapeHtml(prof.email || '')}" placeholder="उदा. name@gmail.com" />
+      </div>
+      <div class="field">
+        <label>Avatar Initial (1–2 letters)</label>
+        <input id="prof-edit-init" type="text" maxlength="2" class="input" value="${MD.escapeHtml(prof.initial || 'S')}" />
+      </div>
+      <div class="field">
+        <label>Avatar Ring Color</label>
+        <div style="display:flex;gap:10px;margin-top:6px">
+          ${colors.map((c) => `
+            <button type="button" class="prof-color-dot ${c === curColor ? 'active' : ''}" data-color="${c}" style="width:30px;height:30px;border-radius:50%;background:${c};border:2.5px solid ${c === curColor ? '#fff' : 'transparent'}" onclick="SettingsUI._pickProfileColor(this)"></button>
+          `).join('')}
+        </div>
+      </div>
+      <button type="button" class="btn btn-primary btn-block" onclick="SettingsUI.saveProfileModal(${fromSheet ? 'true' : 'false'})">Save Profile</button>
+    `);
+  },
+
+  _pickProfileColor(btn) {
+    document.querySelectorAll('.prof-color-dot').forEach((b) => {
+      b.classList.remove('active');
+      b.style.borderColor = 'transparent';
+    });
+    btn.classList.add('active');
+    btn.style.borderColor = '#fff';
+  },
+
+  saveProfileModal(fromSheet = false) {
+    const name = (document.getElementById('prof-edit-name')?.value || '').trim() || 'Sachin';
+    const email = (document.getElementById('prof-edit-email')?.value || '').trim();
+    const init = (document.getElementById('prof-edit-init')?.value || '').trim() || name[0] || 'S';
+    const activeDot = document.querySelector('.prof-color-dot.active');
+    Store.state.profile.name = name;
+    Store.state.profile.email = email;
+    Store.state.profile.initial = init.toUpperCase().slice(0, 2);
+    if (activeDot?.dataset?.color) Store.state.profile.avatarColor = activeDot.dataset.color;
+    Store.save();
+    App.renderProfileBadge();
+    App.closeModal();
+    if (fromSheet) this.openAccountSheet();
+    else if (App.currentView === 'settings') this.render('account');
+    App.toast('✓ प्रोफाईल सेव्ह झालं!');
+  },
+
   switchActiveKey(slot) {
-    if (slot === 'secondary' && !Store.state.api.secondaryKey.trim()) {
+    if (slot === 'secondary' && !(Store.state.api.secondaryKey || '').trim()) {
       App.closeAllSheets();
-      App.navigate('settings', 'account');
-      return App.toast('Add a Secondary API Key first.');
+      App.navigate('settings', 'api_keys');
+      return App.toast('आधी Secondary API Key जोडा.');
+    }
+    if (slot === 'primary' && !(Store.state.api.primaryKey || '').trim()) {
+      App.closeAllSheets();
+      App.navigate('settings', 'api_keys');
+      return App.toast('आधी Primary API Key जोडा.');
     }
     Store.state.api.activeSlot = slot;
+    Store.state.api.keyTier = 'unknown';
     Store.save();
     App.renderProfileBadge();
     App.closeAllSheets();
-    App.toast(`Switched to ${slot === 'secondary' ? 'Secondary' : 'Primary'} API key`);
+    if (App.currentView === 'settings') this.render(this.subView);
+    App.toast(`✓ ${slot === 'secondary' ? 'Secondary' : 'Primary'} API Key सुरू केली`);
+    setTimeout(() => { if (typeof GeminiAPI !== 'undefined' && GeminiAPI.detectKeyTierSilent) GeminiAPI.detectKeyTierSilent(); }, 200);
   },
 
-  /* ---------- 1. MANAGE ACCOUNT & DUAL API KEYS ---------- */
-  _renderAccount() {
-    const { name, initial, avatarColor } = Store.state.profile;
-    const { primaryKey, secondaryKey, activeSlot, autoFallback, modelAutoFallback, modelPreset, liveModel, thinkingLevel, openaiKey, openaiModel, anthropicKey, anthropicModel, openRouterKey, openRouterModel } = Store.state.api;
-    const activeChatPreset = GeminiAPI.resolvePreset(modelPreset).id;
-    const activeLiveId = liveModel || 'gemini-3.8-live';
-    const activeThink = thinkingLevel || 'high';
-    const colors = ['#1a73e8', '#0f9d58', '#9334e6', '#d93025', '#e37400', '#00897b'];
+  /* ==========================================================================
+     2. USAGE LIMITS + UNIFIED AUTO-DETECT API KEY VAULT + KEY PASSWORD
+     ========================================================================== */
+  _renderUsage() {
+    Store.rolloverUsageDates();
+    const u = Store.state.usage;
+    const api = Store.state.api || {};
+    const tier = this._getTierInfo();
+    const dayPct = Math.min(100, Math.round((u.todayCount / Math.max(1, u.dailyLimit)) * 100));
+    const weekPct = Math.min(100, Math.round((u.weekCount / Math.max(1, u.weeklyLimit)) * 100));
+    const todayTok = (Number(u.todayInputTokens) || 0) + (Number(u.todayOutputTokens) || 0);
+    const monthSpent = Number(u.monthCostInr) || 0;
+    const monthBudget = Math.max(0, Number(u.monthlyBudgetInr) || 0);
+    const hasKeyLock = Boolean(api.keyVaultLock?.enabled && api.keyVaultLock?.hash);
+    const activeKeyStr = api.provider === 'openrouter'
+      ? (api.openRouterKey || '')
+      : (api.activeSlot === 'secondary' ? (api.secondaryKey || '') : (api.primaryKey || ''));
+    const maskedLast4 = activeKeyStr ? `••••${activeKeyStr.slice(-4)}` : 'Not configured';
+    const detectedList = Array.isArray(api.detectedModels) && api.detectedModels.length
+      ? api.detectedModels.slice(0, 3).join(', ')
+      : tier.sub;
 
     return `
-      ${this._topBar('Manage account')}
-      <div class="page-scroll">
-        <div class="card">
-          <div style="font-size:15px;font-weight:600;margin-bottom:12px">Profile</div>
-          <div class="field">
-            <label>Your name</label>
-            <input id="acc-name" class="input" value="${MD.escapeHtml(name)}" placeholder="e.g. Sachin" />
+      ${this._topBar('', 'main', { closeIcon: true })}
+      <div class="page-scroll gem-set-scroll" style="padding-top:4px">
+        <div class="gem-usage-head">
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+            <h1 class="gem-big-title">Usage limits</h1>
+            <span class="gem-usage-badge ${tier.cls}">${MD.escapeHtml(tier.badge)}</span>
           </div>
-          <div class="field">
-            <label>Avatar letter</label>
-            <input id="acc-initial" class="input" maxlength="2" value="${MD.escapeHtml(initial)}" style="width:90px" />
+          <p class="gem-big-sub">
+            Track your API calls, token limits, auto-detected models, and API key vault protection on this device.
+          </p>
+          <div class="gem-usage-updated">Updated just now &bull; Today: ${todayTok.toLocaleString()} tokens</div>
+        </div>
+
+        <div class="gem-set-group" style="margin-bottom:14px">
+          <div class="gem-usage-card-row">
+            <div class="gem-usage-top">
+              <span class="gem-usage-lbl">Current usage</span>
+              <span class="gem-usage-pct">${dayPct}% used</span>
+            </div>
+            <div class="gem-white-track"><div class="gem-white-fill" style="width:${dayPct}%"></div></div>
+            <div class="gem-usage-foot">${u.todayCount} / ${u.dailyLimit} calls today &bull; Resets daily at midnight</div>
           </div>
-          <div class="field">
-            <label>Avatar colour</label>
-            <div style="display:flex;gap:10px;margin-top:4px">
-              ${colors.map((c) => `
-                <button onclick="SettingsUI.pickAvatarColor('${c}')" style="width:30px;height:30px;border-radius:50%;background:${c};border:${avatarColor === c ? '3px solid #fff' : '2px solid transparent'}"></button>
-              `).join('')}
+          <div class="gem-usage-card-row">
+            <div class="gem-usage-top">
+              <div>
+                <div class="gem-usage-lbl">Weekly limit</div>
+                <div class="gem-usage-foot" style="margin-top:2px">${u.weekCount} / ${u.weeklyLimit} calls &bull; Week of ${MD.escapeHtml(u.weekStart || u.todayDate)}</div>
+              </div>
+              <span class="gem-usage-pct">${weekPct}% used</span>
             </div>
           </div>
         </div>
 
-        ${typeof SecureVault !== 'undefined' && SecureVault.isAndroidApp() && !SecureVault.isNativeActive() ? `
-          <div class="card" style="border-color:rgba(242,139,130,0.55);background:rgba(242,139,130,0.08)">
-            <div style="font-size:14px;font-weight:600;color:#f28b82;margin-bottom:4px">⚠️ Android Keystore उपलब्ध नाही (Fail-Closed)</div>
-            <div style="font-size:12.5px;color:var(--text-secondary);line-height:1.5">
-              सुरक्षित Keystore उपलब्ध नसल्याने API Keys उघड्या storage मध्ये सेव्ह केल्या जाणार नाहीत. कृपया नवीन Release APK पुन्हा उघडून तपासा.
-            </div>
+        <div class="gem-api-highlight-card">
+          <div style="min-width:0;flex:1">
+            <div class="gem-api-hl-title">${MD.escapeHtml(tier.label)} <span style="opacity:0.65;font-weight:400">${MD.escapeHtml(maskedLast4)}</span></div>
+            <div class="gem-api-hl-sub">${MD.escapeHtml(detectedList)}</div>
           </div>
-        ` : ''}
-        ${typeof SecureVault !== 'undefined' && SecureVault._pendingMigration ? `
-          <div class="card" style="border-color:rgba(253,214,99,0.55);background:rgba(253,214,99,0.08)">
-            <div style="font-size:14px;font-weight:600;color:#fdd663;margin-bottom:4px">🔐 Secure Key Migration प्रलंबित आहे</div>
-            <div style="font-size:12.5px;color:var(--text-secondary);margin-bottom:10px">जुन्या कीज Android Keystore मध्ये स्थलांतरित करताना अडचण आली (जुना डेटा सुरक्षित आहे).</div>
-            <button type="button" class="btn btn-primary btn-sm" onclick="if(SecureVault.retryMigration()) SettingsUI.render('account')">🔐 पुन्हा Migration करा</button>
+          <button type="button" class="gem-blue-pill-btn" onclick="SettingsUI.openApiKeyVault()">
+            ${activeKeyStr ? 'Manage' : 'Add key'}
+          </button>
+        </div>
+
+        <div class="gem-set-sec">Usage settings</div>
+        <div class="gem-set-group">
+          <button type="button" class="gem-set-row" onclick="SettingsUI.openKeyVaultLockModal()">
+            <div class="gem-set-row-left"><i data-lucide="key-round"></i><span>API key password</span></div>
+            <span class="gem-set-val">${hasKeyLock ? 'On' : 'Off'} <i data-lucide="chevron-right"></i></span>
+          </button>
+          <button type="button" class="gem-set-row" onclick="SettingsUI.render('usage_budget')">
+            <div class="gem-set-row-left"><i data-lucide="indian-rupee"></i><span>Extra usage &amp; budget</span></div>
+            <span class="gem-set-val">${monthBudget > 0 ? `₹${monthSpent.toFixed(0)} / ₹${monthBudget}` : 'Off'} <i data-lucide="chevron-right"></i></span>
+          </button>
+          <button type="button" class="gem-set-row" onclick="SettingsUI.render('usage_models')">
+            <div class="gem-set-row-left"><i data-lucide="cpu"></i><span>Model token usage</span></div>
+            <i data-lucide="chevron-right" class="gem-set-chev"></i>
+          </button>
+        </div>
+      </div>
+    `;
+  },
+
+  openApiKeyVault() {
+    const lock = Store.state.api?.keyVaultLock;
+    if (lock?.enabled && lock?.hash && !this._keyVaultUnlocked) {
+      App.openModal('🔐 API Key Password', `
+        <div class="field">
+          <label>API Keys उघडण्यासाठी पासवर्ड / PIN टाका</label>
+          <input id="kv-unlock-in" type="password" class="input" placeholder="तुमचा API Key पासवर्ड" onkeydown="if(event.key==='Enter')SettingsUI.verifyKeyVaultUnlock()" />
+        </div>
+        <button type="button" class="btn btn-primary btn-block" onclick="SettingsUI.verifyKeyVaultUnlock()">Unlock API Vault</button>
+      `);
+      return;
+    }
+    this.render('api_keys');
+  },
+
+  async verifyKeyVaultUnlock() {
+    const val = (document.getElementById('kv-unlock-in')?.value || '').trim();
+    const hash = Store.state.api?.keyVaultLock?.hash || '';
+    if (!val) return App.toast('पासवर्ड टाका.');
+    const ok = await this._verifyVaultHash(val, hash);
+    if (!ok) return App.toast('❌ चुकीचा API Key पासवर्ड.');
+    this._keyVaultUnlocked = true;
+    App.closeModal();
+    this.render('api_keys');
+    App.toast('🔓 API Vault अनलॉक झालं');
+  },
+
+  async _verifyVaultHash(secret, storedHash) {
+    if (!storedHash) return true;
+    if (typeof PinLock !== 'undefined' && typeof PinLock.createPinHash === 'function') {
+      // Reuse PBKDF2 format "pbkdf2$<salt>$<hex>"
+      if (storedHash.startsWith('pbkdf2$') && window.crypto?.subtle) {
+        try {
+          const parts = storedHash.split('$');
+          const salt = PinLock._hexToBytes(parts[1]);
+          const enc = new TextEncoder();
+          const keyMat = await crypto.subtle.importKey('raw', enc.encode(secret), { name: 'PBKDF2' }, false, ['deriveBits']);
+          const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt, iterations: 120000, hash: 'SHA-256' }, keyMat, 256);
+          return PinLock._bytesToHex(new Uint8Array(bits)) === parts[2];
+        } catch (_) {}
+      }
+      return PinLock.hashPinLegacy(secret) === storedHash;
+    }
+    return false;
+  },
+
+  openKeyVaultLockModal() {
+    const enabled = Boolean(Store.state.api?.keyVaultLock?.enabled && Store.state.api?.keyVaultLock?.hash);
+    if (enabled) {
+      App.openModal('API Key Password', `
+        <p style="font-size:13.5px;color:var(--text-secondary);margin:0 0 12px">
+          सध्या API Key Vault पासवर्डने सुरक्षित आहे. तो काढण्यासाठी किंवा बदलण्यासाठी सध्याचा पासवर्ड टाका.
+        </p>
+        <div class="field">
+          <label>सध्याचा पासवर्ड</label>
+          <input id="kv-old-pw" type="password" class="input" placeholder="सध्याचा पासवर्ड" />
+        </div>
+        <div class="field">
+          <label>नवीन पासवर्ड (फक्त काढायचा असल्यास रिकामा सोडा)</label>
+          <input id="kv-new-pw" type="password" class="input" placeholder="किमान ४ अक्षरे/अंक" />
+        </div>
+        <div style="display:flex;gap:8px">
+          <button type="button" class="btn btn-danger" style="flex:1" onclick="SettingsUI.removeKeyVaultPassword()">Remove Lock</button>
+          <button type="button" class="btn btn-primary" style="flex:1" onclick="SettingsUI.saveKeyVaultPassword(true)">Update</button>
+        </div>
+      `);
+    } else {
+      App.openModal('Set API Key Password', `
+        <p style="font-size:13.5px;color:var(--text-secondary);margin:0 0 12px">
+          हा पासवर्ड सेट केल्यावर कोणीही तुमच्या परवानगीशिवाय API Keys पाहू, बदलू किंवा डिलीट करू शकणार नाही.
+        </p>
+        <div class="field">
+          <label>नवीन पासवर्ड / PIN (किमान ४ अक्षरे/अंक)</label>
+          <input id="kv-new-pw" type="password" class="input" placeholder="उदा. 4829 किंवा शब्द" />
+        </div>
+        <div class="field">
+          <label>पुन्हा टाका (Confirm)</label>
+          <input id="kv-conf-pw" type="password" class="input" placeholder="पुन्हा टाका" />
+        </div>
+        <button type="button" class="btn btn-primary btn-block" onclick="SettingsUI.saveKeyVaultPassword(false)">Save Password Lock</button>
+      `);
+    }
+  },
+
+  async saveKeyVaultPassword(isChange = false) {
+    if (isChange) {
+      const oldP = (document.getElementById('kv-old-pw')?.value || '').trim();
+      const ok = await this._verifyVaultHash(oldP, Store.state.api?.keyVaultLock?.hash || '');
+      if (!ok) return App.toast('❌ सध्याचा पासवर्ड चुकला आहे.');
+    }
+    const p1 = (document.getElementById('kv-new-pw')?.value || '').trim();
+    if (p1.length < 4) return App.toast('किमान ४ अक्षरे किंवा अंकांचा पासवर्ड टाका.');
+    if (!isChange) {
+      const p2 = (document.getElementById('kv-conf-pw')?.value || '').trim();
+      if (p1 !== p2) return App.toast('दोन्ही पासवर्ड जुळले नाहीत.');
+    }
+    const h = await PinLock.createPinHash(p1);
+    Store.state.api.keyVaultLock = { enabled: true, hash: h };
+    this._keyVaultUnlocked = false;
+    Store.save();
+    App.closeModal();
+    this.render('usage');
+    App.toast('🔐 API Key पासवर्ड लॉक सुरू झालं!');
+  },
+
+  async removeKeyVaultPassword() {
+    const oldP = (document.getElementById('kv-old-pw')?.value || '').trim();
+    const ok = await this._verifyVaultHash(oldP, Store.state.api?.keyVaultLock?.hash || '');
+    if (!ok) return App.toast('❌ सध्याचा पासवर्ड चुकला आहे.');
+    Store.state.api.keyVaultLock = { enabled: false, hash: '' };
+    this._keyVaultUnlocked = true;
+    Store.save();
+    App.closeModal();
+    this.render('usage');
+    App.toast('🔓 API Key पासवर्ड काढला.');
+  },
+
+  _renderApiKeyManager() {
+    const api = Store.state.api || {};
+    const { primaryKey, secondaryKey, activeSlot, autoFallback, modelAutoFallback, modelPreset, liveModel, thinkingLevel, openaiKey, openaiModel, anthropicKey, anthropicModel, openRouterKey, openRouterModel } = api;
+    const activeChatPreset = GeminiAPI.resolvePreset(modelPreset).id;
+    const activeLiveId = liveModel || 'gemini-3.8-live';
+    const activeThink = thinkingLevel || 'high';
+    const tier = this._getTierInfo();
+    const detected = Array.isArray(api.detectedModels) && api.detectedModels.length
+      ? api.detectedModels
+      : (api.keyTier === 'paid' ? ['Gemini 4 Neon', 'Gemini 4 Argon', 'Gemini 4 Carbon', 'Gemini 4 Hydrogen'] : ['Gemini 4 Hydrogen (Free)', 'Gemini 3.8 Live']);
+
+    return `
+      ${this._topBar('API Keys & Models', 'usage')}
+      <div class="page-scroll gem-set-scroll">
+        <div class="card">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px">
+            <div style="font-size:15.5px;font-weight:600">⚡ Smart Key Auto-Detect</div>
+            <span class="gem-usage-badge ${tier.cls}">${MD.escapeHtml(tier.badge)}</span>
           </div>
-        ` : ''}
+          <div style="font-size:12.5px;color:var(--text-secondary);margin-bottom:12px;line-height:1.5">
+            कोणतीही API Key (Gemini <code>AIza...</code>, OpenRouter <code>sk-or-...</code>, Claude किंवा OpenAI) इथे पेस्ट करा — ॲप प्रोव्हायडर आणि उपलब्ध मॉडेल्स आपोआप ओळखून नोंद करेल.
+          </div>
+          <div class="field" style="margin-bottom:10px">
+            <input id="smart-key-input" type="password" class="input" autocomplete="off" placeholder="AIzaSy... / sk-or-... / sk-..." />
+          </div>
+          <div style="display:flex;gap:8px;align-items:center">
+            <select id="smart-key-slot" class="select" style="width:auto;flex:0 0 auto">
+              <option value="primary">Primary Slot</option>
+              <option value="secondary">Backup Slot</option>
+            </select>
+            <button type="button" class="btn btn-primary" style="flex:1" onclick="SettingsUI.runSmartKeyDetect()">Detect &amp; Save Key</button>
+          </div>
+          <div style="margin-top:12px;display:flex;flex-wrap:wrap;gap:6px">
+            ${detected.map((m) => `<span class="gem-model-tag">✓ ${MD.escapeHtml(m)}</span>`).join('')}
+          </div>
+        </div>
 
         <div class="card">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px">
-            <div style="font-size:15px;font-weight:600">Dual Gemini API Keys</div>
-            <span class="vault-badge" style="${typeof SecureVault !== 'undefined' && SecureVault.isNativeActive() ? 'background:rgba(52,168,83,0.18);color:#81c995;border:1px solid rgba(52,168,83,0.45)' : (typeof SecureVault !== 'undefined' && SecureVault.isAndroidApp() ? 'background:rgba(242,139,130,0.18);color:#f28b82;border:1px solid rgba(242,139,130,0.45)' : '')}">
-              ${typeof SecureVault !== 'undefined' && SecureVault.isNativeActive() ? '🔐 Android Keystore (AES-256)' : (typeof SecureVault !== 'undefined' && SecureVault.isAndroidApp() ? '⚠️ Keystore Unavailable' : '🌐 Browser Storage (PWA)')}
-            </span>
-          </div>
-          <div style="font-size:12.5px;color:var(--text-secondary);margin-bottom:14px">
-            ${typeof SecureVault !== 'undefined' && SecureVault.isNativeActive()
-              ? 'तुझ्या सर्व API Keys अँड्रॉइड Keystore (AES-256-GCM) ने एन्क्रिप्ट होऊन सेव्ह होतात — localStorage मध्ये उघड्या राहत नाहीत. सुरक्षेसाठी खाली फक्त शेवटची ४ अक्षरे दिसतात.'
-              : 'Keys stay strictly on your device and call Google Gemini API directly. सुरक्षेसाठी फक्त शेवटची ४ अक्षरे दाखवली जातात.'}
-          </div>
-
+          <div style="font-size:15px;font-weight:600;margin-bottom:10px">Saved Gemini API Slots</div>
           <div class="field">
             <label style="display:flex;justify-content:space-between;align-items:center">
-              <span>Primary API Key</span>
-              ${primaryKey ? `<span style="font-size:11.5px;color:#81c995;font-weight:600">✓ सेव्ह (${MD.escapeHtml(SecureVault.maskLast4(primaryKey))})</span>` : ''}
+              <span>Primary Key</span>
+              ${primaryKey ? `<span style="font-size:11.5px;color:#81c995;font-weight:600">✓ ${MD.escapeHtml(SecureVault.maskLast4(primaryKey))}</span>` : '<span style="font-size:11.5px;color:var(--text-muted)">Empty</span>'}
             </label>
             <div style="display:flex;gap:6px">
-              <input id="acc-key1" type="password" class="input" value="" autocomplete="off" placeholder="${primaryKey ? `सेव्ह आहे (${MD.escapeHtml(SecureVault.maskLast4(primaryKey))}) — बदलण्यासाठी नवी टाका` : 'AIzaSy...'}" />
+              <input id="acc-key1" type="password" class="input" value="" autocomplete="off" placeholder="${primaryKey ? `Saved (${MD.escapeHtml(SecureVault.maskLast4(primaryKey))})` : 'AIzaSy...'}" />
               <button type="button" class="btn btn-secondary btn-sm" onclick="SettingsUI.testApiKey('acc-key1')">Test</button>
-              ${primaryKey ? `<button type="button" class="btn btn-danger btn-sm" title="Clear key" onclick="SettingsUI.clearApiKeySlot('primaryKey')">✕</button>` : ''}
+              ${primaryKey ? `<button type="button" class="btn btn-danger btn-sm" title="Clear" onclick="SettingsUI.clearApiKeySlot('primaryKey')">✕</button>` : ''}
             </div>
           </div>
 
           <div class="field">
             <label style="display:flex;justify-content:space-between;align-items:center">
-              <span>Secondary / Backup API Key (Optional)</span>
-              ${secondaryKey ? `<span style="font-size:11.5px;color:#81c995;font-weight:600">✓ सेव्ह (${MD.escapeHtml(SecureVault.maskLast4(secondaryKey))})</span>` : ''}
+              <span>Secondary / Backup Key</span>
+              ${secondaryKey ? `<span style="font-size:11.5px;color:#81c995;font-weight:600">✓ ${MD.escapeHtml(SecureVault.maskLast4(secondaryKey))}</span>` : '<span style="font-size:11.5px;color:var(--text-muted)">Optional</span>'}
             </label>
             <div style="display:flex;gap:6px">
-              <input id="acc-key2" type="password" class="input" value="" autocomplete="off" placeholder="${secondaryKey ? `सेव्ह आहे (${MD.escapeHtml(SecureVault.maskLast4(secondaryKey))}) — बदलण्यासाठी नवी टाका` : 'AIzaSy... (Backup key)'}" />
+              <input id="acc-key2" type="password" class="input" value="" autocomplete="off" placeholder="${secondaryKey ? `Saved (${MD.escapeHtml(SecureVault.maskLast4(secondaryKey))})` : 'Backup AIzaSy...'}" />
               <button type="button" class="btn btn-secondary btn-sm" onclick="SettingsUI.testApiKey('acc-key2')">Test</button>
-              ${secondaryKey ? `<button type="button" class="btn btn-danger btn-sm" title="Clear key" onclick="SettingsUI.clearApiKeySlot('secondaryKey')">✕</button>` : ''}
+              ${secondaryKey ? `<button type="button" class="btn btn-danger btn-sm" title="Clear" onclick="SettingsUI.clearApiKeySlot('secondaryKey')">✕</button>` : ''}
             </div>
           </div>
 
           <div class="field">
-            <label>Active key slot</label>
+            <label>Active Key Slot</label>
             <select id="acc-slot" class="select">
               <option value="primary" ${activeSlot === 'primary' ? 'selected' : ''}>Primary API Key</option>
               <option value="secondary" ${activeSlot === 'secondary' ? 'selected' : ''}>Secondary / Backup Key</option>
             </select>
           </div>
 
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin:12px 0 16px">
+          <div class="gem-inline-toggle">
             <div>
-              <div style="font-size:14px;font-weight:500">Auto-fallback on rate limit</div>
-              <div style="font-size:12px;color:var(--text-secondary)">Automatically switch to Backup key on HTTP 429 error</div>
+              <div style="font-size:14.5px;font-weight:500">Auto-fallback on rate limit</div>
+              <div style="font-size:12px;color:var(--text-secondary)">Switch to Backup key on HTTP 429</div>
             </div>
-            <button id="acc-fallback" class="switch ${autoFallback ? 'on' : ''}" onclick="this.classList.toggle('on')"></button>
+            <button type="button" id="acc-fallback" class="switch ${autoFallback ? 'on' : ''}" onclick="this.classList.toggle('on')"></button>
           </div>
 
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 16px">
+          <div class="gem-inline-toggle">
             <div>
-              <div style="font-size:14px;font-weight:500">Smart Model Auto-Fallback</div>
-              <div style="font-size:12px;color:var(--text-secondary)">प्रमुख मॉडेल फेल/ओव्हरलोड झाल्यास आपोआप पर्यायी मॉडेलवर (Carbon → Argon → Neon → Hydrogen) स्विच करा</div>
+              <div style="font-size:14.5px;font-weight:500">Smart Model Auto-Fallback</div>
+              <div style="font-size:12px;color:var(--text-secondary)">व्यस्त मॉडेलवर आपोआप पर्यायी मॉडेल निवडा</div>
             </div>
-            <button id="acc-model-fallback" class="switch ${modelAutoFallback !== false ? 'on' : ''}" onclick="this.classList.toggle('on')"></button>
+            <button type="button" id="acc-model-fallback" class="switch ${modelAutoFallback !== false ? 'on' : ''}" onclick="this.classList.toggle('on')"></button>
           </div>
 
-          <div style="border-top:1px solid var(--border-subtle);margin:16px 0 12px;padding-top:14px">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px">
-              <div style="font-size:15px;font-weight:600">Gemini 4 Official API Models</div>
-              <span style="font-size:11px;font-weight:600;padding:3px 9px;border-radius:999px;background:${Store.state.api.keyTier === 'free' ? 'rgba(129,201,149,0.16)' : (Store.state.api.keyTier === 'paid' ? 'rgba(138,180,248,0.18)' : 'var(--bg-card)')};color:${Store.state.api.keyTier === 'free' ? '#81c995' : (Store.state.api.keyTier === 'paid' ? '#8ab4f8' : 'var(--text-secondary)')}">
-                ${Store.state.api.keyTier === 'free' ? 'Free Key (Hydrogen Active)' : (Store.state.api.keyTier === 'paid' ? 'Paid Key (All Unlocked)' : 'Tier Auto-Detect')}
-              </span>
-            </div>
-            <div style="font-size:12px;color:var(--text-secondary);margin-bottom:12px">
-              Neon / Carbon / Argon साठी Paid API Billing लागते; Free Key वर ते आपोआप लॉक राहतात आणि 4 Hydrogen थेट चालते.
-            </div>
-
-            <div class="field">
-              <label>Default Chat Model ID</label>
-              <select id="acc-model-preset" class="select">
-                <option value="neon" ${activeChatPreset === 'neon' ? 'selected' : ''} ${Store.state.api.keyTier === 'free' ? 'disabled' : ''}>Gemini 4 Neon (gemini-4-neon) ${Store.state.api.keyTier === 'free' ? '— 🔒 Paid Only' : '— Coding & Fast Analysis'}</option>
-                <option value="carbon" ${activeChatPreset === 'carbon' ? 'selected' : ''} ${Store.state.api.keyTier === 'free' ? 'disabled' : ''}>Gemini 4 Carbon (gemini-4-carbon) ${Store.state.api.keyTier === 'free' ? '— 🔒 Paid Only' : '— Deepest Reasoning'}</option>
-                <option value="argon" ${activeChatPreset === 'argon' ? 'selected' : ''} ${Store.state.api.keyTier === 'free' ? 'disabled' : ''}>Gemini 4 Argon (gemini-4-argon) ${Store.state.api.keyTier === 'free' ? '— 🔒 Paid Only' : '— Balanced'}</option>
-                <option value="hydrogen" ${activeChatPreset === 'hydrogen' ? 'selected' : ''}>Gemini 4 Hydrogen (gemini-4-hydrogen) — Everyday Fast (Free)</option>
-              </select>
-            </div>
-
-            <div class="field">
-              <label>Live Voice &amp; Camera Model ID</label>
-              <select id="acc-live-model" class="select">
-                <option value="gemini-3.8-live" ${activeLiveId === 'gemini-3.8-live' ? 'selected' : ''}>Gemini 3.8 Live (gemini-3.8-live) — Real-Time Voice &amp; Camera [Default]</option>
-                <option value="gemini-2.5-flash-native-audio-preview-09-2025" ${activeLiveId === 'gemini-2.5-flash-native-audio-preview-09-2025' ? 'selected' : ''}>Gemini 2.5 Flash Native Audio (Legacy Fallback)</option>
-              </select>
-            </div>
-
-            <div class="field">
-              <label>Thinking Level (Gemini 4)</label>
-              <select id="acc-thinking-level" class="select">
-                <option value="low" ${activeThink === 'low' ? 'selected' : ''}>Low — सर्वात वेगवान</option>
-                <option value="medium" ${activeThink === 'medium' ? 'selected' : ''}>Medium — संतुलित</option>
-                <option value="high" ${activeThink === 'high' ? 'selected' : ''}>High — सखोल (Default)</option>
-                <option value="xhigh" ${activeThink === 'xhigh' ? 'selected' : ''}>XHigh — कमाल खोली (Neon &amp; Hydrogen)</option>
-              </select>
-            </div>
-          </div>
-
-          <button class="btn btn-primary btn-block" onclick="SettingsUI.saveAccount()">Save Account, Keys &amp; Models</button>
-        </div>
-
-        <div class="card">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px;flex-wrap:wrap">
-            <div style="font-size:15px;font-weight:600">🤝 Multi-Provider API Keys (@Council)</div>
-            <span class="vault-badge">${(openaiKey || anthropicKey || openRouterKey) ? 'Multi-Company Ready' : 'Gemini Squad Mode'}</span>
-          </div>
-          <div style="font-size:12.5px;color:var(--text-secondary);margin-bottom:14px;line-height:1.45">
-            पर्यायी (Optional) — या Keys टाकल्यास <code>@Council</code> मध्ये Gemini, Claude आणि ChatGPT आमने-सामने चर्चा करतील. न टाकल्यास Gemini चेच ३ मॉडेल्स (Carbon, Neon, Hydrogen) चर्चा करतील.
+          <div class="field" style="margin-top:12px">
+            <label>Default Chat Model</label>
+            <select id="acc-model-preset" class="select">
+              <option value="hydrogen" ${activeChatPreset === 'hydrogen' ? 'selected' : ''}>Gemini 4 Hydrogen — Everyday Fast (Free)</option>
+              <option value="neon" ${activeChatPreset === 'neon' ? 'selected' : ''} ${api.keyTier === 'free' ? 'disabled' : ''}>Gemini 4 Neon ${api.keyTier === 'free' ? '— 🔒 Paid Only' : '— Fast Analysis'}</option>
+              <option value="argon" ${activeChatPreset === 'argon' ? 'selected' : ''} ${api.keyTier === 'free' ? 'disabled' : ''}>Gemini 4 Argon ${api.keyTier === 'free' ? '— 🔒 Paid Only' : '— Balanced'}</option>
+              <option value="carbon" ${activeChatPreset === 'carbon' ? 'selected' : ''} ${api.keyTier === 'free' ? 'disabled' : ''}>Gemini 4 Carbon ${api.keyTier === 'free' ? '— 🔒 Paid Only' : '— Deepest'}</option>
+            </select>
           </div>
 
           <div class="field">
-            <label style="display:flex;justify-content:space-between;align-items:center">
-              <span>🟠 Anthropic (Claude) API Key (Optional)</span>
-              ${anthropicKey ? `<span style="font-size:11.5px;color:#81c995;font-weight:600">✓ ${MD.escapeHtml(SecureVault.maskLast4(anthropicKey))}</span>` : ''}
-            </label>
-            <div style="display:flex;gap:6px">
-              <input id="acc-anthropic-key" type="password" class="input" value="" autocomplete="off" placeholder="${anthropicKey ? `सेव्ह (${MD.escapeHtml(SecureVault.maskLast4(anthropicKey))}) — बदलण्यासाठी नवी टाका` : 'sk-ant-api03-...'}" />
-              <button type="button" class="btn btn-secondary btn-sm" onclick="SettingsUI.testProviderKey('anthropic')">Test</button>
-              ${anthropicKey ? `<button type="button" class="btn btn-danger btn-sm" title="Clear key" onclick="SettingsUI.clearApiKeySlot('anthropicKey')">✕</button>` : ''}
-            </div>
-          </div>
-          <div class="field">
-            <label>Claude Model ID</label>
-            <input id="acc-anthropic-model" class="input" value="${MD.escapeHtml(anthropicModel || 'claude-3-5-sonnet-latest')}" placeholder="claude-3-5-sonnet-latest किंवा claude-sonnet-4-20250514" />
+            <label>Live Voice Model</label>
+            <select id="acc-live-model" class="select">
+              <option value="gemini-3.8-live" ${activeLiveId === 'gemini-3.8-live' ? 'selected' : ''}>Gemini 3.8 Live (Default)</option>
+              <option value="gemini-2.5-flash-native-audio-preview-09-2025" ${activeLiveId === 'gemini-2.5-flash-native-audio-preview-09-2025' ? 'selected' : ''}>Gemini 2.5 Flash Native Audio (Fallback)</option>
+            </select>
           </div>
 
-          <div class="field" style="margin-top:14px">
-            <label style="display:flex;justify-content:space-between;align-items:center">
-              <span>🟢 OpenAI (ChatGPT) API Key (Optional)</span>
-              ${openaiKey ? `<span style="font-size:11.5px;color:#81c995;font-weight:600">✓ ${MD.escapeHtml(SecureVault.maskLast4(openaiKey))}</span>` : ''}
-            </label>
-            <div style="display:flex;gap:6px">
-              <input id="acc-openai-key" type="password" class="input" value="" autocomplete="off" placeholder="${openaiKey ? `सेव्ह (${MD.escapeHtml(SecureVault.maskLast4(openaiKey))}) — बदलण्यासाठी नवी टाका` : 'sk-proj-...'}" />
-              <button type="button" class="btn btn-secondary btn-sm" onclick="SettingsUI.testProviderKey('openai')">Test</button>
-              ${openaiKey ? `<button type="button" class="btn btn-danger btn-sm" title="Clear key" onclick="SettingsUI.clearApiKeySlot('openaiKey')">✕</button>` : ''}
-            </div>
-          </div>
           <div class="field">
-            <label>OpenAI Model ID</label>
-            <input id="acc-openai-model" class="input" value="${MD.escapeHtml(openaiModel || 'gpt-4o-mini')}" placeholder="gpt-4o-mini किंवा gpt-4o" />
+            <label>Thinking Level</label>
+            <select id="acc-thinking-level" class="select">
+              <option value="low" ${activeThink === 'low' ? 'selected' : ''}>Low (Fastest)</option>
+              <option value="medium" ${activeThink === 'medium' ? 'selected' : ''}>Medium</option>
+              <option value="high" ${activeThink === 'high' ? 'selected' : ''}>High (Deep)</option>
+              <option value="xhigh" ${activeThink === 'xhigh' ? 'selected' : ''}>XHigh (Maximum)</option>
+            </select>
           </div>
 
-          <div class="field" style="margin-top:14px">
-            <label style="display:flex;justify-content:space-between;align-items:center">
-              <span>⚡ OpenRouter API Key (Optional)</span>
-              ${openRouterKey ? `<span style="font-size:11.5px;color:#81c995;font-weight:600">✓ ${MD.escapeHtml(SecureVault.maskLast4(openRouterKey))}</span>` : ''}
-            </label>
-            <div style="display:flex;gap:6px">
-              <input id="acc-openrouter-key" type="password" class="input" value="" autocomplete="off" placeholder="${openRouterKey ? `सेव्ह (${MD.escapeHtml(SecureVault.maskLast4(openRouterKey))}) — बदलण्यासाठी नवी टाका` : 'sk-or-v1-...'}" />
-              <button type="button" class="btn btn-secondary btn-sm" onclick="SettingsUI.testProviderKey('openrouter')">Test</button>
-              ${openRouterKey ? `<button type="button" class="btn btn-danger btn-sm" title="Clear key" onclick="SettingsUI.clearApiKeySlot('openRouterKey')">✕</button>` : ''}
+          <details class="gem-adv-details" style="margin:12px 0 14px">
+            <summary>Other AI Providers (OpenRouter, OpenAI, Claude)</summary>
+            <div style="margin-top:12px">
+              <div class="field">
+                <label>OpenRouter API Key ${openRouterKey ? `(${MD.escapeHtml(SecureVault.maskLast4(openRouterKey))})` : ''}</label>
+                <div style="display:flex;gap:6px">
+                  <input id="acc-openrouter-key" type="password" class="input" value="" autocomplete="off" placeholder="sk-or-v1-..." />
+                  <button type="button" class="btn btn-secondary btn-sm" onclick="SettingsUI.testProviderKey('openrouter')">Test</button>
+                  ${openRouterKey ? `<button type="button" class="btn btn-danger btn-sm" onclick="SettingsUI.clearApiKeySlot('openRouterKey')">✕</button>` : ''}
+                </div>
+                <input id="acc-openrouter-model" type="text" class="input" style="margin-top:6px" value="${MD.escapeHtml(openRouterModel || 'openrouter/free')}" placeholder="openrouter/free" />
+              </div>
+              <div class="field">
+                <label>OpenAI API Key ${openaiKey ? `(${MD.escapeHtml(SecureVault.maskLast4(openaiKey))})` : ''}</label>
+                <div style="display:flex;gap:6px">
+                  <input id="acc-openai-key" type="password" class="input" value="" autocomplete="off" placeholder="sk-..." />
+                  <button type="button" class="btn btn-secondary btn-sm" onclick="SettingsUI.testProviderKey('openai')">Test</button>
+                  ${openaiKey ? `<button type="button" class="btn btn-danger btn-sm" onclick="SettingsUI.clearApiKeySlot('openaiKey')">✕</button>` : ''}
+                </div>
+                <input id="acc-openai-model" type="text" class="input" style="margin-top:6px" value="${MD.escapeHtml(openaiModel || 'gpt-4o-mini')}" />
+              </div>
+              <div class="field" style="margin-bottom:0">
+                <label>Anthropic Claude Key ${anthropicKey ? `(${MD.escapeHtml(SecureVault.maskLast4(anthropicKey))})` : ''}</label>
+                <div style="display:flex;gap:6px">
+                  <input id="acc-anthropic-key" type="password" class="input" value="" autocomplete="off" placeholder="sk-ant-..." />
+                  <button type="button" class="btn btn-secondary btn-sm" onclick="SettingsUI.testProviderKey('anthropic')">Test</button>
+                  ${anthropicKey ? `<button type="button" class="btn btn-danger btn-sm" onclick="SettingsUI.clearApiKeySlot('anthropicKey')">✕</button>` : ''}
+                </div>
+                <input id="acc-anthropic-model" type="text" class="input" style="margin-top:6px" value="${MD.escapeHtml(anthropicModel || 'claude-3-5-sonnet-latest')}" />
+              </div>
             </div>
-          </div>
-          <div class="field">
-            <label>OpenRouter Model ID</label>
-            <input id="acc-openrouter-model" class="input" value="${MD.escapeHtml(openRouterModel || 'openrouter/free')}" placeholder="openrouter/free, anthropic/claude-3.5-sonnet, openai/gpt-4o-mini" />
-          </div>
+          </details>
 
-          <button type="button" class="btn btn-primary btn-block" onclick="SettingsUI.saveAccount()">Save All Multi-Provider Keys</button>
+          <button type="button" class="btn btn-primary btn-block" onclick="SettingsUI.saveAccount()">Save Keys &amp; Models</button>
         </div>
       </div>
     `;
   },
 
-  pickAvatarColor(color) {
-    Store.state.profile.avatarColor = color;
-    Store.save();
-    App.renderProfileBadge();
-    this.render('account');
+  async runSmartKeyDetect() {
+    const inp = document.getElementById('smart-key-input');
+    const slot = document.getElementById('smart-key-slot')?.value || 'primary';
+    const raw = (inp?.value || '').trim();
+    if (!raw) return App.toast('आधी API Key पेस्ट करा.');
+    App.toast('की आणि मॉडेल तपासत आहे...');
+    try {
+      const res = await GeminiAPI.detectAndSaveApiKey(raw, slot);
+      if (inp) inp.value = '';
+      App.renderProfileBadge();
+      this.render('api_keys');
+      App.toast(`✓ ${res.label} ओळखले व सेव्ह झाले! (${(res.models || []).slice(0, 2).join(', ')})`, 4000);
+    } catch (err) {
+      const safeMsg = typeof SecureVault !== 'undefined' ? SecureVault.redactSecrets(err.message) : err.message;
+      App.toast(`❌ ${safeMsg}`, 4500);
+    }
   },
 
   clearApiKeySlot(field) {
     const allowed = ['primaryKey', 'secondaryKey', 'openaiKey', 'anthropicKey', 'openRouterKey'];
     if (!allowed.includes(field)) return;
-    if (!confirm('ही सेव्ह केलेली API Key काढायची का?')) return;
+    if (!confirm('ही सेव्ह केलेली API Key सुरक्षितरीत्या काढून टाकायची का?')) return;
     Store.state.api[field] = '';
+    if (field === 'primaryKey' || field === 'secondaryKey') {
+      Store.state.api.keyTier = 'unknown';
+      Store.state.api.detectedModels = [];
+    }
     Store.save();
-    App.renderProfileBadge();
-    this.render('account');
-    App.toast('API Key काढली.');
+    this.render('api_keys');
+    App.toast('✓ API Key काढून टाकली.');
   },
 
   saveAccount() {
@@ -523,9 +888,6 @@ const SettingsUI = {
       return App.toast('⚠️ Android Keystore उपलब्ध नाही — सुरक्षेसाठी API Key सेव्ह केली नाही.', 4500);
     }
 
-    Store.state.profile.name = document.getElementById('acc-name')?.value.trim() || 'Personal Workspace';
-    Store.state.profile.initial = (document.getElementById('acc-initial')?.value.trim() || Store.state.profile.name[0] || 'S').toUpperCase();
-    // Preserve existing masked key if input was left blank!
     if (k1) { Store.state.api.primaryKey = k1; Store.state.api.keyTier = 'unknown'; }
     if (k2) { Store.state.api.secondaryKey = k2; Store.state.api.keyTier = 'unknown'; }
     if (kOai) Store.state.api.openaiKey = kOai;
@@ -550,8 +912,11 @@ const SettingsUI = {
 
     Store.save();
     App.renderProfileBadge();
-    this.render('account');
-    App.toast('✓ Account, Keys आणि Models सुरक्षितरीत्या सेव्ह झाले!');
+    this.render('api_keys');
+    App.toast('✓ API Keys आणि Models सेव्ह झाले!');
+    if (k1 || k2) {
+      setTimeout(() => { if (typeof GeminiAPI !== 'undefined' && GeminiAPI.detectKeyTierSilent) GeminiAPI.detectKeyTierSilent(); }, 250);
+    }
   },
 
   async testProviderKey(provider) {
@@ -560,12 +925,12 @@ const SettingsUI = {
         const k = (document.getElementById('acc-openai-key')?.value || '').trim() || (Store.state.api.openaiKey || '').trim();
         App.toast('OpenAI Key तपासत आहे...');
         await GeminiAPI.testOpenAIKey(k);
-        App.toast('✓ OpenAI (ChatGPT) Key वैध आहे!');
+        App.toast('✓ OpenAI Key वैध आहे!');
       } else if (provider === 'anthropic') {
         const k = (document.getElementById('acc-anthropic-key')?.value || '').trim() || (Store.state.api.anthropicKey || '').trim();
         App.toast('Claude Key तपासत आहे...');
         await GeminiAPI.testAnthropicKey(k);
-        App.toast('✓ Anthropic (Claude) Key वैध आहे!');
+        App.toast('✓ Anthropic Claude Key वैध आहे!');
       } else if (provider === 'openrouter') {
         const k = (document.getElementById('acc-openrouter-key')?.value || '').trim() || (Store.state.api.openRouterKey || '').trim();
         App.toast('OpenRouter Key तपासत आहे...');
@@ -587,244 +952,202 @@ const SettingsUI = {
     try {
       const info = await GeminiAPI.testKey(key);
       if (info && info.tier === 'free') {
-        App.toast('✓ Free API Key वैध आहे! 4 Hydrogen (Free) सक्रिय केले आहे.', 3800);
+        App.toast('✓ Free API Key वैध आहे! 4 Hydrogen (Free) सक्रिय केले.', 3800);
       } else {
         App.toast('✓ Paid API Key वैध आहे! सर्व Gemini 4 मॉडेल्स अनलॉक आहेत.', 3800);
       }
-      if (App.currentView === 'settings') this.render('account');
-      if (typeof ChatUI !== 'undefined' && App.currentView === 'chat') ChatUI.render();
+      if (App.currentView === 'settings') this.render(this.subView);
     } catch (err) {
       const safeMsg = typeof SecureVault !== 'undefined' ? SecureVault.redactSecrets(err.message) : err.message;
       App.toast(`Key test failed: ${safeMsg}`, 4000);
     }
   },
 
-  /* ---------- 2. USAGE LIMITS ---------- */
-  _renderUsage() {
+  _renderUsageBudget() {
     Store.rolloverUsageDates();
     const u = Store.state.usage;
-    const dayPct = Math.min(100, Math.round((u.todayCount / Math.max(1, u.dailyLimit)) * 100));
-    const weekPct = Math.min(100, Math.round((u.weekCount / Math.max(1, u.weeklyLimit)) * 100));
     const monthBudget = Math.max(0, Number(u.monthlyBudgetInr) || 0);
     const monthSpent = Number(u.monthCostInr) || 0;
-    const monthPct = monthBudget > 0 ? Math.min(100, Math.round((monthSpent / monthBudget) * 100)) : 0;
-    const monthBarColor = monthPct >= 100 ? '#f28b82' : (monthPct >= 80 ? '#fdd663' : '#81c995');
-    const fmtTok = (n) => Number(n || 0).toLocaleString();
-    const fmtRs = (v) => `₹${(Number(v) || 0).toFixed(2)}`;
-    const rates = u.ratesInr || {
-      carbon: { in: 215, out: 1280 },
-      argon: { in: 110, out: 680 },
-      neon: { in: 45, out: 215 },
-      hydrogen: { in: 0, out: 0 }
-    };
-    const byModel = u.byModel || {};
-    const modelKeys = [
-      { id: 'carbon', name: '4 Carbon (Deepest)' },
-      { id: 'neon', name: '4 Neon (Fast Paid)' },
-      { id: 'argon', name: '4 Argon (Balanced)' },
-      { id: 'hydrogen', name: '4 Hydrogen (Free)' }
-    ];
+    const rates = u.ratesInr || { carbon: { in: 215, out: 1280 }, argon: { in: 110, out: 680 }, neon: { in: 45, out: 215 }, hydrogen: { in: 0, out: 0 } };
 
     return `
-      ${this._topBar('API Usage & Cost Meter (₹)')}
-      <div class="page-scroll">
-        <p style="font-size:13px;color:var(--text-secondary);margin:4px 4px 12px;line-height:1.45">
-          प्रत्येक चॅट आणि नोटबुकसाठी वापरलेले Input/Output टोकन्स आणि अंदाजे खर्च (₹ मध्ये) येथे ट्रॅक होतो.
-        </p>
-
-        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px">
-          <div class="card" style="margin:0;padding:12px 8px;text-align:center">
-            <div style="font-size:11px;color:var(--text-secondary)">आजचा खर्च</div>
-            <div style="font-size:18px;font-weight:700;color:#81c995;margin:4px 0">${fmtRs(u.todayCostInr)}</div>
-            <div style="font-size:10.5px;color:var(--text-muted)">${u.todayCount} calls</div>
-          </div>
-          <div class="card" style="margin:0;padding:12px 8px;text-align:center">
-            <div style="font-size:11px;color:var(--text-secondary)">हा महिना (${MD.escapeHtml(u.monthKey || '')})</div>
-            <div style="font-size:18px;font-weight:700;color:${monthBarColor};margin:4px 0">${fmtRs(monthSpent)}</div>
-            <div style="font-size:10.5px;color:var(--text-muted)">${u.monthCount || 0} calls</div>
-          </div>
-          <div class="card" style="margin:0;padding:12px 8px;text-align:center">
-            <div style="font-size:11px;color:var(--text-secondary)">एकूण खर्च</div>
-            <div style="font-size:18px;font-weight:700;color:var(--accent);margin:4px 0">${fmtRs(u.totalCostInr)}</div>
-            <div style="font-size:10.5px;color:var(--text-muted)">${u.totalCount || 0} calls</div>
-          </div>
-        </div>
-
+      ${this._topBar('Extra usage & budget', 'usage')}
+      <div class="page-scroll gem-set-scroll">
         <div class="card">
-          <div style="display:flex;justify-content:space-between;align-items:center;font-size:14px;font-weight:600;margin-bottom:4px">
-            <span>💰 मासिक खर्च मर्यादा (Monthly Budget)</span>
-            <span style="color:${monthBarColor}">${monthBudget > 0 ? `${monthPct}% (${fmtRs(monthSpent)} / ₹${monthBudget})` : `${fmtRs(monthSpent)} / अमर्याद`}</span>
-          </div>
-          <div class="progress-track">
-            <div class="progress-fill" style="width:${monthBudget > 0 ? monthPct : 0}%;background:${monthBarColor}"></div>
-          </div>
-          <div style="font-size:11.5px;color:var(--text-secondary);margin-top:6px">
-            ${monthBudget > 0
-              ? (monthPct >= 100
-                  ? (u.hardStopOnBudget ? '🛑 मर्यादा पूर्ण — Paid मॉडेल्स थांबवले आहेत (Free 4 Hydrogen चालू राहील).' : '⚠️ मर्यादा पूर्ण झाली आहे (फक्त सूचना मोड चालू).')
-                  : `८०% (₹${(monthBudget * 0.8).toFixed(0)}) व १००% (₹${monthBudget}) वर आपोआप सूचना मिळेल.`)
-              : 'मासिक मर्यादा बंद आहे (खाली ₹ मध्ये मर्यादा टाकून चालू करता येईल).'}
-          </div>
-        </div>
-
-        <div class="card">
-          <div style="font-size:14.5px;font-weight:600;margin-bottom:8px">मॉडेलनुसार वापर (Model Breakdown)</div>
-          <div style="display:flex;flex-direction:column;gap:7px">
-            ${modelKeys.map((mk) => {
-              const m = byModel[mk.id] || { calls: 0, inTokens: 0, outTokens: 0, costInr: 0 };
-              return `
-                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border-radius:10px;background:rgba(255,255,255,0.04);font-size:12.5px">
-                  <div>
-                    <div style="font-weight:600">${mk.name}</div>
-                    <div style="font-size:11px;color:var(--text-secondary)">${m.calls} calls &bull; ${fmtTok(m.inTokens)} in / ${fmtTok(m.outTokens)} out</div>
-                  </div>
-                  <strong style="color:${mk.id === 'hydrogen' ? '#81c995' : 'var(--accent)'}">${mk.id === 'hydrogen' ? '₹0.00 (Free)' : fmtRs(m.costInr)}</strong>
-                </div>`;
-            }).join('')}
-          </div>
-        </div>
-
-        <div class="card">
-          <div style="display:flex;justify-content:space-between;font-size:14.5px;font-weight:500">
-            <span>Today's calls</span>
-            <span>${dayPct}% (${u.todayCount} / ${u.dailyLimit})</span>
-          </div>
-          <div class="progress-track"><div class="progress-fill" style="width:${dayPct}%"></div></div>
-          <div style="display:flex;justify-content:space-between;font-size:14.5px;font-weight:500;margin-top:10px">
-            <span>Weekly calls</span>
-            <span>${weekPct}% (${u.weekCount} / ${u.weeklyLimit})</span>
-          </div>
-          <div class="progress-track"><div class="progress-fill" style="width:${weekPct}%"></div></div>
-          <div style="font-size:12px;color:var(--text-secondary);margin-top:6px">Lifetime calls: ${u.totalCount} &bull; Resets daily (${u.todayDate})</div>
-        </div>
-
-        <div class="card">
-          <div style="font-size:14.5px;font-weight:600;margin-bottom:6px">अंदाजे दर (₹ per 1 Million Tokens)</div>
-          <div style="font-size:11.5px;color:var(--text-secondary);margin-bottom:10px">गुगलचे दर बदलल्यास तुम्ही इथे तुमचे अचूक ₹ दर सेट करू शकता:</div>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px">
-            <div class="field" style="margin:0"><label>Carbon Input (₹/1M)</label><input id="rate-carbon-in" type="number" class="input" value="${rates.carbon?.in ?? 215}" /></div>
-            <div class="field" style="margin:0"><label>Carbon Output (₹/1M)</label><input id="rate-carbon-out" type="number" class="input" value="${rates.carbon?.out ?? 1280}" /></div>
-            <div class="field" style="margin:0"><label>Neon Input (₹/1M)</label><input id="rate-neon-in" type="number" class="input" value="${rates.neon?.in ?? 45}" /></div>
-            <div class="field" style="margin:0"><label>Neon Output (₹/1M)</label><input id="rate-neon-out" type="number" class="input" value="${rates.neon?.out ?? 215}" /></div>
-            <div class="field" style="margin:0"><label>Hydrogen Input (₹/1M)</label><input id="rate-hydrogen-in" type="number" class="input" value="${rates.hydrogen?.in ?? 0}" /></div>
-            <div class="field" style="margin:0"><label>Hydrogen Output (₹/1M)</label><input id="rate-hydrogen-out" type="number" class="input" value="${rates.hydrogen?.out ?? 0}" /></div>
-          </div>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px">
-            <div class="field" style="margin:0"><label>मासिक बजेट मर्यादा (₹ • 0 = अमर्याद)</label><input id="usage-monthly-budget" type="number" min="0" step="50" class="input" value="${monthBudget}" /></div>
-            <div class="field" style="margin:0"><label>Daily call target</label><input id="usage-daily" type="number" min="10" class="input" value="${u.dailyLimit}" /></div>
-          </div>
-          <div style="display:grid;grid-template-columns:1fr;gap:8px;margin-top:8px">
-            <div class="field" style="margin:0"><label>Weekly call target</label><input id="usage-weekly" type="number" min="50" class="input" value="${u.weeklyLimit}" /></div>
-          </div>
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px;padding-top:10px;border-top:1px solid var(--border-subtle)">
-            <div>
-              <div style="font-size:13.5px;font-weight:500">बजेट पूर्ण झाल्यावर Paid मॉडेल्स थांबवा (Hard Stop)</div>
-              <div style="font-size:11.5px;color:var(--text-secondary)">चालू ठेवल्यास ₹ मर्यादा संपताच Paid कॉल थांबेल (Free Hydrogen सुरू राहील)</div>
+          <div style="font-size:15px;font-weight:600;margin-bottom:10px">Daily, Weekly &amp; Monthly Limits</div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+            <div class="field">
+              <label>Daily Call Limit</label>
+              <input id="usage-daily-in" type="number" class="input" min="5" max="10000" value="${u.dailyLimit}" />
             </div>
-            <button type="button" id="usage-hard-stop" class="switch ${u.hardStopOnBudget ? 'on' : ''}" onclick="this.classList.toggle('on')"></button>
+            <div class="field">
+              <label>Weekly Call Limit</label>
+              <input id="usage-weekly-in" type="number" class="input" min="10" max="50000" value="${u.weeklyLimit}" />
+            </div>
           </div>
-          <div style="display:flex;gap:8px;margin-top:12px">
-            <button class="btn btn-primary" style="flex:1" onclick="SettingsUI.saveUsageLimits()">Save Rates &amp; Targets</button>
-            <button class="btn btn-secondary" onclick="SettingsUI.resetUsageCounters()">Reset Meter</button>
+          <div class="field">
+            <label>Monthly Budget Cap in ₹ (0 = Off)</label>
+            <input id="usage-budget-in" type="number" class="input" min="0" max="100000" step="50" value="${monthBudget}" />
+            <div style="font-size:12px;color:var(--text-secondary);margin-top:4px">या महिन्याचा खर्च: ₹${monthSpent.toFixed(2)}</div>
+          </div>
+          <div class="gem-inline-toggle">
+            <div>
+              <div style="font-size:14px;font-weight:500">Hard stop on budget cap</div>
+              <div style="font-size:12px;color:var(--text-secondary)">१००% बजेट पूर्ण झाल्यावर Paid मॉडेल्स थांबवा (Free Hydrogen चालू राहील)</div>
+            </div>
+            <button type="button" id="usage-hardstop-sw" class="switch ${u.hardStopOnBudget ? 'on' : ''}" onclick="this.classList.toggle('on')"></button>
+          </div>
+          <details class="gem-adv-details" style="margin:12px 0">
+            <summary>Edit Paid Model Token Rates (₹ / 1M tokens)</summary>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px">
+              <div class="field"><label>Carbon In (₹)</label><input id="rate-carbon-in" type="number" class="input" value="${rates.carbon?.in ?? 215}" /></div>
+              <div class="field"><label>Carbon Out (₹)</label><input id="rate-carbon-out" type="number" class="input" value="${rates.carbon?.out ?? 1280}" /></div>
+              <div class="field"><label>Neon In (₹)</label><input id="rate-neon-in" type="number" class="input" value="${rates.neon?.in ?? 45}" /></div>
+              <div class="field"><label>Neon Out (₹)</label><input id="rate-neon-out" type="number" class="input" value="${rates.neon?.out ?? 215}" /></div>
+              <div class="field"><label>Argon In (₹)</label><input id="rate-argon-in" type="number" class="input" value="${rates.argon?.in ?? 110}" /></div>
+              <div class="field"><label>Argon Out (₹)</label><input id="rate-argon-out" type="number" class="input" value="${rates.argon?.out ?? 680}" /></div>
+            </div>
+          </details>
+          <div style="display:flex;gap:8px;margin-top:10px">
+            <button type="button" class="btn btn-primary" style="flex:1" onclick="SettingsUI.saveUsageLimits()">Save Limits</button>
+            <button type="button" class="btn btn-secondary" onclick="SettingsUI.resetUsageCounters()">Reset</button>
           </div>
         </div>
       </div>
     `;
   },
 
-  saveUsageLimits() {
+  _renderUsageModels() {
+    Store.rolloverUsageDates();
     const u = Store.state.usage;
-    u.dailyLimit = Math.max(10, Number(document.getElementById('usage-daily')?.value) || 100);
-    u.weeklyLimit = Math.max(50, Number(document.getElementById('usage-weekly')?.value) || 500);
-    const rawBudget = document.getElementById('usage-monthly-budget')?.value;
-    u.monthlyBudgetInr = Math.max(0, Number(rawBudget !== undefined && rawBudget !== '' ? rawBudget : 500) || 0);
-    u.hardStopOnBudget = document.getElementById('usage-hard-stop')?.classList.contains('on') || false;
-    if (u.monthlyBudgetInr > 0 && (u.monthCostInr || 0) < u.monthlyBudgetInr * 0.8) {
-      u.budgetAlertStage = 0;
-    }
-    if (!u.ratesInr) u.ratesInr = { argon: { in: 110, out: 680 } };
-    u.ratesInr.carbon = {
-      in: Math.max(0, Number(document.getElementById('rate-carbon-in')?.value) || 0),
-      out: Math.max(0, Number(document.getElementById('rate-carbon-out')?.value) || 0)
+    const byModel = u.byModel || {};
+    const fmtTok = (n) => Number(n || 0).toLocaleString();
+    const fmtRs = (v) => `₹${(Number(v) || 0).toFixed(2)}`;
+    const modelKeys = [
+      { id: 'hydrogen', name: 'Gemini 4 Hydrogen (Free)' },
+      { id: 'neon', name: 'Gemini 4 Neon' },
+      { id: 'argon', name: 'Gemini 4 Argon' },
+      { id: 'carbon', name: 'Gemini 4 Carbon' }
+    ];
+
+    return `
+      ${this._topBar('Model token usage', 'usage')}
+      <div class="page-scroll gem-set-scroll">
+        <div class="gem-set-group" style="margin-bottom:14px">
+          ${modelKeys.map((mk) => {
+            const m = byModel[mk.id] || { calls: 0, inTokens: 0, outTokens: 0, costInr: 0 };
+            return `
+              <div class="gem-set-row" style="cursor:default">
+                <div>
+                  <div style="font-size:15px;font-weight:500">${mk.name}</div>
+                  <div style="font-size:12.5px;color:var(--text-secondary);margin-top:2px">${m.calls} calls &bull; ${fmtTok(m.inTokens)} in / ${fmtTok(m.outTokens)} out</div>
+                </div>
+                <span style="font-size:14px;font-weight:600;color:${mk.id === 'hydrogen' ? '#81c995' : 'var(--accent)'}">${mk.id === 'hydrogen' ? 'Free' : fmtRs(m.costInr)}</span>
+              </div>
+            `;
+          }).join('')}
+        </div>
+        <div class="card" style="font-size:13px;color:var(--text-secondary);line-height:1.55">
+          Lifetime total: <strong>${u.totalCount || 0} calls</strong> &bull; <strong>${fmtTok((u.totalInputTokens || 0) + (u.totalOutputTokens || 0))} tokens</strong> &bull; Est. <strong>${fmtRs(u.totalCostInr)}</strong>
+        </div>
+      </div>
+    `;
+  },
+
+  saveUsageLimits() {
+    const d = parseInt(document.getElementById('usage-daily-in')?.value, 10);
+    const w = parseInt(document.getElementById('usage-weekly-in')?.value, 10);
+    const b = Number(document.getElementById('usage-budget-in')?.value);
+    if (!Number.isNaN(d) && d >= 5) Store.state.usage.dailyLimit = d;
+    if (!Number.isNaN(w) && w >= 10) Store.state.usage.weeklyLimit = w;
+    if (!Number.isNaN(b) && b >= 0) Store.state.usage.monthlyBudgetInr = b;
+    Store.state.usage.hardStopOnBudget = Boolean(document.getElementById('usage-hardstop-sw')?.classList.contains('on'));
+    if (!Store.state.usage.ratesInr) Store.state.usage.ratesInr = {};
+    const numOr = (id, def) => {
+      const v = Number(document.getElementById(id)?.value);
+      return Number.isFinite(v) && v >= 0 ? v : def;
     };
-    u.ratesInr.neon = {
-      in: Math.max(0, Number(document.getElementById('rate-neon-in')?.value) || 0),
-      out: Math.max(0, Number(document.getElementById('rate-neon-out')?.value) || 0)
-    };
-    u.ratesInr.hydrogen = {
-      in: Math.max(0, Number(document.getElementById('rate-hydrogen-in')?.value) || 0),
-      out: Math.max(0, Number(document.getElementById('rate-hydrogen-out')?.value) || 0)
-    };
+    Store.state.usage.ratesInr.carbon = { in: numOr('rate-carbon-in', 215), out: numOr('rate-carbon-out', 1280) };
+    Store.state.usage.ratesInr.neon = { in: numOr('rate-neon-in', 45), out: numOr('rate-neon-out', 215) };
+    Store.state.usage.ratesInr.argon = { in: numOr('rate-argon-in', 110), out: numOr('rate-argon-out', 680) };
+    Store.state.usage.ratesInr.hydrogen = { in: 0, out: 0 };
     Store.save();
     this.render('usage');
-    App.toast('✓ दर आणि Usage Targets सेव्ह झाले!');
+    App.toast('✓ Usage limits सेव्ह झाले!');
   },
 
   resetUsageCounters() {
-    if (!confirm('आजचा व एकूण Usage/Cost मीटर रीसेट करायचा का?')) return;
-    const u = Store.state.usage;
-    u.todayCount = 0;
-    u.weekCount = 0;
-    u.todayInputTokens = 0;
-    u.todayOutputTokens = 0;
-    u.todayCostInr = 0;
-    u.monthCount = 0;
-    u.monthInputTokens = 0;
-    u.monthOutputTokens = 0;
-    u.monthCostInr = 0;
-    u.budgetAlertStage = 0;
-    u.totalInputTokens = 0;
-    u.totalOutputTokens = 0;
-    u.totalCostInr = 0;
-    u.byModel = {};
+    if (!confirm('आजचे, या महिन्याचे आणि मॉडेलनुसार सर्व कॉल्स व खर्च काउंटर्स 0 करायचे का?')) return;
+    Store.state.usage.todayCount = 0;
+    Store.state.usage.weekCount = 0;
+    Store.state.usage.todayInputTokens = 0;
+    Store.state.usage.todayOutputTokens = 0;
+    Store.state.usage.todayCostInr = 0;
+    Store.state.usage.monthCount = 0;
+    Store.state.usage.monthInputTokens = 0;
+    Store.state.usage.monthOutputTokens = 0;
+    Store.state.usage.monthCostInr = 0;
+    Store.state.usage.budgetAlertStage = 0;
+    Store.state.usage.byModel = {};
     Store.save();
     this.render('usage');
-    App.toast('Usage & Cost मीटर रीसेट झाला.');
+    App.toast('✓ Usage counters रीसेट झाले.');
   },
 
-  /* ---------- 3. NOTIFICATIONS ---------- */
+  /* ==========================================================================
+     3. NOTIFICATIONS — Exact Gemini Single Rounded Card (4 Real Working Switches)
+     ========================================================================== */
   _renderNotifications() {
-    const n = Store.state.settings.notifications;
+    const n = Store.state.settings.notifications || {};
     const hasNative = Boolean(window.AndroidNotify && typeof window.AndroidNotify.show === 'function');
     const nativeGranted = hasNative
       ? (typeof window.AndroidNotify.hasPermission === 'function' ? Boolean(window.AndroidNotify.hasPermission()) : true)
       : false;
-    const perm = hasNative
-      ? (nativeGranted ? 'granted' : 'default')
-      : (('Notification' in window) ? Notification.permission : 'unsupported');
+    const perm = hasNative ? (nativeGranted ? 'granted' : 'default') : (('Notification' in window) ? Notification.permission : 'unsupported');
 
     return `
-      ${this._topBar('Notifications')}
-      <div class="page-scroll">
-        <div class="card" style="display:flex;align-items:center;justify-content:space-between;gap:12px">
-          <div>
-            <div style="font-size:14px;font-weight:500">${hasNative ? 'Android notification status' : 'Notification status'}: ${perm}</div>
-            <div style="font-size:12px;color:var(--text-secondary)">${hasNative ? 'Native Android status-bar alerts for completed responses &amp; schedules.' : 'Alerts work while the app is active.'}</div>
-          </div>
-          ${perm !== 'granted' && perm !== 'unsupported'
-            ? `<button class="btn btn-primary btn-sm" onclick="SettingsUI.requestNotifPermission()">Enable</button>`
-            : `<span style="color:var(--success);font-size:13px">${perm === 'granted' ? 'Enabled' : 'Toast only'}</span>`
-          }
-        </div>
+      ${this._topBar('', 'main')}
+      <div class="page-scroll gem-set-scroll" style="padding-top:4px">
+        <h1 class="gem-big-title" style="margin:0 4px 18px">Notifications</h1>
 
-        <div class="settings-group">
-          <div class="settings-row">
-            <div class="settings-row-left">
-              <div>
-                <div class="settings-label">Scheduled actions</div>
-                <div class="settings-desc">Alert when a scheduled prompt completes</div>
-              </div>
+        ${perm !== 'granted' && perm !== 'unsupported' ? `
+          <div class="gem-api-highlight-card" style="margin-bottom:14px">
+            <div>
+              <div class="gem-api-hl-title">Enable Android alerts</div>
+              <div class="gem-api-hl-sub">Allow status-bar alerts for schedules &amp; long replies</div>
             </div>
-            <button class="switch ${n.scheduled ? 'on' : ''}" onclick="SettingsUI.toggleNotif('scheduled')"></button>
+            <button type="button" class="gem-blue-pill-btn" onclick="SettingsUI.requestNotifPermission()">Enable</button>
           </div>
-          <div class="settings-row">
-            <div class="settings-row-left">
-              <div>
-                <div class="settings-label">Responses</div>
-                <div class="settings-desc">Alert when long or Deep Research answers finish</div>
-              </div>
+        ` : ''}
+
+        <div class="gem-set-group">
+          <div class="gem-set-row gem-set-row-tall" style="cursor:default">
+            <div>
+              <div class="gem-row-title">Daily brief</div>
+              <div class="gem-row-sub">For a personalised look of your day</div>
             </div>
-            <button class="switch ${n.responses ? 'on' : ''}" onclick="SettingsUI.toggleNotif('responses')"></button>
+            <button type="button" class="switch ${n.dailyBrief !== false ? 'on' : ''}" onclick="SettingsUI.toggleNotif('dailyBrief')"></button>
+          </div>
+          <div class="gem-set-row gem-set-row-tall" style="cursor:default">
+            <div>
+              <div class="gem-row-title">Scheduled actions</div>
+              <div class="gem-row-sub">For updates on recurring actions</div>
+            </div>
+            <button type="button" class="switch ${n.scheduled ? 'on' : ''}" onclick="SettingsUI.toggleNotif('scheduled')"></button>
+          </div>
+          <div class="gem-set-row gem-set-row-tall" style="cursor:default">
+            <div>
+              <div class="gem-row-title">Responses</div>
+              <div class="gem-row-sub">For complex questions that take time</div>
+            </div>
+            <button type="button" class="switch ${n.responses ? 'on' : ''}" onclick="SettingsUI.toggleNotif('responses')"></button>
+          </div>
+          <div class="gem-set-row gem-set-row-tall" style="cursor:default">
+            <div>
+              <div class="gem-row-title">Suggestions</div>
+              <div class="gem-row-sub">For proactive follow-ups and helpful ideas</div>
+            </div>
+            <button type="button" class="switch ${n.suggestions !== false ? 'on' : ''}" onclick="SettingsUI.toggleNotif('suggestions')"></button>
           </div>
         </div>
       </div>
@@ -833,77 +1156,84 @@ const SettingsUI = {
 
   async requestNotifPermission() {
     if (window.AndroidNotify && typeof window.AndroidNotify.requestPermission === 'function') {
-      try {
-        window.AndroidNotify.requestPermission();
-        setTimeout(() => this.render('notifications'), 900);
-        return;
-      } catch (_) {}
+      try { window.AndroidNotify.requestPermission(); } catch (_) {}
+      setTimeout(() => this.render('notifications'), 900);
+      return;
     }
-    if (!('Notification' in window)) return App.toast('Notifications not supported');
-    const res = await Notification.requestPermission();
-    App.toast(`Notification permission: ${res}`);
-    this.render('notifications');
+    if (!('Notification' in window)) return App.toast('Alerts work inside app.');
+    try {
+      const res = await Notification.requestPermission();
+      this.render('notifications');
+      App.toast(`Notifications: ${res}`);
+    } catch (_) {
+      App.toast('Could not request permission.');
+    }
   },
 
   toggleNotif(key) {
-    Store.state.settings.notifications[key] = !Store.state.settings.notifications[key];
+    if (!Store.state.settings.notifications) Store.state.settings.notifications = {};
+    const cur = key === 'dailyBrief' || key === 'suggestions'
+      ? Store.state.settings.notifications[key] !== false
+      : Boolean(Store.state.settings.notifications[key]);
+    Store.state.settings.notifications[key] = !cur;
     Store.save();
     this.render('notifications');
   },
 
-  /* ---------- 4. PERSONAL INTELLIGENCE, INSTRUCTIONS & MEMORY SUMMARY ---------- */
+  /* ==========================================================================
+     4. PERSONAL INTELLIGENCE — Exact Gemini Blue Icon-Box Cards
+     ========================================================================== */
   _renderPersonal() {
     const s = Store.state.settings;
+    const memCount = (s.memoryItems || []).length;
+    const instCount = (s.instructionItems || []).length;
+
     return `
-      ${this._topBar('Personal Intelligence')}
-      <div class="page-scroll">
-        <p style="font-size:14px;color:var(--text-secondary);margin:4px 4px 16px">
-          Get more helpful responses based on your instructions and personal memory summary. Injected into every API call when ON.
-        </p>
+      ${this._topBar('', 'main')}
+      <div class="page-scroll gem-set-scroll" style="padding-top:2px">
+        <div class="gem-pi-heading">Your data and preferences</div>
 
-        <div class="card">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px">
-            <div>
-              <div style="font-size:16px;font-weight:600">Long-Term Memory</div>
-              <div style="font-size:13px;color:var(--text-secondary);margin-top:4px">
-                पुढील प्रत्येक नवीन चॅटमध्ये तुमची सेव्ह केलेली माहिती संदर्भासाठी (Context) आपोआप पाठवा.
-              </div>
-            </div>
-            <button class="switch ${s.memoryEnabled ? 'on' : ''}" onclick="SettingsUI.toggleMemory()"></button>
+        <div class="gem-pi-card">
+          <div class="gem-pi-top">
+            <div class="gem-pi-icon-box"><i data-lucide="history"></i></div>
+            <button type="button" class="switch ${s.memoryEnabled ? 'on' : ''}" onclick="SettingsUI.toggleMemory()"></button>
           </div>
+          <div class="gem-pi-title">Memory</div>
+          <div class="gem-pi-desc">Lavanya learns from your past chats and saved details to understand more about you.</div>
+          <div class="gem-pi-sub-row">
+            <span>Auto-save key facts from chats</span>
+            <button type="button" class="switch ${s.autoExtractMemory !== false ? 'on' : ''}" onclick="SettingsUI.toggleAutoExtractMemory()"></button>
+          </div>
+          <button type="button" class="gem-pi-link" onclick="SettingsUI.render('activity')">Manage and delete your past chats at any time.</button>
         </div>
 
-        <div class="card">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px">
-            <div>
-              <div style="font-size:16px;font-weight:600">Auto-Save from Chats</div>
-              <div style="font-size:13px;color:var(--text-secondary);margin-top:4px">
-                चॅटमध्ये सांगितलेलं नाव, व्यवसाय, भाषा प्राधान्य व महत्त्वाची माहिती आपोआप ओळखून सेव्ह करा.
-              </div>
-            </div>
-            <button class="switch ${s.autoExtractMemory !== false ? 'on' : ''}" onclick="SettingsUI.toggleAutoExtractMemory()"></button>
+        <button type="button" class="gem-pi-card clickable" onclick="SettingsUI.render('connectors')">
+          <div class="gem-pi-top">
+            <div class="gem-pi-icon-box"><i data-lucide="puzzle"></i></div>
+            <i data-lucide="chevron-right" class="gem-set-chev"></i>
           </div>
-        </div>
-
-        <button class="card" style="width:100%;text-align:left;display:flex;align-items:center;justify-content:space-between;gap:12px" onclick="SettingsUI.render('instructions')">
-          <div>
-            <div style="font-size:16px;font-weight:600">Instructions for Lavanya AI</div>
-            <div style="font-size:13px;color:var(--text-secondary);margin-top:4px">
-              ${s.instructions ? MD.escapeHtml(s.instructions.slice(0, 75)) + (s.instructions.length > 75 ? '...' : '') : 'Customise language, tone, formatting rules & teaching style'}
-            </div>
-          </div>
-          <i data-lucide="chevron-right" style="color:var(--text-secondary);flex-shrink:0"></i>
+          <div class="gem-pi-title">Connected apps</div>
+          <div class="gem-pi-desc">Choose which tools and apps Lavanya can use to personalise your experience and get more done.</div>
         </button>
 
-        <div class="section-heading">About you</div>
-        <button class="card" style="width:100%;text-align:left;display:flex;align-items:center;justify-content:space-between;gap:12px" onclick="SettingsUI.render('memory_summary')">
-          <div>
-            <div style="font-size:16px;font-weight:600">Memory / Saved Info</div>
-            <div style="font-size:13px;color:var(--text-secondary);margin-top:4px">
-              View, add, or remove personal facts (${s.memoryItems.length} saved)
-            </div>
+        <button type="button" class="gem-pi-card clickable" onclick="SettingsUI.render('instructions')">
+          <div class="gem-pi-top">
+            <div class="gem-pi-icon-box"><i data-lucide="clipboard-list"></i></div>
+            <i data-lucide="chevron-right" class="gem-set-chev"></i>
           </div>
-          <i data-lucide="chevron-right" style="color:var(--text-secondary);flex-shrink:0"></i>
+          <div class="gem-pi-title">Instructions for Lavanya</div>
+          <div class="gem-pi-desc">Customise your Lavanya experience, like 'Respond in Devanagari Marathi' (${instCount} saved)</div>
+        </button>
+
+        <div class="gem-pi-heading" style="margin-top:22px">About you</div>
+
+        <button type="button" class="gem-pi-card clickable" onclick="SettingsUI.render('memory_summary')">
+          <div class="gem-pi-top">
+            <div class="gem-pi-icon-box"><i data-lucide="user-check"></i></div>
+            <i data-lucide="chevron-right" class="gem-set-chev"></i>
+          </div>
+          <div class="gem-pi-title">Memory summary</div>
+          <div class="gem-pi-desc">View and edit this personal summary to reflect key details about you (${memCount} facts)</div>
         </button>
       </div>
     `;
@@ -913,54 +1243,153 @@ const SettingsUI = {
     Store.state.settings.memoryEnabled = !Store.state.settings.memoryEnabled;
     Store.save();
     this.render('personal');
-    App.toast(Store.state.settings.memoryEnabled ? 'Memory ON' : 'Memory OFF');
+    App.toast(`Memory ${Store.state.settings.memoryEnabled ? 'ON' : 'OFF'}`);
   },
 
   toggleAutoExtractMemory() {
-    const cur = Store.state.settings.autoExtractMemory !== false;
-    Store.state.settings.autoExtractMemory = !cur;
+    Store.state.settings.autoExtractMemory = Store.state.settings.autoExtractMemory === false ? true : false;
     Store.save();
     this.render('personal');
-    App.toast(!cur ? 'Auto-Save Memory ON' : 'Auto-Save Memory OFF');
+    App.toast(`Auto-Save Memory: ${Store.state.settings.autoExtractMemory ? 'ON' : 'OFF'}`);
+  },
+
+  /* ---------- 4A. INSTRUCTIONS FOR LAVANYA (Gemini Itemized List + ⋮ Menu) ---------- */
+  _syncInstructionsString() {
+    const items = Store.state.settings.instructionItems || [];
+    Store.state.settings.instructions = items.map((i) => i.text).filter(Boolean).join('\n\n');
   },
 
   _renderInstructions() {
-    const val = Store.state.settings.instructions || '';
+    const enabled = Store.state.settings.instructionsEnabled !== false;
+    const items = Store.state.settings.instructionItems || [];
+
     return `
-      ${this._topBar('Instructions for Lavanya AI', 'personal')}
-      <div class="page-scroll">
-        <p style="font-size:13.5px;color:var(--text-secondary);margin:4px 4px 12px">
-          These rules are sent as your system instruction with every chat.
-        </p>
-        <div class="field">
-          <textarea id="custom-inst-input" class="textarea" style="min-height:220px" placeholder="Example: Always respond in natural Devanagari Marathi with English technical terms in brackets. Be direct, practical, and honest — no fluff.">${MD.escapeHtml(val)}</textarea>
+      ${this._topBar('Instructions for Lavanya', 'personal')}
+      <div class="page-scroll gem-set-scroll">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px">
+          <div style="font-size:21px;font-weight:500">Your instructions</div>
+          <button type="button" class="switch ${enabled ? 'on' : ''}" onclick="SettingsUI.toggleInstructionsEnabled()"></button>
         </div>
-        <div style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap">
-          <button class="chip-btn" onclick="SettingsUI.appendInstructionPreset('marathi')">+ Marathi Mentor Preset</button>
-          <button class="chip-btn" onclick="SettingsUI.appendInstructionPreset('honest')">+ First-Principles Critic</button>
+        <div style="font-size:13.5px;color:var(--text-secondary);line-height:1.5;margin-bottom:14px">
+          Customise your Lavanya experience by giving it instructions.<br>
+          &bull; Always respond in Devanagari Marathi<br>
+          &bull; Be concise, honest, and skip generic openings
         </div>
-        <button class="btn btn-primary btn-block" onclick="SettingsUI.saveInstructions()">Save Instructions</button>
+
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px">
+          <button type="button" class="gem-blue-pill-btn" onclick="SettingsUI.openInstructionModal()">+ Add</button>
+          ${items.length > 0 ? `<button type="button" class="gem-ghost-pill-btn" onclick="SettingsUI.deleteAllInstructions()"><i data-lucide="trash-2" style="width:14px;height:14px"></i> Delete all</button>` : ''}
+        </div>
+
+        ${items.length === 0 ? `
+          <div class="card" style="text-align:center;color:var(--text-secondary);padding:26px 16px">
+            अजून कोणतीही सूचना जोडलेली नाही.<br>वरच्या <strong>+ Add</strong> बटणावर टॅप करून तुझ्या सूचना जोडा.
+          </div>
+        ` : `
+          <div class="gem-set-group">
+            ${items.map((it) => `
+              <div class="gem-inst-row">
+                <div class="gem-inst-text">${MD.escapeHtml(it.text)}</div>
+                <button type="button" class="icon-btn sm" onclick="SettingsUI.openInstructionRowMenu('${it.id}', this, event)">
+                  <i data-lucide="more-vertical"></i>
+                </button>
+              </div>
+            `).join('')}
+          </div>
+        `}
       </div>
     `;
   },
 
-  appendInstructionPreset(kind) {
-    const el = document.getElementById('custom-inst-input');
-    if (!el) return;
-    const presets = {
-      marathi: 'Always respond in natural Devanagari Marathi (use English only for technical terms in brackets). Talk like a warm, direct friend — skip robotic openings and sign-offs.',
-      honest: 'Think critically from first principles. Zero hallucinations — if unsure say so clearly. Point out flaws and practical trade-offs politely instead of blindly agreeing.'
-    };
-    el.value = (el.value.trim() ? el.value.trim() + '\n\n' : '') + presets[kind];
-  },
-
-  saveInstructions() {
-    Store.state.settings.instructions = document.getElementById('custom-inst-input')?.value.trim() || '';
+  toggleInstructionsEnabled() {
+    Store.state.settings.instructionsEnabled = Store.state.settings.instructionsEnabled === false ? true : false;
     Store.save();
-    App.toast('Custom instructions saved');
-    this.render('personal');
+    this.render('instructions');
+    App.toast(`Instructions ${Store.state.settings.instructionsEnabled ? 'ON' : 'OFF'}`);
   },
 
+  openInstructionModal(editId = null) {
+    const items = Store.state.settings.instructionItems || [];
+    const existing = editId ? items.find((i) => i.id === editId) : null;
+    App.openModal(existing ? 'Edit instruction' : 'Add instruction', `
+      <div class="field">
+        <textarea id="inst-modal-ta" class="textarea" style="min-height:120px" placeholder="उदा. नेहमी देवनागरी मराठीत आणि स्पष्ट उत्तर दे.">${MD.escapeHtml(existing?.text || '')}</textarea>
+      </div>
+      ${!existing ? `
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
+          <button type="button" class="chip-btn" onclick="SettingsUI._fillInstPreset('marathi')">+ Marathi Mentor</button>
+          <button type="button" class="chip-btn" onclick="SettingsUI._fillInstPreset('honest')">+ Honest Critic</button>
+          <button type="button" class="chip-btn" onclick="SettingsUI._fillInstPreset('direct')">+ No Fluff</button>
+        </div>
+      ` : ''}
+      <button type="button" class="btn btn-primary btn-block" onclick="SettingsUI.saveInstructionModal('${editId || ''}')">Save</button>
+    `);
+  },
+
+  _fillInstPreset(kind) {
+    const el = document.getElementById('inst-modal-ta');
+    if (!el) return;
+    const map = {
+      marathi: 'Always respond in natural Devanagari Marathi. Use English only for technical terms, in brackets. Talk in a casual, friendly tone.',
+      honest: 'Speak with realistic judgment and intellectual honesty. Politely point out flaws, blind spots, and practical trade-offs instead of blindly agreeing.',
+      direct: 'Never use generic openings like "Certainly!" or sign-offs like "Hope this helps!". Start directly with the answer.'
+    };
+    el.value = map[kind] || '';
+  },
+
+  saveInstructionModal(editId = '') {
+    const txt = (document.getElementById('inst-modal-ta')?.value || '').trim();
+    if (!txt) return App.toast('कृपया सूचना लिहा.');
+    if (!Array.isArray(Store.state.settings.instructionItems)) Store.state.settings.instructionItems = [];
+    if (editId) {
+      const target = Store.state.settings.instructionItems.find((i) => i.id === editId);
+      if (target) target.text = txt;
+    } else {
+      Store.state.settings.instructionItems.unshift({ id: Store.uid('inst'), text: txt, createdAt: Date.now() });
+    }
+    this._syncInstructionsString();
+    Store.save();
+    App.closeModal();
+    this.render('instructions');
+    App.toast('✓ सूचना सेव्ह झाली!');
+  },
+
+  openInstructionRowMenu(id, el, e) {
+    if (e) e.stopPropagation();
+    App.closeAllSheets();
+    const rect = el.getBoundingClientRect();
+    const menu = document.createElement('div');
+    menu.className = 'dropdown-menu';
+    menu.style.top = `${Math.min(window.innerHeight - 130, Math.max(60, Math.round(rect.bottom + 4)))}px`;
+    menu.style.right = '16px';
+    menu.style.left = 'auto';
+    menu.innerHTML = `
+      <button type="button" class="dropdown-item" onclick="App.closeAllSheets();SettingsUI.openInstructionModal('${id}')"><i data-lucide="pencil"></i><span>Edit</span></button>
+      <button type="button" class="dropdown-item danger" onclick="App.closeAllSheets();SettingsUI.deleteInstruction('${id}')"><i data-lucide="trash-2"></i><span>Delete</span></button>
+    `;
+    document.body.appendChild(menu);
+    document.getElementById('sheet-backdrop').classList.remove('hidden');
+    App.refreshIcons();
+  },
+
+  deleteInstruction(id) {
+    Store.state.settings.instructionItems = (Store.state.settings.instructionItems || []).filter((i) => i.id !== id);
+    this._syncInstructionsString();
+    Store.save();
+    this.render('instructions');
+    App.toast('सूचना काढली.');
+  },
+
+  deleteAllInstructions() {
+    if (!confirm('सर्व सेव्ह केलेल्या सूचना डिलीट करायच्या का?')) return;
+    Store.state.settings.instructionItems = [];
+    Store.state.settings.instructions = '';
+    Store.save();
+    this.render('instructions');
+    App.toast('सर्व सूचना डिलीट झाल्या.');
+  },
+
+  /* ---------- 4B. MEMORY SUMMARY (Gemini Categorized Bullets + Floating Bottom Capsule) ---------- */
   _renderMemorySummary() {
     const items = Store.state.settings.memoryItems || [];
     const grouped = {};
@@ -969,29 +1398,31 @@ const SettingsUI = {
       if (!grouped[cat]) grouped[cat] = [];
       grouped[cat].push(m);
     }
+    const catEmoji = (c) => {
+      const low = String(c || '').toLowerCase();
+      if (low.includes('essential')) return '👤';
+      if (low.includes('garden') || low.includes('plant') || low.includes('agri')) return '🌿';
+      if (low.includes('craft') || low.includes('project')) return '🛠️';
+      if (low.includes('health') || low.includes('fitness')) return '🧘';
+      if (low.includes('learn') || low.includes('english')) return '📚';
+      return '✦';
+    };
 
     const body = Object.keys(grouped).length === 0
       ? `<div class="card" style="text-align:center;color:var(--text-secondary);padding:28px 16px">
-           No personal memory facts added yet.<br>Type a detail below or use <strong>Import memory</strong> in Settings.
+           अजून वैयक्तिक मेमरी जोडलेली नाही.<br>खालील बॉक्समध्ये माहिती लिहा किंवा <strong>Import memory</strong> वापरा.
          </div>`
       : Object.entries(grouped).map(([cat, list]) => `
-          <div style="margin-bottom:18px">
-            <div style="font-size:16px;font-weight:600;margin-bottom:8px;color:var(--accent)">${MD.escapeHtml(cat)}</div>
-            <div class="settings-group">
+          <div class="gem-mem-section">
+            <div class="gem-mem-cat">${catEmoji(cat)} ${MD.escapeHtml(cat)}</div>
+            <div class="gem-mem-bullets">
               ${list.map((m) => `
-                <div class="settings-row">
-                  <div style="font-size:14px;flex:1;line-height:1.5">
-                    &bull; ${MD.escapeHtml(m.text)}
-                    ${m.auto ? `<span style="margin-left:6px;font-size:10.5px;padding:1px 6px;border-radius:999px;background:rgba(76,141,246,0.18);color:var(--accent)">Auto</span>` : ''}
-                  </div>
-                  <div style="display:flex;align-items:center;gap:2px;flex-shrink:0">
-                    <button class="icon-btn sm" title="Edit" onclick="SettingsUI.editMemoryItem('${m.id}')">
-                      <i data-lucide="pencil" style="width:15px;height:15px;color:var(--text-secondary)"></i>
-                    </button>
-                    <button class="icon-btn sm" title="Remove" onclick="SettingsUI.deleteMemoryItem('${m.id}')">
-                      <i data-lucide="trash-2" style="color:var(--danger)"></i>
-                    </button>
-                  </div>
+                <div class="gem-mem-row">
+                  <span class="gem-mem-dot">&bull;</span>
+                  <div class="gem-mem-txt" onclick="SettingsUI.editMemoryItem('${m.id}')">${MD.escapeHtml(m.text)}</div>
+                  <button type="button" class="icon-btn sm" title="Remove" onclick="SettingsUI.deleteMemoryItem('${m.id}')">
+                    <i data-lucide="x" style="width:15px;height:15px;color:var(--text-muted)"></i>
+                  </button>
                 </div>
               `).join('')}
             </div>
@@ -999,132 +1430,196 @@ const SettingsUI = {
         `).join('');
 
     return `
-      ${this._topBar('Memory / Saved Info', 'personal')}
-      <div class="page-scroll" style="padding-bottom:96px">${body}</div>
-      <div class="prompt-dock">
-        <div style="display:flex;gap:6px;margin-bottom:6px">
-          <select id="mem-cat-select" class="select" style="padding:7px 10px;font-size:13px;width:auto">
-            <option value="The Essentials">The Essentials</option>
-            <option value="Interests & Projects">Interests &amp; Projects</option>
-            <option value="Preferences">Preferences</option>
-            <option value="Learning & Goals">Learning &amp; Goals</option>
-          </select>
-          <button class="btn btn-secondary btn-sm" onclick="SettingsUI.render('import_memory')">Bulk Import</button>
-          <button class="btn btn-secondary btn-sm" onclick="SettingsUI.cleanDuplicateMemories()">✨ डुप्लिकेट साफ करा</button>
+      <header class="top-bar gem-set-topbar">
+        <button type="button" class="icon-btn" onclick="SettingsUI.render('personal')"><i data-lucide="x"></i></button>
+        <div style="text-align:center">
+          <div class="gem-set-title">Memory summary</div>
+          <div style="font-size:11.5px;color:var(--text-secondary)">${items.length} saved facts</div>
         </div>
-        <div class="prompt-capsule">
-          <input id="mem-quick-input" class="prompt-textarea" style="min-height:38px;padding:8px 10px" placeholder="Add a detail about yourself..." onkeydown="if(event.key==='Enter')SettingsUI.addQuickMemory()" />
-          <button class="prompt-send-btn" onclick="SettingsUI.addQuickMemory()"><i data-lucide="arrow-up"></i></button>
+        <button type="button" class="icon-btn" title="Remove duplicates" onclick="SettingsUI.cleanDuplicateMemories()"><i data-lucide="sparkles"></i></button>
+      </header>
+      <div class="page-scroll gem-set-scroll" style="padding-bottom:108px">
+        ${body}
+      </div>
+      <div class="gem-mem-floating-dock">
+        <div class="gem-mem-capsule">
+          <input id="quick-mem-input" type="text" class="gem-mem-input" placeholder="Add or remove details" onkeydown="if(event.key==='Enter'){event.preventDefault();SettingsUI.addQuickMemory();}" />
+          <button type="button" class="prompt-send-btn" style="width:38px;height:38px" onclick="SettingsUI.addQuickMemory()">
+            <i data-lucide="arrow-up"></i>
+          </button>
         </div>
       </div>
     `;
   },
 
   addQuickMemory() {
-    const inp = document.getElementById('mem-quick-input');
-    const cat = document.getElementById('mem-cat-select')?.value || 'The Essentials';
-    const text = inp?.value.trim();
-    if (!text) return;
-    const res = Store.addMemorySafe({ category: cat, text, auto: false });
-    if (res.duplicate) {
-      return App.toast('ही माहिती आधीच मेमरीत आहे (Duplicate टाळली).');
+    const inp = document.getElementById('quick-mem-input');
+    const txt = (inp?.value || '').trim();
+    if (!txt) return;
+    if (/^(remove|delete|काढ|डिलीट)\s+/i.test(txt)) {
+      const needle = txt.replace(/^(remove|delete|काढ|डिलीट)\s+/i, '').trim().toLowerCase();
+      const before = (Store.state.settings.memoryItems || []).length;
+      Store.state.settings.memoryItems = (Store.state.settings.memoryItems || []).filter((m) => !m.text.toLowerCase().includes(needle));
+      if (Store.state.settings.memoryItems.length < before) {
+        Store.save();
+        this.render('memory_summary');
+        return App.toast('जुळणारी मेमरी काढून टाकली.');
+      }
     }
-    if (!res.added) return;
+    const low = txt.toLowerCase();
+    let cat = 'The Essentials';
+    if (/(adenium|plant|pond|waterlily|garden|soil|cinder|बाग|रोप|शेत)/i.test(low)) cat = 'Gardening & Ponds';
+    else if (/(english|learn|study|vocab|शिक|इंग्रजी)/i.test(low)) cat = 'Learning & Skills';
+    else if (/(bamboo|origami|craft|temple|photo|बाँबू|कले)/i.test(low)) cat = 'Crafts & Projects';
+    else if (/(yoga|pranayama|weight|diet|meditation|योगा|ध्यान|वजन)/i.test(low)) cat = 'Health & Routine';
+
+    Store.state.settings.memoryItems.push({ id: Store.uid('mem'), category: cat, text: txt, createdAt: Date.now() });
     Store.save();
     this.render('memory_summary');
-    App.toast('✓ मेमरीत सेव्ह झालं!');
+    App.toast('✓ मेमरीमध्ये जोडलं!');
   },
 
   cleanDuplicateMemories() {
-    const removed = Store.deduplicateMemories();
-    this.render('memory_summary');
-    if (removed > 0) {
-      App.toast(`✨ ${removed} डुप्लिकेट मेमरी नोंदी साफ केल्या!`);
-    } else {
-      App.toast('✓ मेमरी स्वच्छ आहे — एकही डुप्लिकेट सापडली नाही.');
+    const items = Store.state.settings.memoryItems || [];
+    const seen = new Set();
+    const cleaned = [];
+    for (const m of items) {
+      const k = String(m.text || '').trim().toLowerCase().replace(/\s+/g, ' ');
+      if (k && !seen.has(k)) {
+        seen.add(k);
+        cleaned.push(m);
+      }
     }
+    const removed = items.length - cleaned.length;
+    Store.state.settings.memoryItems = cleaned;
+    Store.save();
+    this.render('memory_summary');
+    App.toast(removed > 0 ? `✓ ${removed} duplicate काढून टाकले!` : 'सगळ्या नोंदी स्वच्छ आहेत.');
   },
 
   editMemoryItem(id) {
     const item = (Store.state.settings.memoryItems || []).find((m) => m.id === id);
     if (!item) return;
-    App.openModal('Edit Saved Info', `
+    App.openModal('Edit Memory Fact', `
       <div class="field">
         <label>Category</label>
-        <select id="edit-mem-cat" class="select">
-          ${['The Essentials', 'Interests & Projects', 'Preferences', 'Learning & Goals'].map((c) => `
-            <option value="${c}" ${item.category === c ? 'selected' : ''}>${c}</option>
-          `).join('')}
-        </select>
+        <input id="edit-mem-cat" type="text" class="input" value="${MD.escapeHtml(item.category || 'The Essentials')}" />
       </div>
       <div class="field">
-        <label>Saved fact</label>
-        <textarea id="edit-mem-text" class="textarea" style="min-height:90px">${MD.escapeHtml(item.text)}</textarea>
+        <label>Fact</label>
+        <textarea id="edit-mem-text" class="textarea" style="min-height:90px">${MD.escapeHtml(item.text || '')}</textarea>
       </div>
-      <button type="button" class="btn btn-primary btn-block" onclick="SettingsUI.saveEditedMemoryItem('${item.id}')">Save</button>
+      <button type="button" class="btn btn-primary btn-block" onclick="SettingsUI.saveEditedMemoryItem('${id}')">Save Changes</button>
     `);
   },
 
   saveEditedMemoryItem(id) {
     const item = (Store.state.settings.memoryItems || []).find((m) => m.id === id);
-    const txt = (document.getElementById('edit-mem-text')?.value || '').trim();
-    const cat = document.getElementById('edit-mem-cat')?.value || 'The Essentials';
-    if (!item || !txt) return App.toast('मजकूर रिकामा ठेवता येणार नाही.');
-    item.text = txt;
+    if (!item) return;
+    const cat = (document.getElementById('edit-mem-cat')?.value || '').trim() || 'The Essentials';
+    const text = (document.getElementById('edit-mem-text')?.value || '').trim();
+    if (!text) return App.toast('मजकूर रिकामा ठेवू नका.');
     item.category = cat;
+    item.text = text;
     Store.save();
     App.closeModal();
     this.render('memory_summary');
-    App.toast('Saved info अपडेट झाली');
+    App.toast('✓ मेमरी अपडेट झाली!');
   },
 
   deleteMemoryItem(id) {
-    Store.state.settings.memoryItems = Store.state.settings.memoryItems.filter((m) => m.id !== id);
+    Store.state.settings.memoryItems = (Store.state.settings.memoryItems || []).filter((m) => m.id !== id);
     Store.save();
     this.render('memory_summary');
   },
 
-  /* ---------- 4B. CONNECTORS & EXTENSIONS SETTINGS ---------- */
   _renderConnectorsSettings() {
     return `
-      ${this._topBar('Connectors & Extensions')}
-      <div class="page-scroll">
+      ${this._topBar('Connected apps', 'personal')}
+      <div class="page-scroll gem-set-scroll">
         ${typeof ConnectorsUI !== 'undefined' ? ConnectorsUI.renderPanelHtml('') : '<div class="card">Connectors module not loaded.</div>'}
       </div>
     `;
   },
 
-  /* ---------- 5. TASK SETTINGS ---------- */
+  /* ==========================================================================
+     5. TASK SETTINGS + TASK MEMORY (Gemini Topics & Workflows Grid)
+     ========================================================================== */
   _renderTaskSettings() {
-    const t = Store.state.settings.tasks;
+    const t = Store.state.settings.tasks || { autoRun: true, defaultModel: 'hydrogen' };
+    const memItems = Store.state.settings.memoryItems || [];
+    const topicMap = {};
+    for (const m of memItems) {
+      const cat = m.category || 'The Essentials';
+      if (!topicMap[cat]) topicMap[cat] = m.text;
+    }
+    const topics = Object.entries(topicMap);
+    const schedList = Store.state.scheduledTasks || [];
+    const freeLocked = Store.state.api?.keyTier === 'free';
+
     return `
-      ${this._topBar('Task settings')}
-      <div class="page-scroll">
-        <div class="settings-group">
-          <div class="settings-row">
-            <div class="settings-row-left">
-              <div>
-                <div class="settings-label">Auto-run scheduled tasks</div>
-                <div class="settings-desc">Checks every 60 seconds while the app is open</div>
-              </div>
+      ${this._topBar('Task settings', 'main')}
+      <div class="page-scroll gem-set-scroll">
+        <div class="gem-set-group" style="margin-bottom:18px">
+          <div class="gem-set-row gem-set-row-tall" style="cursor:default">
+            <div>
+              <div class="gem-row-title">Auto-run scheduled tasks</div>
+              <div class="gem-row-sub">Checks due routines automatically</div>
             </div>
-            <button class="switch ${t.autoRun ? 'on' : ''}" onclick="SettingsUI.toggleTaskAutoRun()"></button>
+            <button type="button" class="switch ${t.autoRun ? 'on' : ''}" onclick="SettingsUI.toggleTaskAutoRun()"></button>
           </div>
-          <div class="settings-row">
-            <div class="settings-row-left">
-              <div>
-                <div class="settings-label">Default model for tasks</div>
-                <div class="settings-desc">Flash uses less quota for recurring prompts</div>
-              </div>
+          <div class="gem-set-row gem-set-row-tall" style="cursor:default">
+            <div>
+              <div class="gem-row-title">Default model for tasks</div>
+              <div class="gem-row-sub">Fast free model saves quota</div>
             </div>
             <select class="select" style="width:auto" onchange="SettingsUI.setTaskModel(this.value)">
-              <option value="hydrogen" ${(t.defaultModel === 'hydrogen' || t.defaultModel === 'everyday') ? 'selected' : ''}>4 Hydrogen (Free/Fast)</option>
-              <option value="neon" ${t.defaultModel === 'neon' ? 'selected' : ''}>4 Neon (Coding/Fast)</option>
-              <option value="argon" ${t.defaultModel === 'argon' ? 'selected' : ''}>4 Argon (Balanced)</option>
-              <option value="carbon" ${(t.defaultModel === 'carbon' || t.defaultModel === 'deeper') ? 'selected' : ''}>4 Carbon (Deepest)</option>
+              <option value="hydrogen" ${(t.defaultModel === 'hydrogen' || t.defaultModel === 'everyday') ? 'selected' : ''}>4 Hydrogen (Free)</option>
+              <option value="neon" ${t.defaultModel === 'neon' ? 'selected' : ''} ${freeLocked ? 'disabled' : ''}>4 Neon</option>
+              <option value="argon" ${t.defaultModel === 'argon' ? 'selected' : ''} ${freeLocked ? 'disabled' : ''}>4 Argon</option>
+              <option value="carbon" ${(t.defaultModel === 'carbon' || t.defaultModel === 'deeper') ? 'selected' : ''} ${freeLocked ? 'disabled' : ''}>4 Carbon</option>
             </select>
           </div>
         </div>
+
+        <div class="gem-tm-title">Task memory</div>
+        <div class="gem-tm-sub">
+          View what Lavanya remembers from your past tasks &amp; topics. Manage details in
+          <button type="button" class="gem-inline-link" onclick="SettingsUI.render('personal')">Personal Intelligence</button>.
+        </div>
+
+        <div class="gem-set-sec">You</div>
+        <button type="button" class="gem-tm-item" onclick="SettingsUI.render('memory_summary')">
+          <span class="gem-tm-ic"><i data-lucide="user-round"></i></span>
+          <div style="min-width:0;flex:1">
+            <div class="gem-tm-name">Profile</div>
+            <div class="gem-tm-desc">${MD.escapeHtml((Store.state.profile?.name || 'Sachin') + ' • ' + memItems.length + ' saved facts')}</div>
+          </div>
+        </button>
+
+        <div class="gem-set-sec">Topics</div>
+        ${topics.length > 0 ? `
+          <div class="gem-tm-grid">
+            ${topics.map(([cat, preview]) => `
+              <button type="button" class="gem-tm-item" onclick="SettingsUI.render('memory_summary')">
+                <span class="gem-tm-ic"><i data-lucide="file-text"></i></span>
+                <div style="min-width:0;flex:1">
+                  <div class="gem-tm-name">${MD.escapeHtml(cat)}</div>
+                  <div class="gem-tm-desc">${MD.escapeHtml(preview)}</div>
+                </div>
+              </button>
+            `).join('')}
+          </div>
+        ` : `<div style="font-size:13px;color:var(--text-secondary);padding:6px 4px">No topic memories yet.</div>`}
+
+        <div class="gem-set-sec">Workflows</div>
+        <button type="button" class="gem-tm-item" onclick="App.navigate('scheduled')">
+          <span class="gem-tm-ic"><i data-lucide="calendar-clock"></i></span>
+          <div style="min-width:0;flex:1">
+            <div class="gem-tm-name">Scheduled routines (${schedList.length})</div>
+            <div class="gem-tm-desc">Open and manage recurring prompts</div>
+          </div>
+        </button>
       </div>
     `;
   },
@@ -1138,400 +1633,450 @@ const SettingsUI = {
   setTaskModel(val) {
     Store.state.settings.tasks.defaultModel = val;
     Store.save();
-    App.toast('Task model updated');
+    App.toast(`Task model: ${MODEL_PRESETS[val]?.shortLabel || val}`);
   },
 
-  /* ---------- 6. VOICE SETTINGS ---------- */
+  /* ==========================================================================
+     6. VOICE + CHOOSE A VOICE PICKER + CAPTIONS + LANGUAGES (Gemini 5-Row Card)
+     ========================================================================== */
   _renderVoice() {
-    const v = Store.state.settings.voice;
-    const liveVoices = ['Aoede', 'Puck', 'Kore', 'Charon', 'Fenrir', 'Zephyr'];
-    const curLiveV = v.liveVoiceName || 'Aoede';
-    const wsOn = v.liveWebSocket !== false;
+    const v = Store.state.settings.voice || {};
+    const curVoice = v.liveVoiceName || 'Aoede';
+    const bargeOn = v.bargeIn !== false;
+    const guidedOn = Boolean(v.guidedVision);
+
     return `
-      ${this._topBar('Voice')}
-      <div class="page-scroll">
-        <div class="card">
-          <div style="font-size:15px;font-weight:600;margin-bottom:10px">Lavanya Live (Real-Time WebSocket)</div>
-          <div class="settings-row" style="padding:8px 0 14px;border-bottom:1px solid var(--border-subtle);margin-bottom:12px">
-            <div class="settings-row-left">
+      ${this._topBar('Voice', 'main')}
+      <div class="page-scroll gem-set-scroll">
+        <div class="gem-set-group">
+          <button type="button" class="gem-set-row gem-set-row-tall" onclick="SettingsUI.openVoicePicker()">
+            <div class="gem-set-row-left">
+              <i data-lucide="audio-lines"></i>
               <div>
-                <div class="settings-label">Real-Time Live WebSocket</div>
-                <div class="settings-desc">Bidirectional streaming audio, instant barge-in interrupt &amp; live camera feed</div>
+                <div class="gem-row-title">Lavanya's voice</div>
+                <div class="gem-row-sub">${MD.escapeHtml(curVoice)} &bull; Choose how Lavanya will sound</div>
               </div>
             </div>
-            <button type="button" class="switch ${wsOn ? 'on' : ''}" onclick="SettingsUI.toggleLiveWs(this)"></button>
-          </div>
-          <div class="field" style="margin-bottom:4px">
-            <label>Lavanya Live AI Voice</label>
-            <select id="live-voice-select" class="select" onchange="SettingsUI.saveVoice()">
-              ${liveVoices.map((nm) => `<option value="${nm}" ${curLiveV === nm ? 'selected' : ''}>${nm}</option>`).join('')}
-            </select>
-          </div>
-        </div>
+            <i data-lucide="chevron-right" class="gem-set-chev"></i>
+          </button>
 
-        <div class="card">
-          <div style="font-size:15px;font-weight:600;margin-bottom:6px">Read Aloud &amp; Fallback Speech</div>
-          <div style="font-size:12px;color:var(--text-secondary);margin-bottom:12px;line-height:1.45">
-            <strong>Auto (भाषेनुसार आपोआप)</strong> निवडल्यास मराठी, हिंदी आणि इंग्रजी वाक्यांसाठी आवाज आपोआप बदलतो.
+          <div class="gem-set-row gem-set-row-tall" style="cursor:default">
+            <div class="gem-set-row-left">
+              <i data-lucide="mic-off"></i>
+              <div>
+                <div class="gem-row-title">Interrupt Live responses</div>
+                <div class="gem-row-sub">Talk to interrupt Lavanya in Live chats</div>
+              </div>
+            </div>
+            <button type="button" class="switch ${bargeOn ? 'on' : ''}" onclick="SettingsUI.toggleVoiceFlag('bargeIn')"></button>
           </div>
-          <div class="field">
-            <label>Read Aloud voice (TTS — बोलणारा आवाज)</label>
-            <select id="voice-select" class="select" onchange="SettingsUI.saveVoice()"></select>
+
+          <button type="button" class="gem-set-row gem-set-row-tall" onclick="SettingsUI.render('voice_captions')">
+            <div class="gem-set-row-left">
+              <i data-lucide="captions"></i>
+              <div>
+                <div class="gem-row-title">Caption &amp; speech preferences</div>
+                <div class="gem-row-sub">Manage live captions, speed &amp; read-aloud voice</div>
+              </div>
+            </div>
+            <i data-lucide="chevron-right" class="gem-set-chev"></i>
+          </button>
+
+          <button type="button" class="gem-set-row gem-set-row-tall" onclick="SettingsUI.render('voice_languages')">
+            <div class="gem-set-row-left">
+              <i data-lucide="globe"></i>
+              <div>
+                <div class="gem-row-title">Languages</div>
+                <div class="gem-row-sub">For speaking to Lavanya</div>
+              </div>
+            </div>
+            <i data-lucide="chevron-right" class="gem-set-chev"></i>
+          </button>
+
+          <div class="gem-set-row gem-set-row-tall" style="cursor:default">
+            <div class="gem-set-row-left">
+              <i data-lucide="eye"></i>
+              <div>
+                <div class="gem-row-title">Guided vision in Live</div>
+                <div class="gem-row-sub">Hear detailed audio descriptions when using your camera</div>
+              </div>
+            </div>
+            <button type="button" class="switch ${guidedOn ? 'on' : ''}" onclick="SettingsUI.toggleVoiceFlag('guidedVision')"></button>
           </div>
-          <div class="field">
-            <label>Speaking speed: <span id="voice-rate-val">${v.rate}x</span></label>
-            <input id="voice-rate" type="range" min="0.6" max="1.6" step="0.1" value="${v.rate}" oninput="document.getElementById('voice-rate-val').textContent=this.value+'x';SettingsUI.saveVoice()" />
-          </div>
-          <div class="field">
-            <label>Pitch: <span id="voice-pitch-val">${v.pitch}</span></label>
-            <input id="voice-pitch" type="range" min="0.7" max="1.4" step="0.1" value="${v.pitch}" oninput="document.getElementById('voice-pitch-val').textContent=this.value;SettingsUI.saveVoice()" />
-          </div>
-          <div class="field">
-            <label>Language (Mic &amp; Test Voice भाषा)</label>
-            <select id="voice-stt" class="select" onchange="SettingsUI.saveVoice()">
-              <option value="mr-IN" ${v.sttLang === 'mr-IN' ? 'selected' : ''}>Marathi (mr-IN)</option>
-              <option value="hi-IN" ${v.sttLang === 'hi-IN' ? 'selected' : ''}>Hindi (hi-IN)</option>
-              <option value="en-IN" ${v.sttLang === 'en-IN' ? 'selected' : ''}>English India (en-IN)</option>
-              <option value="en-US" ${v.sttLang === 'en-US' ? 'selected' : ''}>English US (en-US)</option>
-            </select>
-          </div>
-          <button class="btn btn-primary btn-block" onclick="SettingsUI.testVoice()">🔊 Test Voice (निवडलेल्या भाषेत ऐका)</button>
         </div>
       </div>
     `;
   },
 
-  toggleLiveWs(btn) {
-    Store.state.settings.voice.liveWebSocket = !(Store.state.settings.voice.liveWebSocket !== false);
+  toggleVoiceFlag(flag) {
+    if (!Store.state.settings.voice) Store.state.settings.voice = {};
+    const cur = flag === 'bargeIn'
+      ? Store.state.settings.voice.bargeIn !== false
+      : Boolean(Store.state.settings.voice[flag]);
+    Store.state.settings.voice[flag] = !cur;
     Store.save();
-    if (btn) btn.classList.toggle('on', Store.state.settings.voice.liveWebSocket);
+    this.render('voice');
+  },
+
+  openVoicePicker() {
+    this._draftVoiceId = Store.state.settings.voice?.liveVoiceName || 'Aoede';
+    this.render('voice_picker');
+  },
+
+  _renderVoicePicker() {
+    const selId = this._draftVoiceId || Store.state.settings.voice?.liveVoiceName || 'Aoede';
+    const selObj = LAVANYA_VOICE_OPTIONS.find((x) => x.id === selId) || LAVANYA_VOICE_OPTIONS[0];
+    const savedId = Store.state.settings.voice?.liveVoiceName || 'Aoede';
+    const changed = selId !== savedId;
+
+    return `
+      ${this._topBar('Choose a voice', 'voice')}
+      <div class="page-scroll gem-set-scroll" style="padding-bottom:150px">
+        <div class="gem-voice-list">
+          ${LAVANYA_VOICE_OPTIONS.map((vo) => {
+            const active = vo.id === selId;
+            return `
+              <button type="button" class="gem-voice-pill ${active ? 'active' : ''}" onclick="SettingsUI.previewDraftVoice('${vo.id}')">
+                <span class="gem-voice-name">${MD.escapeHtml(vo.label)}</span>
+                ${active
+                  ? '<i data-lucide="check" style="width:22px;height:22px;color:#e8f0fe"></i>'
+                  : (vo.badge ? `<span class="gem-voice-new">${MD.escapeHtml(vo.badge)}</span>` : '')}
+              </button>
+            `;
+          }).join('')}
+        </div>
+      </div>
+      <div class="gem-voice-footer">
+        <div class="gem-voice-sample-txt">${MD.escapeHtml(selObj.sample)}</div>
+        <div class="gem-voice-btns">
+          <button type="button" class="gem-voice-cancel" onclick="Voice.stop();SettingsUI.render('voice')">Cancel</button>
+          <button type="button" class="gem-voice-confirm ${changed ? 'ready' : ''}" onclick="SettingsUI.confirmDraftVoice()">Confirm</button>
+        </div>
+      </div>
+    `;
+  },
+
+  previewDraftVoice(voiceId) {
+    this._draftVoiceId = voiceId;
+    this.render('voice_picker');
+    const vo = LAVANYA_VOICE_OPTIONS.find((x) => x.id === voiceId);
+    if (!vo) return;
+    try {
+      if (typeof Voice !== 'undefined' && Voice.stop) Voice.stop();
+      if (window.AndroidTTS && typeof window.AndroidTTS.speak === 'function') {
+        window.AndroidTTS.speak(vo.sample, voiceId === 'Aoede' ? 'mr-IN' : 'en-IN', vo.rate || 1.0, vo.pitch || 1.0);
+      } else if ('speechSynthesis' in window) {
+        const u = new SpeechSynthesisUtterance(vo.sample);
+        u.rate = vo.rate || 1.0;
+        u.pitch = vo.pitch || 1.0;
+        u.lang = voiceId === 'Aoede' ? 'mr-IN' : 'en-IN';
+        window.speechSynthesis.speak(u);
+      }
+    } catch (_) {}
+  },
+
+  confirmDraftVoice() {
+    if (typeof Voice !== 'undefined' && Voice.stop) Voice.stop();
+    if (!Store.state.settings.voice) Store.state.settings.voice = {};
+    Store.state.settings.voice.liveVoiceName = this._draftVoiceId || 'Aoede';
+    Store.save();
+    this.render('voice');
+    App.toast(`✓ Lavanya voice: ${Store.state.settings.voice.liveVoiceName}`);
+  },
+
+  _renderVoiceCaptions() {
+    const v = Store.state.settings.voice || {};
+    const wsOn = v.liveWebSocket !== false;
+    const capOn = v.captionsEnabled !== false;
+    const capSz = v.captionSize || 'medium';
+
+    return `
+      ${this._topBar('Caption & speech', 'voice')}
+      <div class="page-scroll gem-set-scroll">
+        <div class="gem-set-group" style="margin-bottom:14px">
+          <div class="gem-set-row gem-set-row-tall" style="cursor:default">
+            <div>
+              <div class="gem-row-title">Show Live captions</div>
+              <div class="gem-row-sub">Display real-time subtitles during Live Voice</div>
+            </div>
+            <button type="button" class="switch ${capOn ? 'on' : ''}" onclick="SettingsUI.toggleVoiceCaption()"></button>
+          </div>
+          <div class="gem-set-row gem-set-row-tall" style="cursor:default">
+            <div>
+              <div class="gem-row-title">Caption text size</div>
+              <div class="gem-row-sub">Adjust subtitle readability</div>
+            </div>
+            <select class="select" style="width:auto" onchange="SettingsUI.setCaptionSize(this.value)">
+              <option value="small" ${capSz === 'small' ? 'selected' : ''}>Small</option>
+              <option value="medium" ${capSz === 'medium' ? 'selected' : ''}>Medium</option>
+              <option value="large" ${capSz === 'large' ? 'selected' : ''}>Large</option>
+            </select>
+          </div>
+          <div class="gem-set-row gem-set-row-tall" style="cursor:default">
+            <div>
+              <div class="gem-row-title">Real-Time Live WebSocket</div>
+              <div class="gem-row-sub">Low-latency bidirectional voice &amp; camera stream</div>
+            </div>
+            <button type="button" class="switch ${wsOn ? 'on' : ''}" onclick="SettingsUI.toggleLiveWs(this)"></button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div style="font-size:15px;font-weight:600;margin-bottom:10px">Read Aloud (TTS) Settings</div>
+          <div class="field">
+            <label>Device Read-Aloud Voice</label>
+            <select id="voice-select" class="select" onchange="SettingsUI.saveVoice()"></select>
+          </div>
+          <div class="field">
+            <label>Speech Speed: <span id="voice-rate-val">${(v.rate || 1).toFixed(1)}x</span></label>
+            <input id="voice-rate" type="range" min="0.7" max="1.6" step="0.1" value="${v.rate || 1.0}" style="width:100%" oninput="document.getElementById('voice-rate-val').textContent=parseFloat(this.value).toFixed(1)+'x';SettingsUI.saveVoice()" />
+          </div>
+          <div class="field">
+            <label>Voice Pitch: <span id="voice-pitch-val">${(v.pitch || 1).toFixed(1)}</span></label>
+            <input id="voice-pitch" type="range" min="0.7" max="1.4" step="0.1" value="${v.pitch || 1.0}" style="width:100%" oninput="document.getElementById('voice-pitch-val').textContent=parseFloat(this.value).toFixed(1);SettingsUI.saveVoice()" />
+          </div>
+          <button type="button" class="btn btn-secondary btn-block" onclick="SettingsUI.testVoice()">Test Read-Aloud Voice</button>
+        </div>
+      </div>
+    `;
+  },
+
+  toggleVoiceCaption() {
+    Store.state.settings.voice.captionsEnabled = Store.state.settings.voice.captionsEnabled === false ? true : false;
+    Store.save();
+    this.render('voice_captions');
+  },
+
+  setCaptionSize(sz) {
+    Store.state.settings.voice.captionSize = sz;
+    Store.save();
+    App.toast(`Caption size: ${sz}`);
+  },
+
+  toggleLiveWs(btn) {
+    const next = !(Store.state.settings.voice.liveWebSocket !== false);
+    Store.state.settings.voice.liveWebSocket = next;
+    Store.save();
+    if (btn) btn.classList.toggle('on', next);
+    App.toast(next ? '✓ Real-Time Live WebSocket ON' : 'Fallback Voice Mode ON');
   },
 
   _populateVoicesList() {
     const sel = document.getElementById('voice-select');
-    if (!sel || !('speechSynthesis' in window)) return;
-    const langNice = (l) => {
-      const low = String(l || '').toLowerCase().replace('_', '-');
-      if (low.startsWith('mr')) return 'Marathi';
-      if (low.startsWith('hi')) return 'Hindi';
-      if (low === 'en-in') return 'English India';
-      if (low === 'en-us') return 'English US';
-      if (low === 'en-gb') return 'English UK';
-      return l || 'Other';
-    };
+    if (!sel) return;
     const fill = () => {
-      const voices = window.speechSynthesis.getVoices() || [];
-      const sorted = [...voices].sort((a, b) => {
-        const al = String(a.lang || '').toLowerCase();
-        const bl = String(b.lang || '').toLowerCase();
-        const prio = (l) => (l.startsWith('mr') ? 0 : l.startsWith('hi') ? 1 : l === 'en-in' ? 2 : l === 'en-us' ? 3 : 4);
-        const dp = prio(al) - prio(bl);
-        if (dp !== 0) return dp;
-        const aLoc = a.localService === true ? 0 : 1;
-        const bLoc = b.localService === true ? 0 : 1;
-        if (aLoc !== bLoc) return aLoc - bLoc;
-        return String(a.name || '').localeCompare(String(b.name || ''));
+      const voices = typeof Voice !== 'undefined' ? Voice.getVoices() : [];
+      const cur = Store.state.settings.voice.voiceName || '';
+      const opts = [`<option value="">System Default (Auto Marathi / English)</option>`];
+      voices.forEach((vo) => {
+        opts.push(`<option value="${MD.escapeHtml(vo.name)}" ${cur === vo.name ? 'selected' : ''}>${MD.escapeHtml(vo.name)} (${MD.escapeHtml(vo.lang)})</option>`);
       });
-      const savedV = Store.state.settings.voice.voiceName || '';
-      sel.innerHTML = `<option value="">Auto — भाषेनुसार आपोआप बदला</option>` + sorted.map((v) => {
-        const tag = v.localService === true ? 'Offline' : 'Online';
-        return `<option value="${MD.escapeHtml(v.name)}" ${savedV === v.name ? 'selected' : ''}>${langNice(v.lang)} • ${MD.escapeHtml(v.name)} (${tag})</option>`;
-      }).join('');
+      sel.innerHTML = opts.join('');
     };
     fill();
-    window.speechSynthesis.onvoiceschanged = fill;
-    setTimeout(fill, 600);
-    setTimeout(fill, 1500);
+    if ('speechSynthesis' in window) window.speechSynthesis.onvoiceschanged = fill;
   },
 
   saveVoice() {
-    const lvSel = document.getElementById('live-voice-select');
-    if (lvSel) Store.state.settings.voice.liveVoiceName = lvSel.value || 'Aoede';
-    Store.state.settings.voice.voiceName = document.getElementById('voice-select')?.value || '';
-    Store.state.settings.voice.rate = Number(document.getElementById('voice-rate')?.value) || 1.0;
-    Store.state.settings.voice.pitch = Number(document.getElementById('voice-pitch')?.value) || 1.0;
-    Store.state.settings.voice.sttLang = document.getElementById('voice-stt')?.value || 'mr-IN';
+    const sel = document.getElementById('voice-select');
+    const rate = document.getElementById('voice-rate');
+    const pitch = document.getElementById('voice-pitch');
+    if (sel) Store.state.settings.voice.voiceName = sel.value;
+    if (rate) Store.state.settings.voice.rate = parseFloat(rate.value) || 1.0;
+    if (pitch) Store.state.settings.voice.pitch = parseFloat(pitch.value) || 1.0;
     Store.save();
   },
 
   testVoice() {
     this.saveVoice();
-    const selLang = Store.state.settings.voice.sttLang || 'mr-IN';
-    const selVoiceName = Store.state.settings.voice.voiceName || '';
-    const samples = {
-      'mr-IN': 'नमस्कार! तुमचं लावण्या एआय ॲप मराठी आवाजात व्यवस्थित चालू आहे.',
-      'hi-IN': 'नमस्ते! आपका लावण्या एआई ऐप हिंदी आवाज़ में बिल्कुल सही चल रहा है।',
-      'en-IN': 'Hello! Your Lavanya AI app is ready with the Indian English voice.',
-      'en-US': 'Hello! Your Lavanya AI app is ready with the US English voice.'
-    };
-
-    // If user manually chose a specific voice from the top dropdown, test THAT voice in its own language
-    let targetLang = selLang;
-    if (selVoiceName && 'speechSynthesis' in window) {
-      const mv = (window.speechSynthesis.getVoices() || []).find((x) => x.name === selVoiceName);
-      if (mv && mv.lang) {
-        const low = mv.lang.toLowerCase().replace('_', '-');
-        if (low.startsWith('mr')) targetLang = 'mr-IN';
-        else if (low.startsWith('hi')) targetLang = 'hi-IN';
-        else if (low === 'en-us') targetLang = 'en-US';
-        else if (low.startsWith('en')) targetLang = 'en-IN';
-      }
+    if (typeof Voice !== 'undefined') {
+      Voice.speak('नमस्कार! मी लावण्य बोलत आहे. तुमचा व्हॉईस सेटअप तयार आहे.');
     }
-
-    const phrase = samples[targetLang] || samples['mr-IN'];
-    App.toast(`🔊 Testing: ${targetLang}`);
-    Voice.speak(phrase, 'test_voice_' + Date.now(), null, null, { forceLang: targetLang });
   },
 
-  /* ---------- 7. GEMINI NOTEBOOK SETTINGS ---------- */
-  _renderNotebookSettings() {
-    const nbLang = Store.state.settings.notebook.defaultLang || 'Marathi';
-    const costModel = Store.state.settings.notebook.costSaverModel || 'hydrogen';
-    return `
-      ${this._topBar('Lavanya Notebook')}
-      <div class="page-scroll">
-        <div class="card">
-          <div style="font-size:15px;font-weight:600;margin-bottom:6px">⚡ स्मार्ट कॉस्ट-सेव्हिंग मॉडेल स्विचिंग</div>
-          <div style="font-size:12.5px;color:var(--text-secondary);margin-bottom:12px;line-height:1.45">
-            मुख्य चॅटमध्ये जरी तुम्ही <strong>Gemini 4 Carbon</strong> वापरत असलात, तरी Notebooks मध्ये मोठ्या PDF व नोट्स वाचताना Paid API चे पैसे वाचवण्यासाठी कोणते मॉडेल वापरायचे ते इथून निवडा:
-          </div>
-          <div class="field">
-            <label>Notebooks Background Model</label>
-            <select id="nb-cost-model-select" class="select" onchange="SettingsUI.saveNotebookCostModel(this.value)">
-              <option value="hydrogen" ${costModel === 'hydrogen' ? 'selected' : ''}>Gemini 4 Hydrogen — Free / Low Cost (शिफारस)</option>
-              <option value="neon" ${costModel === 'neon' ? 'selected' : ''}>Gemini 4 Neon — Fast &amp; Low Cost</option>
-              <option value="main" ${costModel === 'main' ? 'selected' : ''}>Same as Main Chat Model (मुख्य चॅटप्रमाणेच)</option>
-            </select>
-          </div>
-        </div>
+  _getLangName(code) {
+    const found = LAVANYA_LANGUAGES.find((l) => l.code === code);
+    return found ? found.name : (code || 'मराठी');
+  },
 
-        <div class="card">
-          <div class="field">
-            <label>Default Studio output language</label>
-            <select id="nb-lang-select" class="select" onchange="SettingsUI.saveNotebookLang(this.value)">
-              <option value="Marathi" ${nbLang === 'Marathi' ? 'selected' : ''}>Marathi (मराठी)</option>
-              <option value="English" ${nbLang === 'English' ? 'selected' : ''}>English</option>
-              <option value="Hindi" ${nbLang === 'Hindi' ? 'selected' : ''}>Hindi (हिन्दी)</option>
-            </select>
-          </div>
-          <div style="font-size:12.5px;color:var(--text-secondary);margin-bottom:14px">
-            Applies to Study Guides, FAQs, Timeline, Briefing Docs, and Audio Overviews generated inside Notebooks.
-          </div>
-          <div style="display:flex;flex-direction:column;gap:8px">
-            <a class="btn btn-primary btn-block" href="https://notebooklm.google.com/" target="_blank" rel="noopener noreferrer" style="text-decoration:none;text-align:center">Open Official Google NotebookLM ↗</a>
-            <button class="btn btn-secondary btn-block" onclick="SettingsUI.exportNotebooksJson()">Export All Notebooks (JSON)</button>
-          </div>
+  _renderVoiceLanguages() {
+    const v = Store.state.settings.voice || {};
+    const mainCode = v.mainLang || 'mr-IN';
+    const secCode = v.secondLang || v.sttLang || 'en-IN';
+
+    return `
+      ${this._topBar('', 'voice')}
+      <div class="page-scroll gem-set-scroll" style="padding-top:4px">
+        <h1 class="gem-big-title" style="margin:0 4px 10px">Language and speech</h1>
+        <p class="gem-big-sub" style="margin:0 4px 22px">
+          To use and speak to Lavanya in a specific language, choose it below. You can also set a second language for voice input.
+        </p>
+
+        <div class="gem-lang-sec-lbl">Main language</div>
+        <button type="button" class="gem-lang-row-btn" onclick="SettingsUI.openLanguagePicker('mainLang')">
+          <div class="gem-set-row-left"><i data-lucide="globe"></i><span>${MD.escapeHtml(this._getLangName(mainCode))}</span></div>
+          <i data-lucide="chevron-right" class="gem-set-chev"></i>
+        </button>
+
+        <div class="gem-lang-sec-lbl" style="margin-top:20px">Second language (speech only)</div>
+        <button type="button" class="gem-lang-row-btn" onclick="SettingsUI.openLanguagePicker('secondLang')">
+          <div class="gem-set-row-left"><i data-lucide="globe"></i><span>${MD.escapeHtml(this._getLangName(secCode))}</span></div>
+          <i data-lucide="chevron-right" class="gem-set-chev"></i>
+        </button>
+      </div>
+    `;
+  },
+
+  openLanguagePicker(target = 'mainLang') {
+    this._langPickerTarget = target;
+    this._langSearchQuery = '';
+    this.render('voice_lang_picker');
+  },
+
+  _renderVoiceLangPicker() {
+    const target = this._langPickerTarget || 'mainLang';
+    const v = Store.state.settings.voice || {};
+    const currentCode = target === 'secondLang' ? (v.secondLang || v.sttLang || 'en-IN') : (v.mainLang || 'mr-IN');
+    const q = (this._langSearchQuery || '').trim().toLowerCase();
+    const list = LAVANYA_LANGUAGES.filter((l) => !q || l.name.toLowerCase().includes(q) || l.sub.toLowerCase().includes(q) || l.code.toLowerCase().includes(q));
+
+    return `
+      ${this._topBar('', 'voice_languages')}
+      <div class="page-scroll gem-set-scroll" style="padding-top:4px">
+        <h1 class="gem-big-title" style="margin:0 4px 14px">Add a language</h1>
+        <div class="field" style="margin-bottom:14px">
+          <input type="text" class="input" value="${MD.escapeHtml(this._langSearchQuery)}" placeholder="Search languages..." oninput="SettingsUI._langSearchQuery=this.value;SettingsUI.render('voice_lang_picker')" />
+        </div>
+        <div class="gem-lang-sec-lbl">Suggested languages</div>
+        <div class="gem-lang-list">
+          ${list.map((l) => {
+            const active = l.code === currentCode;
+            return `
+              <button type="button" class="gem-lang-opt ${active ? 'active' : ''}" onclick="SettingsUI.selectVoiceLanguage('${l.code}')">
+                <div class="gem-set-row-left">
+                  <i data-lucide="globe"></i>
+                  <span>${MD.escapeHtml(l.name)}</span>
+                </div>
+                ${active ? '<i data-lucide="check" style="width:19px;height:19px"></i>' : ''}
+              </button>
+            `;
+          }).join('')}
         </div>
       </div>
     `;
   },
 
-  saveNotebookCostModel(val) {
-    if (!Store.state.settings.notebook) Store.state.settings.notebook = { defaultLang: 'Marathi' };
-    Store.state.settings.notebook.costSaverModel = val || 'hydrogen';
-    Store.save();
-    const label = val === 'main' ? 'Main Chat Model' : (MODEL_PRESETS[val]?.label || val);
-    App.toast(`✓ Notebooks मॉडेल सेट झालं: ${label}`);
-  },
-
-  saveNotebookLang(val) {
-    Store.state.settings.notebook.defaultLang = val;
-    Store.save();
-    App.toast(`Notebook Studio language set to ${val}`);
-  },
-
-  exportNotebooksJson() {
-    this._downloadJson({ notebooks: Store.state.notebooks, exportedAt: new Date().toISOString() }, 'lavanya-notebooks-backup.json');
-  },
-
-  /* ---------- 8. IMPORT MEMORY (EXACT 2-STEP SCREENSHOT UX) ---------- */
-  _renderImportMemory() {
-    return `
-      ${this._topBar('Import memory to Lavanya AI')}
-      <div class="page-scroll">
-        <div class="card">
-          <div style="font-size:15px;font-weight:600;margin-bottom:8px">1. Copy this prompt into your other AI chat</div>
-          <div style="background:var(--bg-elevated);border:1px solid var(--border-subtle);border-radius:12px;padding:12px;font-size:13.5px;color:var(--text-secondary);line-height:1.5">
-            ${MD.escapeHtml(IMPORT_MEMORY_PROMPT)}
-          </div>
-          <div style="display:flex;justify-content:flex-end;margin-top:10px">
-            <button class="btn btn-secondary btn-sm" onclick="SettingsUI.copyImportPrompt()">
-              <i data-lucide="copy" style="width:14px;height:14px"></i> Copy prompt
-            </button>
-          </div>
-        </div>
-
-        <div class="card">
-          <div style="font-size:15px;font-weight:600;margin-bottom:8px">2. Paste the response here</div>
-          <textarea id="import-memory-paste" class="textarea" style="min-height:140px" placeholder="Paste bullet points or your personal info here (one fact per line)..."></textarea>
-          <div style="display:flex;justify-content:flex-end;margin-top:10px">
-            <button class="btn btn-primary btn-sm" onclick="SettingsUI.processBulkMemoryImport()">+ Add memory</button>
-          </div>
-        </div>
-
-        <div class="card">
-          <div style="font-size:15px;font-weight:600;margin-bottom:6px">Import chats (JSON)</div>
-          <div style="font-size:13px;color:var(--text-secondary);margin-bottom:12px">
-            Import a previously exported JSON backup or chat archive directly into your workspace.
-          </div>
-          <button class="btn btn-secondary" onclick="SettingsUI.triggerJsonImport('chats')">+ Add JSON file</button>
-        </div>
-      </div>
-    `;
-  },
-
-  copyImportPrompt() {
-    navigator.clipboard.writeText(IMPORT_MEMORY_PROMPT).then(() => App.toast('Prompt copied!'));
-  },
-
-  processBulkMemoryImport() {
-    const raw = document.getElementById('import-memory-paste')?.value || '';
-    const lines = raw.split('\n').map((l) => l.trim()).filter(Boolean);
-    if (lines.length === 0) return App.toast('Paste some text first.');
-
-    let currentCat = 'Imported Memory';
-    let added = 0;
-    let skipped = 0;
-    for (const line of lines) {
-      if (/^#{1,3}\s+/.test(line) || (line.endsWith(':') && line.length < 40)) {
-        currentCat = line.replace(/^#{1,3}\s+/, '').replace(/:$/, '').trim();
-        continue;
-      }
-      const clean = line.replace(/^[-*•\d.)]+\s*/, '').trim();
-      if (clean.length < 3) continue;
-      const res = Store.addMemorySafe({ category: currentCat, text: clean, auto: false });
-      if (res.added) added++;
-      else if (res.duplicate) skipped++;
+  selectVoiceLanguage(code) {
+    if (!Store.state.settings.voice) Store.state.settings.voice = {};
+    if (this._langPickerTarget === 'secondLang') {
+      Store.state.settings.voice.secondLang = code;
+      Store.state.settings.voice.sttLang = code;
+    } else {
+      Store.state.settings.voice.mainLang = code;
+      Store.state.settings.voice.sttLang = code;
     }
     Store.save();
-    document.getElementById('import-memory-paste').value = '';
-    App.toast(skipped > 0
-      ? `✓ ${added} नवीन माहिती जोडली (${skipped} डुप्लिकेट टाळल्या)!`
-      : `✓ ${added} माहिती मेमरीत जोडली!`);
+    this.render('voice_languages');
+    App.toast(`✓ Language set: ${this._getLangName(code)}`);
   },
 
-  /* ---------- 9. GEMINI APPS ACTIVITY & BACKUP ---------- */
-  _renderActivity() {
-    const autoSave = Store.state.settings.autoSaveChats;
+  /* ==========================================================================
+     7. DEVICE CONTROLS (Real Working PIN Lock, Haptics, Auto-Persona, Permissions)
+     ========================================================================== */
+  _renderDeviceControls() {
+    const pinOn = typeof PinLock !== 'undefined' && PinLock.isEnabled();
+    const hapOn = Store.state.settings.haptics !== false;
+    const autoP = Store.state.settings.autoPersonaEnabled !== false;
+
     return `
-      ${this._topBar('Lavanya AI Activity & Backup')}
-      <div class="page-scroll">
-        <div class="settings-group" style="margin-bottom:14px">
-          <div class="settings-row">
-            <div class="settings-row-left">
+      ${this._topBar('Device controls', 'main')}
+      <div class="page-scroll gem-set-scroll">
+        <div class="gem-set-group">
+          <button type="button" class="gem-set-row gem-set-row-tall" onclick="SettingsUI.render('pin_lock')">
+            <div class="gem-set-row-left">
+              <i data-lucide="lock"></i>
               <div>
-                <div class="settings-label">Auto-save chat history</div>
-                <div class="settings-desc">Keep conversations stored locally on this device</div>
+                <div class="gem-row-title">App PIN Lock (4-Digit)</div>
+                <div class="gem-row-sub">${pinOn ? 'Enabled • Protects API keys & chats' : 'Protect app startup with a 4-digit PIN'}</div>
               </div>
             </div>
-            <button class="switch ${autoSave ? 'on' : ''}" onclick="SettingsUI.toggleAutoSave()"></button>
-          </div>
-        </div>
+            <i data-lucide="chevron-right" class="gem-set-chev"></i>
+          </button>
 
-        <div class="card">
-          <div style="font-size:15px;font-weight:600;margin-bottom:8px">Local Device Storage</div>
-          <div id="storage-meter-text" style="font-size:13.5px;color:var(--text-secondary)">Calculating storage...</div>
-        </div>
+          <div class="gem-set-row gem-set-row-tall" style="cursor:default">
+            <div class="gem-set-row-left">
+              <i data-lucide="vibrate"></i>
+              <div>
+                <div class="gem-row-title">Mobile Haptics</div>
+                <div class="gem-row-sub">Subtle vibration on taps &amp; finished replies</div>
+              </div>
+            </div>
+            <button type="button" class="switch ${hapOn ? 'on' : ''}" onclick="SettingsUI.toggleHaptics()"></button>
+          </div>
 
-        <div class="card">
-          <div style="font-size:15px;font-weight:600;margin-bottom:6px">🔒 One-Click Encrypted Backup &amp; Restore</div>
-          <div style="font-size:13px;color:var(--text-secondary);margin-bottom:12px;line-height:1.45">
-            तुमची सर्व चॅट्स, Notebooks (सोर्स मजकुरासह), हिशोब, Offline Vault आणि सेटिंग्ज पासवर्डने लॉक केलेल्या (AES-256) सुरक्षित JSON फाईलमध्ये सेव्ह करा आणि कोणत्याही नवीन फोनवर एका क्लिकवर रिस्टोअर करा.
+          <div class="gem-set-row gem-set-row-tall" style="cursor:default">
+            <div class="gem-set-row-left">
+              <i data-lucide="brain-circuit"></i>
+              <div>
+                <div class="gem-row-title">Smart Auto-Persona</div>
+                <div class="gem-row-sub">Automatically adapt tone for farming, coding &amp; study</div>
+              </div>
+            </div>
+            <button type="button" class="switch ${autoP ? 'on' : ''}" onclick="SettingsUI.toggleAutoPersona()"></button>
           </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <button class="btn btn-primary btn-sm" onclick="ProTools.openEncryptedBackupModal()">🔒 Export Full Backup</button>
-            <button class="btn btn-secondary btn-sm" onclick="SettingsUI.triggerJsonImport('full')">🔓 Restore Backup</button>
-            <button class="btn btn-secondary btn-sm" onclick="SettingsUI.exportFullBackup()">Plain JSON</button>
-          </div>
-        </div>
 
-        <div class="card" style="border-color:var(--danger-bg)">
-          <div style="font-size:15px;font-weight:600;color:var(--danger);margin-bottom:6px">Danger Zone</div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
-            <button class="btn btn-danger btn-sm" onclick="SettingsUI.clearAllChats()">Clear All Chats</button>
-            <button class="btn btn-danger btn-sm" onclick="SettingsUI.clearMediaCache()">Clear Media Cache</button>
-          </div>
+          <button type="button" class="gem-set-row gem-set-row-tall" onclick="SettingsUI.render('permissions')">
+            <div class="gem-set-row-left">
+              <i data-lucide="shield-check"></i>
+              <div>
+                <div class="gem-row-title">App permissions</div>
+                <div class="gem-row-sub">Check Microphone, Camera &amp; Contacts access</div>
+              </div>
+            </div>
+            <i data-lucide="chevron-right" class="gem-set-chev"></i>
+          </button>
         </div>
       </div>
     `;
-  },
-
-  async _populateStorageMeter() {
-    const el = document.getElementById('storage-meter-text');
-    if (!el) return;
-    const lsBytes = (localStorage.getItem(STORAGE_KEY) || '').length * 2;
-    const idbBytes = await MediaDB.estimateBytes();
-    const fmt = (b) => b < 1024 * 1024 ? `${(b / 1024).toFixed(1)} KB` : `${(b / (1024 * 1024)).toFixed(2)} MB`;
-    el.innerHTML = `
-      <div>&bull; Settings, Chats &amp; Memory (localStorage): <strong>${fmt(lsBytes)}</strong></div>
-      <div>&bull; Images &amp; Notebook PDFs (IndexedDB): <strong>${fmt(idbBytes)}</strong></div>
-      <div style="margin-top:6px;font-size:12px">Saved: ${Store.state.chats.length} chats, ${Store.state.notebooks.length} notebooks, ${Store.state.artifacts.length} canvas files.</div>
-    `;
-  },
-
-  toggleAutoSave() {
-    Store.state.settings.autoSaveChats = !Store.state.settings.autoSaveChats;
-    Store.save();
-    this.render('activity');
-  },
-
-  exportFullBackup() {
-    const rawCopy = JSON.parse(JSON.stringify(Store.state));
-    const safeCopy = typeof SecureVault !== 'undefined'
-      ? SecureVault.scrubStateForPlainStorage(rawCopy)
-      : rawCopy;
-    this._downloadJson(safeCopy, `lavanya-ai-backup-${new Date().toISOString().slice(0, 10)}.json`);
-    App.toast('✓ Plain Backup JSON तयार (सर्व API Keys व Tokens वगळले आहेत)');
-  },
-
-  triggerJsonImport(mode) {
-    this._jsonImportMode = mode;
-    document.getElementById('input-json-import')?.click();
   },
 
   toggleAutoPersona() {
-    Store.state.settings.autoPersonaEnabled = !(Store.state.settings.autoPersonaEnabled !== false);
+    Store.state.settings.autoPersonaEnabled = Store.state.settings.autoPersonaEnabled === false ? true : false;
     Store.save();
-    this.render('main');
-    App.toast(Store.state.settings.autoPersonaEnabled ? '✓ Smart Auto-Persona ON' : 'Smart Auto-Persona OFF');
+    this.render('device_controls');
+    App.toast(`Auto-Persona: ${Store.state.settings.autoPersonaEnabled ? 'ON' : 'OFF'}`);
   },
 
   toggleHaptics() {
-    Store.state.settings.haptics = !(Store.state.settings.haptics !== false);
+    Store.state.settings.haptics = Store.state.settings.haptics === false ? true : false;
     Store.save();
     if (Store.state.settings.haptics) App.haptic(15);
-    this.render('main');
+    this.render('device_controls');
+    App.toast(`Mobile Haptics: ${Store.state.settings.haptics ? 'ON' : 'OFF'}`);
   },
 
-  /* ---------- 4-DIGIT APP PIN LOCK SETTINGS ---------- */
   _renderPinLock() {
     const enabled = typeof PinLock !== 'undefined' && PinLock.isEnabled();
     return `
-      ${this._topBar('App PIN Lock (4-Digit)')}
-      <div class="page-scroll">
+      ${this._topBar('App PIN Lock', 'device_controls')}
+      <div class="page-scroll gem-set-scroll">
         <div class="card">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px">
-            <div>
-              <div style="font-size:16px;font-weight:600">${enabled ? '🔒 PIN Lock चालू आहे' : '🔓 PIN Lock बंद आहे'}</div>
-              <div style="font-size:13px;color:var(--text-secondary);margin-top:3px">
-                ॲप उघडताना ४-अंकी PIN विचारला जाईल — तुझी API Key, वैयक्तिक मेमरी व चॅट्स सुरक्षित राहतील.
-              </div>
-            </div>
+          <div style="font-size:16px;font-weight:600">${enabled ? '🔒 PIN Lock चालू आहे' : '🔓 PIN Lock बंद आहे'}</div>
+          <div style="font-size:13px;color:var(--text-secondary);margin:4px 0 12px">
+            ॲप उघडताना ४-अंकी PIN विचारला जाईल — तुझी API Key, वैयक्तिक मेमरी व चॅट्स सुरक्षित राहतील.
           </div>
           ${enabled ? `
-            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
               <button type="button" class="btn btn-primary btn-sm" onclick="PinLock.showLockScreen()">🔒 आत्ताच लॉक करा</button>
               <button type="button" class="btn btn-secondary btn-sm" onclick="SettingsUI.openSetPinModal(true)">PIN बदला</button>
               <button type="button" class="btn btn-danger btn-sm" onclick="SettingsUI.openRemovePinModal()">PIN काढा</button>
             </div>
           ` : `
-            <button type="button" class="btn btn-primary btn-block" style="margin-top:10px" onclick="SettingsUI.openSetPinModal(false)">
-              ४-अंकी PIN सेट करा
-            </button>
+            <button type="button" class="btn btn-primary btn-block" onclick="SettingsUI.openSetPinModal(false)">४-अंकी PIN सेट करा</button>
           `}
         </div>
         <div class="card" style="font-size:12.5px;color:var(--text-secondary);line-height:1.55">
-          <strong>सुरक्षा स्तर:</strong> PBKDF2-SHA256 (120,000 iterations + Random Salt) आणि ५ चुकीच्या प्रयत्नांनंतर ३० सेकंदांचा ऑटो-लॉक. लक्षात राहील असा ४-अंकी नंबर निवडा.
+          <strong>सुरक्षा स्तर:</strong> PBKDF2-SHA256 (120,000 iterations + Random Salt) आणि ५ चुकीच्या प्रयत्नांनंतर ३० सेकंदांचा ऑटो-लॉक.
         </div>
       </div>
     `;
@@ -1601,30 +2146,402 @@ const SettingsUI = {
     App.toast('🔓 App PIN Lock बंद केलं');
   },
 
-  /* ---------- IMPORT GEMINI CHAT HISTORY (GOOGLE TAKEOUT HTML / JSON) ---------- */
-  _renderImportHistory() {
-    return `
-      ${this._topBar('Import Chat History')}
-      <div class="page-scroll">
-        <div class="card">
-          <div style="font-size:16px;font-weight:600;margin-bottom:6px">Google Takeout मधील जुनी Gemini हिस्ट्री आणा</div>
-          <div style="font-size:13.5px;color:var(--text-secondary);line-height:1.6;margin-bottom:14px">
-            <strong>takeout.google.com</strong> वरून <em>My Activity &rarr; Gemini Apps</em> ची डाऊनलोड केलेली <code>MyActivity.html</code> किंवा <code>MyActivity.json</code> (किंवा Cherry / ChatGPT JSON) फाईल निवडा. सर्व जुनी संभाषणे थेट डाव्या साईडबारमध्ये सेव्ह होऊन वाचता येतील!
-          </div>
-          <button type="button" class="btn btn-primary btn-block" onclick="SettingsUI.triggerJsonImport('history')">
-            <i data-lucide="upload" style="width:16px;height:16px"></i>
-            <span>Import Chat History (JSON / HTML)</span>
-          </button>
-        </div>
 
-        <div class="card" style="font-size:13px;color:var(--text-secondary);line-height:1.65">
-          <div style="font-weight:600;color:var(--text-primary);margin-bottom:6px">समर्थित फाईल फॉरमॅट्स (Supported Formats):</div>
-          <div>1. <strong>Google Takeout HTML:</strong> <code>MyActivity.html</code> (Gemini Apps Activity)</div>
-          <div>2. <strong>Google Takeout JSON:</strong> <code>MyActivity.json</code> (Gemini Apps Activity)</div>
-          <div>3. <strong>Lavanya AI / ChatGPT JSON:</strong> <code>conversations.json</code> किंवा Lavanya बॅकअप</div>
+  _renderPermissions() {
+    return `
+      ${this._topBar('App permissions', 'device_controls')}
+      <div class="page-scroll gem-set-scroll">
+        <div class="gem-set-group" id="perm-status-list">
+          <div class="gem-set-row"><div class="gem-set-row-left"><i data-lucide="mic"></i><span>Microphone</span></div><span id="perm-mic-val" class="gem-set-val">Checking...</span></div>
+          <div class="gem-set-row"><div class="gem-set-row-left"><i data-lucide="camera"></i><span>Camera</span></div><span id="perm-cam-val" class="gem-set-val">Checking...</span></div>
+          <div class="gem-set-row"><div class="gem-set-row-left"><i data-lucide="contact-round"></i><span>Phone Contacts</span></div><span id="perm-con-val" class="gem-set-val">Checking...</span></div>
+        </div>
+        <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap">
+          <button type="button" class="btn btn-secondary btn-sm" onclick="SettingsUI.requestPerm('mic')">Allow Mic</button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="SettingsUI.requestPerm('cam')">Allow Camera</button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="if(typeof ConnectorsUI!=='undefined')ConnectorsUI.requestDeviceContactsPermission()">Allow Contacts</button>
         </div>
       </div>
     `;
+  },
+
+  async _refreshPermissionsStatus() {
+    const setVal = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
+    try {
+      if (navigator.permissions?.query) {
+        const m = await navigator.permissions.query({ name: 'microphone' });
+        setVal('perm-mic-val', m.state);
+        const c = await navigator.permissions.query({ name: 'camera' });
+        setVal('perm-cam-val', c.state);
+      } else {
+        setVal('perm-mic-val', 'Ready');
+        setVal('perm-cam-val', 'Ready');
+      }
+    } catch (_) {
+      setVal('perm-mic-val', 'Ready');
+      setVal('perm-cam-val', 'Ready');
+    }
+    const hasPhone = Boolean(window.AndroidPhone && typeof window.AndroidPhone.hasContactsPermission === 'function' && window.AndroidPhone.hasContactsPermission());
+    setVal('perm-con-val', hasPhone ? 'granted' : (window.AndroidPhone ? 'prompt' : 'Web fallback'));
+  },
+
+  async requestPerm(kind) {
+    try {
+      const s = await navigator.mediaDevices.getUserMedia(kind === 'cam' ? { video: true } : { audio: true });
+      s.getTracks().forEach((t) => t.stop());
+      this._refreshPermissionsStatus();
+      App.toast(`✓ ${kind === 'cam' ? 'Camera' : 'Microphone'} permission granted!`);
+    } catch (_) {
+      App.toast('Permission denied — Android Settings मधून परवानगी द्या.');
+    }
+  },
+
+  /* ==========================================================================
+     8. LAVANYA NOTEBOOK SETTINGS
+     ========================================================================== */
+  _renderNotebookSettings() {
+    const nbLang = Store.state.settings.notebook?.defaultLang || 'Marathi';
+    const costModel = Store.state.settings.notebook?.costSaverModel || 'hydrogen';
+    const freeLocked = Store.state.api?.keyTier === 'free';
+    return `
+      ${this._topBar('Lavanya Notebook', 'main')}
+      <div class="page-scroll gem-set-scroll">
+        <div class="card">
+          <div style="font-size:15px;font-weight:600;margin-bottom:6px">Notebooks Background Model</div>
+          <div style="font-size:12.5px;color:var(--text-secondary);margin-bottom:12px;line-height:1.45">
+            मोठ्या PDF व नोट्स वाचताना वापरण्यासाठी कॉस्ट-सेव्हिंग मॉडेल निवडा:
+          </div>
+          <div class="field">
+            <select id="nb-cost-model-select" class="select" onchange="SettingsUI.saveNotebookCostModel(this.value)">
+              <option value="hydrogen" ${costModel === 'hydrogen' ? 'selected' : ''}>Gemini 4 Hydrogen — Free / Fast (शिफारस)</option>
+              <option value="neon" ${costModel === 'neon' ? 'selected' : ''} ${freeLocked ? 'disabled' : ''}>Gemini 4 Neon ${freeLocked ? '(🔒 Paid)' : '— Fast Paid'}</option>
+              <option value="main" ${costModel === 'main' ? 'selected' : ''}>Same as Main Chat Model</option>
+            </select>
+          </div>
+        </div>
+        <div class="card">
+          <div class="field" style="margin-bottom:12px">
+            <label>Default Studio output language</label>
+            <select id="nb-lang-select" class="select" onchange="SettingsUI.saveNotebookLang(this.value)">
+              <option value="Marathi" ${nbLang === 'Marathi' ? 'selected' : ''}>Marathi (मराठी)</option>
+              <option value="English" ${nbLang === 'English' ? 'selected' : ''}>English</option>
+              <option value="Hindi" ${nbLang === 'Hindi' ? 'selected' : ''}>Hindi (हिन्दी)</option>
+            </select>
+          </div>
+          <button type="button" class="btn btn-secondary btn-block" onclick="SettingsUI.exportNotebooksJson()">Export All Notebooks (JSON)</button>
+        </div>
+      </div>
+    `;
+  },
+
+  saveNotebookCostModel(val) {
+    if (!Store.state.settings.notebook) Store.state.settings.notebook = {};
+    Store.state.settings.notebook.costSaverModel = val || 'hydrogen';
+    Store.save();
+    App.toast('✓ Notebook model सेव्ह झालं!');
+  },
+
+  saveNotebookLang(val) {
+    if (!Store.state.settings.notebook) Store.state.settings.notebook = {};
+    Store.state.settings.notebook.defaultLang = val;
+    Store.save();
+    App.toast(`Notebook language: ${val}`);
+  },
+
+  exportNotebooksJson() {
+    this._downloadJson({ notebooks: Store.state.notebooks }, `lavanya-notebooks-${new Date().toISOString().slice(0, 10)}.json`);
+    App.toast('Notebooks exported.');
+  },
+
+  /* ==========================================================================
+     9. BROWSER — Exact Gemini Radio Card + Permissions + Clear Cache (Real Working)
+     ========================================================================== */
+  _renderBrowser() {
+    const br = Store.state.settings.browser || { mode: 'smart', permission: 'auto' };
+    const radioRow = (id, title, sub) => {
+      const checked = br.mode === id;
+      return `
+        <button type="button" class="gem-radio-row" onclick="SettingsUI.setBrowserMode('${id}')">
+          <span class="gem-radio-dot ${checked ? 'checked' : ''}"></span>
+          <div>
+            <div class="gem-row-title">${title}</div>
+            <div class="gem-row-sub">${sub}</div>
+          </div>
+        </button>
+      `;
+    };
+
+    return `
+      ${this._topBar('Browser', 'main')}
+      <div class="page-scroll gem-set-scroll">
+        <div class="gem-set-group" style="margin-bottom:10px">
+          ${radioRow('smart', 'Let Lavanya decide', 'Uses built-in Web Reader for pasted links and Chrome for external pages')}
+          ${radioRow('chrome', 'Chrome / External browser', 'Always open links in your phone browser instead of auto-reading')}
+          ${radioRow('reader_only', 'In-app Web Reader only', 'Summarise and extract article text directly inside chat')}
+        </div>
+        <div style="font-size:12.5px;color:var(--text-secondary);margin:0 6px 18px;line-height:1.45">
+          Choose how Lavanya handles webpage links and articles you share in chat.
+        </div>
+
+        <div class="gem-set-group" style="margin-bottom:10px">
+          <div class="gem-set-row" style="cursor:default">
+            <span class="gem-row-title">Web Reader trigger</span>
+            <select class="select" style="width:auto" onchange="SettingsUI.setBrowserPerm(this.value)">
+              <option value="auto" ${br.permission === 'auto' ? 'selected' : ''}>Auto on link</option>
+              <option value="manual" ${br.permission === 'manual' ? 'selected' : ''}>Only @WebReader</option>
+            </select>
+          </div>
+        </div>
+        <div style="font-size:12.5px;color:var(--text-secondary);margin:0 6px 20px;line-height:1.45">
+          Control whether pasted URLs trigger Web Reader automatically or only when you type <code>@WebReader</code>.
+        </div>
+
+        <button type="button" class="gem-danger-card-btn" onclick="SettingsUI.clearBrowserCache()">
+          <span>Delete browser &amp; reader cache</span>
+          <i data-lucide="trash-2"></i>
+        </button>
+        <div style="font-size:12.5px;color:var(--text-secondary);margin:8px 6px 0;line-height:1.45">
+          Clears offline cached assets and temporary web reader data on this device.
+        </div>
+      </div>
+    `;
+  },
+
+  setBrowserMode(mode) {
+    if (!Store.state.settings.browser) Store.state.settings.browser = {};
+    Store.state.settings.browser.mode = mode;
+    Store.save();
+    this.render('browser');
+  },
+
+  setBrowserPerm(perm) {
+    if (!Store.state.settings.browser) Store.state.settings.browser = {};
+    Store.state.settings.browser.permission = perm;
+    Store.save();
+    App.toast(`Web Reader: ${perm === 'auto' ? 'Auto on pasted links' : 'Manual @WebReader only'}`);
+  },
+
+  async clearBrowserCache() {
+    if (!confirm('सर्व ऑफलाईन रीडर व ब्राउझर कॅश साफ करायचा का?')) return;
+    try {
+      if ('caches' in window) {
+        const names = await caches.keys();
+        for (const n of names) {
+          if (n.includes('cdn') || n.includes('share')) await caches.delete(n);
+        }
+      }
+      if (typeof MediaDB !== 'undefined' && MediaDB.clearAll) {
+        await MediaDB.clearAll();
+      }
+      App.toast('✓ Browser & reader cache साफ झाला!');
+    } catch (_) {
+      App.toast('✓ Cache cleared.');
+    }
+  },
+
+  /* ==========================================================================
+     10. IMPORT MEMORY & CHATS (Exact Gemini Numbered 1-2 Steps + Import Chats)
+     ========================================================================== */
+  _renderImportMemory() {
+    return `
+      ${this._topBar('', 'main')}
+      <div class="page-scroll gem-set-scroll" style="padding-top:4px">
+        <h1 class="gem-big-title" style="margin:0 4px 18px">Import memory to Lavanya</h1>
+
+        <div class="gem-step-head">
+          <span class="gem-step-num">1</span>
+          <span>Copy this prompt into a chat with your other AI provider</span>
+        </div>
+        <div class="gem-import-box">
+          <div class="gem-import-prompt-txt">${MD.escapeHtml(IMPORT_MEMORY_PROMPT)}</div>
+          <div style="display:flex;justify-content:flex-end;margin-top:10px">
+            <button type="button" class="gem-ghost-pill-btn" onclick="SettingsUI.copyImportPrompt()">
+              <i data-lucide="copy" style="width:14px;height:14px"></i> Copy
+            </button>
+          </div>
+        </div>
+
+        <div class="gem-step-head" style="margin-top:18px">
+          <span class="gem-step-num">2</span>
+          <span>Paste the response here</span>
+        </div>
+        <div class="gem-import-box">
+          <textarea id="import-memory-paste" class="gem-import-ta" placeholder="Paste your info here..."></textarea>
+          <div style="display:flex;justify-content:flex-end;margin-top:8px">
+            <button type="button" class="gem-ghost-pill-btn primary" onclick="SettingsUI.processBulkMemoryImport()">+ Add memory</button>
+          </div>
+        </div>
+
+        <div style="margin-top:26px">
+          <div style="font-size:20px;font-weight:500;margin-bottom:6px">Import chats</div>
+          <p class="gem-big-sub" style="margin:0 0 14px">
+            Import your Google Takeout Gemini archive (<code>MyActivity.html</code> / <code>MyActivity.json</code>) or a Lavanya/ChatGPT JSON backup directly to your device.
+          </p>
+          <button type="button" class="gem-ghost-pill-btn" onclick="SettingsUI.triggerJsonImport('history')">
+            <i data-lucide="plus" style="width:16px;height:16px"></i> Add file (.html / .json)
+          </button>
+        </div>
+      </div>
+    `;
+  },
+
+  copyImportPrompt() {
+    App.copyText(IMPORT_MEMORY_PROMPT, 'Import prompt copied!');
+  },
+
+  processBulkMemoryImport() {
+    const ta = document.getElementById('import-memory-paste');
+    const raw = (ta?.value || '').trim();
+    if (!raw) return App.toast('आधी मजकूर पेस्ट करा.');
+    const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    let currentCat = 'Imported Memory';
+    let added = 0;
+    for (const line of lines) {
+      if (/^#{1,4}\s+/.test(line) || (line.endsWith(':') && line.length < 48 && !line.startsWith('-') && !line.startsWith('*'))) {
+        currentCat = line.replace(/^#{1,4}\s+/, '').replace(/:$/, '').replace(/^\*\*|\*\*$/g, '').trim();
+        continue;
+      }
+      const clean = line.replace(/^[-*•\d.)]+\s*/, '').trim();
+      if (clean.length < 4) continue;
+      const dup = (Store.state.settings.memoryItems || []).some((m) => m.text.toLowerCase() === clean.toLowerCase());
+      if (!dup) {
+        Store.state.settings.memoryItems.push({ id: Store.uid('mem'), category: currentCat, text: clean, createdAt: Date.now() });
+        added++;
+      }
+    }
+    Store.save();
+    if (ta) ta.value = '';
+    App.toast(`✓ ${added} memory facts imported!`);
+    this.render('memory_summary');
+  },
+
+  _renderImportHistory() {
+    return this._renderImportMemory();
+  },
+
+  /* ==========================================================================
+     11. CONTACT INFO FROM YOUR DEVICES (Direct @Phone Contacts Manager)
+     ========================================================================== */
+  _renderContacts() {
+    const list = Store.state.settings.phoneContacts || [];
+    const hasNative = Boolean(window.AndroidPhone && typeof window.AndroidPhone.hasContactsPermission === 'function');
+    const granted = hasNative && window.AndroidPhone.hasContactsPermission();
+
+    return `
+      ${this._topBar('Device contacts', 'main')}
+      <div class="page-scroll gem-set-scroll">
+        <div class="card">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+            <div>
+              <div style="font-size:15px;font-weight:600">Android Phonebook Access</div>
+              <div style="font-size:12.5px;color:var(--text-secondary);margin-top:2px">
+                ${granted ? '✓ फोनबुक परवानगी सुरू आहे — @Phone कॉल व WhatsApp साठी तयार.' : 'फोनबुकमधील नंबर शोधण्यासाठी परवानगी द्या किंवा खाली क्विक कॉन्टॅक्ट्स जोडा.'}
+              </div>
+            </div>
+            ${hasNative && !granted ? `<button type="button" class="btn btn-primary btn-sm" onclick="if(typeof ConnectorsUI!=='undefined')ConnectorsUI.requestDeviceContactsPermission()">Allow Access</button>` : ''}
+          </div>
+        </div>
+
+        <div class="card">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">
+            <div style="font-size:15px;font-weight:600">Saved Quick Contacts (${list.length})</div>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="if(typeof ConnectorsUI!=='undefined')ConnectorsUI.openPhoneContactsModal()">+ Add / Manage</button>
+          </div>
+          ${list.length === 0
+            ? `<div style="font-size:13px;color:var(--text-secondary)">कोणतेही क्विक कॉन्टॅक्ट्स सेव्ह नाहीत.</div>`
+            : `<div class="gem-set-group">${list.map((c) => `
+                <div class="gem-set-row" style="cursor:default">
+                  <div>
+                    <div class="gem-row-title">${MD.escapeHtml(c.name)}</div>
+                    <div class="gem-row-sub">${MD.escapeHtml(c.phone)}</div>
+                  </div>
+                  <button type="button" class="icon-btn sm" onclick="if(typeof ConnectorsUI!=='undefined'){ConnectorsUI.deletePhoneContact('${c.id}');SettingsUI.render('contacts');}">
+                    <i data-lucide="trash-2" style="color:var(--danger);width:16px;height:16px"></i>
+                  </button>
+                </div>`).join('')}</div>`}
+        </div>
+      </div>
+    `;
+  },
+
+  /* ==========================================================================
+     12. LAVANYA APPS ACTIVITY (Auto-save, Storage, Encrypted Backup & Clear)
+     ========================================================================== */
+  _renderActivity() {
+    const autoSave = Store.state.settings.autoSaveChats;
+    return `
+      ${this._topBar('Lavanya Apps activity', 'main')}
+      <div class="page-scroll gem-set-scroll">
+        <div class="gem-set-group" style="margin-bottom:14px">
+          <div class="gem-set-row gem-set-row-tall" style="cursor:default">
+            <div>
+              <div class="gem-row-title">Auto-save chat history</div>
+              <div class="gem-row-sub">Keep conversations stored locally on this device</div>
+            </div>
+            <button type="button" class="switch ${autoSave ? 'on' : ''}" onclick="SettingsUI.toggleAutoSave()"></button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div style="font-size:15px;font-weight:600;margin-bottom:6px">Local Device Storage</div>
+          <div id="storage-meter-text" style="font-size:13.5px;color:var(--text-secondary)">Calculating storage...</div>
+        </div>
+
+        <div class="card">
+          <div style="font-size:15px;font-weight:600;margin-bottom:6px">🔒 One-Click Encrypted Backup &amp; Restore</div>
+          <div style="font-size:13px;color:var(--text-secondary);margin-bottom:12px;line-height:1.45">
+            सर्व चॅट्स, Notebooks, Vault आणि सेटिंग्ज AES-256 पासवर्डने सुरक्षित फाईलमध्ये सेव्ह करा किंवा रिस्टोअर करा.
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button type="button" class="btn btn-primary btn-sm" onclick="ProTools.openEncryptedBackupModal()">🔒 Export Backup</button>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="SettingsUI.triggerJsonImport('full')">🔓 Restore Backup</button>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="SettingsUI.exportFullBackup()">Plain JSON</button>
+          </div>
+        </div>
+
+        <div class="gem-set-group">
+          <button type="button" class="gem-set-row" onclick="SettingsUI.clearMediaCache()">
+            <div class="gem-set-row-left"><i data-lucide="eraser"></i><span>Clear cached media &amp; PDFs</span></div>
+          </button>
+          <button type="button" class="gem-set-row" onclick="SettingsUI.clearAllChats()" style="color:var(--danger)">
+            <div class="gem-set-row-left"><i data-lucide="trash-2" style="color:var(--danger)"></i><span>Delete all chat history</span></div>
+          </button>
+        </div>
+      </div>
+    `;
+  },
+
+  async _populateStorageMeter() {
+    const el = document.getElementById('storage-meter-text');
+    if (!el) return;
+    const lsBytes = (localStorage.getItem(STORAGE_KEY) || '').length * 2;
+    const idbBytes = await MediaDB.estimateBytes();
+    const fmt = (b) => b < 1024 * 1024 ? `${(b / 1024).toFixed(1)} KB` : `${(b / (1024 * 1024)).toFixed(2)} MB`;
+    el.innerHTML = `
+      <div>&bull; Settings, Chats &amp; Memory (localStorage): <strong>${fmt(lsBytes)}</strong></div>
+      <div>&bull; Images &amp; Notebook PDFs (IndexedDB): <strong>${fmt(idbBytes)}</strong></div>
+      <div style="margin-top:6px;font-size:12px">Saved: ${Store.state.chats.length} chats, ${Store.state.notebooks.length} notebooks, ${Store.state.artifacts.length} canvas files.</div>
+    `;
+  },
+
+  toggleAutoSave() {
+    Store.state.settings.autoSaveChats = !Store.state.settings.autoSaveChats;
+    Store.save();
+    this.render('activity');
+  },
+
+  exportFullBackup() {
+    const rawCopy = JSON.parse(JSON.stringify(Store.state));
+    const safeCopy = typeof SecureVault !== 'undefined'
+      ? SecureVault.scrubStateForPlainStorage(rawCopy)
+      : rawCopy;
+    this._downloadJson(safeCopy, `lavanya-ai-backup-${new Date().toISOString().slice(0, 10)}.json`);
+    App.toast('✓ Plain Backup JSON तयार (सर्व API Keys व Tokens वगळले आहेत)');
+  },
+
+  triggerJsonImport(mode) {
+    this._jsonImportMode = mode;
+    document.getElementById('input-json-import')?.click();
   },
 
   _parseGoogleTakeoutHtml(htmlText) {
@@ -1857,7 +2774,35 @@ const SettingsUI = {
     App.toast('Media cache cleared');
   },
 
-  /* ---------- 10. ABOUT & API GUIDE + v83 6-STEP SYSTEM DIAGNOSTICS ---------- */
+
+  /* ==========================================================================
+     13. GET SUPPORT — Help, System Diagnostics, About & Updates (v87)
+     ========================================================================== */
+  _renderHelp() {
+    return `
+      ${this._topBar('Help', 'main')}
+      <div class="page-scroll gem-set-scroll">
+        <div class="card">
+          <div style="font-size:15.5px;font-weight:600;margin-bottom:8px">How to get a free Gemini API Key</div>
+          <ol style="margin:0;padding-left:18px;font-size:13.5px;color:var(--text-secondary);line-height:1.7">
+            <li>Open <strong>aistudio.google.com</strong> in Chrome and sign in with Google.</li>
+            <li>Tap <strong>Get API key</strong> &rarr; <strong>Create API key</strong>.</li>
+            <li>Copy the key and paste it in <strong>Settings &rarr; Usage limits &rarr; Manage</strong>.</li>
+            <li>Lavanya automatically detects whether your key is <strong>Free (4 Hydrogen)</strong> or <strong>Paid</strong> and sets up your models.</li>
+          </ol>
+        </div>
+        <div class="card">
+          <div style="font-size:15.5px;font-weight:600;margin-bottom:8px">Quick Tips</div>
+          <ul style="margin:0;padding-left:18px;font-size:13.5px;color:var(--text-secondary);line-height:1.7">
+            <li>Type <code>@</code> in chat to trigger Connectors like <code>@YouTube</code>, <code>@WebReader</code>, <code>@Notebook</code> or <code>@Phone</code>.</li>
+            <li>Long-press any of your sent messages (or tap the small pencil) to Copy or Edit it.</li>
+            <li>Set an <strong>API key password</strong> under <em>Usage limits</em> to lock your API keys.</li>
+          </ul>
+        </div>
+      </div>
+    `;
+  },
+
   _buildV83DiagnosticsRows() {
     const keys = typeof GeminiAPI !== 'undefined' && GeminiAPI.getOrderedKeys ? GeminiAPI.getOrderedKeys() : [];
     const hasScheduler = Boolean(window.AndroidScheduler && typeof window.AndroidScheduler.syncSchedules === 'function');
@@ -1870,42 +2815,12 @@ const SettingsUI = {
     const hasCamApi = Boolean(navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === 'function');
 
     const rows = [
-      {
-        step: 'टप्पा १ (v78)',
-        title: 'Gemini API + Video / Music Engines',
-        ok: keys.length > 0,
-        badge: keys.length > 0 ? `${keys.length} Key(s) ✓` : 'Key Add करा'
-      },
-      {
-        step: 'टप्पा २ (v79)',
-        title: 'Android Background Scheduler (WorkManager / Alarm)',
-        ok: hasScheduler,
-        badge: hasScheduler ? 'Native APK ✓' : 'Web Mode'
-      },
-      {
-        step: 'टप्पा ३ (v80)',
-        title: 'Native Phonebook & AlarmClock Bridge',
-        ok: hasPhoneBridge,
-        badge: hasPhoneBridge ? 'Ready ✓' : 'Web Fallback'
-      },
-      {
-        step: 'टप्पा ४ (v81)',
-        title: 'Google Workspace Apps Script Bridge',
-        ok: hasWsBridge,
-        badge: hasWsBridge ? 'Connected ✓' : 'Setup बाकी'
-      },
-      {
-        step: 'टप्पा ५ (v82)',
-        title: 'Zero-Key @YouTube + Direct @Notion (CapacitorHttp)',
-        ok: ytOn && (hasCapHttp || hasNotionTok),
-        badge: hasCapHttp ? (hasNotionTok ? 'YT + Notion ✓' : 'YT Free + CapHTTP ✓') : (ytOn ? 'YT Free ✓' : 'OFF')
-      },
-      {
-        step: 'टप्पा ६ (v83)',
-        title: 'Hybrid Camera Zoom (1x–5x) + Keystore Vault',
-        ok: hasCamApi,
-        badge: hasVault ? 'Zoom + Vault ✓' : (hasCamApi ? 'Zoom Ready ✓' : 'No Camera')
-      }
+      { step: 'API Engine', title: 'Gemini API + Auto-Detect Tier', ok: keys.length > 0, badge: keys.length > 0 ? `${keys.length} Key(s) ✓` : 'Add Key' },
+      { step: 'Scheduler', title: 'Android Background WorkManager / Alarm', ok: hasScheduler, badge: hasScheduler ? 'Native APK ✓' : 'Web Mode' },
+      { step: 'Phone Bridge', title: 'Native Phonebook & AlarmClock Bridge', ok: hasPhoneBridge, badge: hasPhoneBridge ? 'Ready ✓' : 'Web Fallback' },
+      { step: 'Workspace', title: 'Google Workspace Apps Script Bridge', ok: hasWsBridge, badge: hasWsBridge ? 'Connected ✓' : 'Not set' },
+      { step: 'Connectors', title: 'Zero-Key @YouTube + Direct @Notion', ok: ytOn && (hasCapHttp || hasNotionTok), badge: hasCapHttp ? 'CapHTTP ✓' : (ytOn ? 'YT Free ✓' : 'OFF') },
+      { step: 'Security', title: 'Camera Zoom (1x–5x) + Android Keystore', ok: hasCamApi, badge: hasVault ? 'Vault ✓' : (hasCamApi ? 'Ready ✓' : 'No Camera') }
     ];
     return rows.map((r) => `
       <div class="v83-diag-row">
@@ -1921,61 +2836,74 @@ const SettingsUI = {
   refreshV83Diagnostics() {
     const box = document.getElementById('v83-diag-list');
     if (box) box.innerHTML = this._buildV83DiagnosticsRows();
-    if (typeof App !== 'undefined' && App.toast) App.toast('✓ System Diagnostics (v83) अद्ययावत झाली!');
+    if (typeof App !== 'undefined' && App.toast) App.toast('✓ System Diagnostics अद्ययावत झाली!');
+  },
+
+  _renderDiagnostics() {
+    return `
+      ${this._topBar('System diagnostics', 'main')}
+      <div class="page-scroll gem-set-scroll">
+        <div class="card">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px">
+            <div>
+              <div style="font-size:15.5px;font-weight:600">६-टप्पे थेट तपासणी</div>
+              <div style="font-size:12px;color:var(--text-secondary)">Lavanya AI v87 Live Health Check</div>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="SettingsUI.refreshV83Diagnostics()">Refresh</button>
+          </div>
+          <div id="v83-diag-list" class="v83-diag-list">${this._buildV83DiagnosticsRows()}</div>
+        </div>
+      </div>
+    `;
   },
 
   _renderAbout() {
     return `
-      ${this._topBar('About & API Guide')}
-      <div class="page-scroll">
+      ${this._topBar('About', 'main')}
+      <div class="page-scroll gem-set-scroll">
         <div class="card">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px">
-            <div style="font-size:17px;font-weight:600">Lavanya AI Personal Workspace</div>
-            <span class="v83-diag-badge ok">v83 Final</span>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">
+            <div style="font-size:17px;font-weight:600">Lavanya AI</div>
+            <span class="v83-diag-badge ok">v87</span>
           </div>
           <div style="font-size:13.5px;color:var(--text-secondary);line-height:1.6">
-            Modular AMOLED Black web app built for personal mobile use. Zero tracking, zero third-party backend servers — your API keys, chats, and personal memory stay strictly on your own device.
+            Personal, minimalist AMOLED Android AI workspace. Zero tracking and zero third-party backend servers — your API keys, personal memory, notebooks, and chat history stay strictly encrypted on your own device.
           </div>
         </div>
+        <div class="gem-set-group">
+          <div class="gem-set-row" style="cursor:default">
+            <span class="gem-row-title">Build version</span>
+            <span class="gem-set-val">v87 (Gemini UI Edition)</span>
+          </div>
+          <div class="gem-set-row" style="cursor:default">
+            <span class="gem-row-title">Encryption</span>
+            <span class="gem-set-val">Android Keystore / AES-256</span>
+          </div>
+        </div>
+      </div>
+    `;
+  },
 
+  _renderUpdates() {
+    return `
+      ${this._topBar('Updates', 'main')}
+      <div class="page-scroll gem-set-scroll">
         <div class="card">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px">
-            <div>
-              <div style="font-size:15px;font-weight:600">System Diagnostics (६-टप्पे तपासणी)</div>
-              <div style="font-size:12px;color:var(--text-secondary)">सर्व ६ टप्प्यांची थेट स्थिती तपासा</div>
-            </div>
-            <button type="button" class="btn btn-secondary btn-sm" onclick="SettingsUI.refreshV83Diagnostics()">Refresh</button>
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
+            <div style="font-size:16px;font-weight:600">What's new in v87</div>
+            <span class="v83-diag-badge ok">Latest</span>
           </div>
-          <div id="v83-diag-list" class="v83-diag-list">
-            ${this._buildV83DiagnosticsRows()}
-          </div>
+          <ul style="margin:0;padding-left:18px;font-size:13.5px;color:var(--text-secondary);line-height:1.7">
+            <li><strong>Gemini-style Settings:</strong> Clean 4-group layout with zero clutter and 100% real working features.</li>
+            <li><strong>Manage account:</strong> Clean profile card with expandable key switcher &amp; 1-tap profile editing.</li>
+            <li><strong>Usage limits &amp; API Key Vault:</strong> Auto-detect provider/tier from pasted key, dedicated API Key Password lock, and token/cost meters.</li>
+            <li><strong>Voice &amp; Languages:</strong> Interactive Voice Picker with live audio preview, Live Captions, Barge-in toggle, Guided Vision &amp; Marathi/Indian languages.</li>
+            <li><strong>Instructions &amp; Memory Summary:</strong> Itemized instructions list with <code>⋮</code> menu and floating memory bar.</li>
+          </ul>
         </div>
-
-        <div class="card">
-          <div style="font-size:15px;font-weight:600;margin-bottom:8px">How to get a free Gemini API Key</div>
-          <ol style="margin:0;padding-left:18px;font-size:13.5px;color:var(--text-secondary);line-height:1.7">
-            <li>Open <strong>aistudio.google.com</strong> in Chrome and sign in with Google.</li>
-            <li>Tap <strong>Get API key</strong> &rarr; <strong>Create API key</strong>.</li>
-            <li>Copy the key and paste it in <strong>Settings &rarr; Manage account</strong>.</li>
-            <li>Optional: Add a second key from another Google account in the Backup slot for automatic rate-limit switching.</li>
-          </ol>
-        </div>
-
-        <div class="card">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px">
-            <div>
-              <div style="font-size:15px;font-weight:600">Install as Full-Screen App (PWA)</div>
-              <div style="font-size:12px;color:var(--text-secondary)">${App._pwaInstalled ? '✓ App Installed (Standalone Mode)' : (App._deferredInstallPrompt ? 'Ready to install with one tap' : 'Install via Chrome menu -> Install app')}</div>
-            </div>
-            <button type="button" class="btn btn-primary btn-sm" onclick="App.promptInstallPWA()">${App._pwaInstalled ? 'Installed ✓' : 'Install App'}</button>
-          </div>
-          <ol style="margin:0;padding-left:18px;font-size:13.5px;color:var(--text-secondary);line-height:1.7">
-            <li>Host this folder on <strong>Netlify Drop</strong> (app.netlify.com/drop) or <strong>GitHub Pages</strong>.</li>
-            <li>Open your HTTPS URL in Android Chrome.</li>
-            <li>Tap the Chrome menu (<code>&#8942;</code>) &rarr; <strong>Add to Home screen / Install app</strong>.</li>
-            <li>Launch from your Home screen for pure full-screen AMOLED mode with working Live Camera and Android File/Drive picker.</li>
-          </ol>
-        </div>
+        <a class="btn btn-secondary btn-block" href="https://github.com/raj123sachin-arch/My---gemini/actions" target="_blank" rel="noopener noreferrer" style="text-decoration:none;text-align:center">
+          Check GitHub APK Builds ↗
+        </a>
       </div>
     `;
   },

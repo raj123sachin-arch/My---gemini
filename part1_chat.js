@@ -5389,11 +5389,18 @@ const LiveVoice = {
   _setCaption(text) {
     const box = document.getElementById('lv-caption');
     if (!box) return;
+    const vCfg = Store.state.settings.voice || {};
+    if (vCfg.captionsEnabled === false) {
+      box.style.display = 'none';
+      return;
+    }
     const clean = Voice.cleanText(text || '');
     if (!clean) {
       box.style.display = 'none';
       return;
     }
+    const szMap = { small: '13px', medium: '15px', large: '18px' };
+    box.style.fontSize = szMap[vCfg.captionSize || 'medium'] || '15px';
     box.style.display = 'block';
     box.textContent = clean;
     box.scrollTop = box.scrollHeight;
@@ -5501,8 +5508,15 @@ const LiveVoice = {
           const gem = (Store.state.gems || []).find((g) => g.id === gemId);
           if (gem) extraSys += `\n\nACTIVE GEM (${gem.name}):\n${gem.instructions}`;
         }
+        const vCfg = Store.state.settings.voice || {};
+        if (vCfg.guidedVision) {
+          extraSys += '\n\nGUIDED VISION MODE: Whenever camera frames are visible, proactively describe key visual details, text, objects, and surroundings clearly in audio.';
+        }
+        if (vCfg.secondLang) {
+          extraSys += `\nPREFERRED LIVE SPEECH LANGUAGE: ${vCfg.secondLang} (and main language ${vCfg.mainLang || 'mr-IN'}).`;
+        }
         const sysPrompt = typeof GeminiAPI !== 'undefined' ? GeminiAPI.buildSystemPrompt(extraSys) : extraSys;
-        const voiceName = Store.state.settings.voice.liveVoiceName || 'Aoede';
+        const voiceName = vCfg.liveVoiceName || 'Aoede';
 
         const setupMsg = {
           setup: {
@@ -5668,8 +5682,8 @@ const LiveVoice = {
           ring.style.setProperty('--lv-scale', sc.toFixed(3));
         }
 
-        // Instant local barge-in if user speaks clearly while AI audio is playing
-        if (this.isAiSpeaking && rms > 0.05) {
+        // Instant local barge-in respecting Settings -> Voice -> Interrupt Live responses
+        if (Store.state.settings.voice?.bargeIn !== false && this.isAiSpeaking && rms > 0.05) {
           this._bargeFrames += 1;
           if (this._bargeFrames >= 2) {
             this._bargeFrames = 0;

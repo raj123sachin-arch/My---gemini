@@ -98,6 +98,7 @@ function createDefaultState() {
   return {
     profile: {
       name: 'Personal Workspace',
+      email: '',
       initial: 'S',
       avatarColor: '#1a73e8'
     },
@@ -110,6 +111,8 @@ function createDefaultState() {
       modelAutoFallback: true,
       modelPreset: 'neon', // neon | carbon | argon | hydrogen
       keyTier: 'unknown', // 'unknown' | 'free' | 'paid'
+      detectedModels: [],
+      keyVaultLock: { enabled: false, hash: '' },
       liveModel: 'gemini-3.8-live', // Real-time Voice & Camera Live API model
       thinkingLevel: 'high', // low | medium | high | xhigh
       openRouterKey: '',
@@ -130,10 +133,18 @@ function createDefaultState() {
       autoExtractMemory: true,
       autoSaveChats: true,
       instructions: '',
+      instructionsEnabled: true,
+      instructionItems: [], // { id, text, createdAt }
       memoryItems: [], // { id, category, text, createdAt }
       notifications: {
+        dailyBrief: true,
         scheduled: false,
-        responses: false
+        responses: false,
+        suggestions: true
+      },
+      browser: {
+        mode: 'smart', // 'smart' | 'chrome' | 'reader_only'
+        permission: 'auto' // 'auto' | 'ask' | 'manual'
       },
       tasks: {
         autoRun: true,
@@ -148,7 +159,13 @@ function createDefaultState() {
         sttLang: 'mr-IN',
         autoLangDetect: true,
         directAudio: true,
-        liveAutoLoop: true
+        liveAutoLoop: true,
+        bargeIn: true,
+        captionsEnabled: true,
+        captionSize: 'medium',
+        guidedVision: false,
+        mainLang: 'mr-IN',
+        secondLang: 'en-IN'
       },
       autoPersonaEnabled: true,
       notebook: {
@@ -595,6 +612,39 @@ const Store = {
     if (!this.state.api.keyTier) {
       this.state.api.keyTier = 'unknown';
     }
+    if (!Array.isArray(this.state.api.detectedModels)) {
+      this.state.api.detectedModels = [];
+    }
+    if (!this.state.api.keyVaultLock) {
+      this.state.api.keyVaultLock = { enabled: false, hash: '' };
+    }
+    if (typeof this.state.profile.email !== 'string') {
+      this.state.profile.email = '';
+    }
+    if (typeof this.state.settings.instructionsEnabled === 'undefined') {
+      this.state.settings.instructionsEnabled = true;
+    }
+    if (!Array.isArray(this.state.settings.instructionItems)) {
+      const legacyInst = (this.state.settings.instructions || '').trim();
+      this.state.settings.instructionItems = legacyInst
+        ? legacyInst.split(/\n{2,}/).map((s) => s.trim()).filter(Boolean).map((txt, idx) => ({
+            id: 'inst_m_' + idx + '_' + Date.now().toString(36),
+            text: txt,
+            createdAt: Date.now()
+          }))
+        : [];
+    }
+    if (!this.state.settings.notifications) this.state.settings.notifications = {};
+    if (typeof this.state.settings.notifications.dailyBrief === 'undefined') this.state.settings.notifications.dailyBrief = true;
+    if (typeof this.state.settings.notifications.suggestions === 'undefined') this.state.settings.notifications.suggestions = true;
+    if (!this.state.settings.browser) this.state.settings.browser = { mode: 'smart', permission: 'auto' };
+    if (!this.state.settings.voice) this.state.settings.voice = {};
+    if (typeof this.state.settings.voice.bargeIn === 'undefined') this.state.settings.voice.bargeIn = true;
+    if (typeof this.state.settings.voice.captionsEnabled === 'undefined') this.state.settings.voice.captionsEnabled = true;
+    if (!this.state.settings.voice.captionSize) this.state.settings.voice.captionSize = 'medium';
+    if (typeof this.state.settings.voice.guidedVision === 'undefined') this.state.settings.voice.guidedVision = false;
+    if (!this.state.settings.voice.mainLang) this.state.settings.voice.mainLang = 'mr-IN';
+    if (!this.state.settings.voice.secondLang) this.state.settings.voice.secondLang = this.state.settings.voice.sttLang || 'en-IN';
     if (this.state.api.keyTier === 'free' && ['neon', 'argon', 'carbon'].includes(this.state.api.modelPreset)) {
       this.state.api.modelPreset = 'hydrogen';
     }
@@ -1240,10 +1290,15 @@ const GeminiAPI = {
 
   buildSystemPrompt(extraSystem = '') {
     const parts = [];
-    const { memoryEnabled, instructions, memoryItems } = Store.state.settings;
+    const { memoryEnabled, instructions, instructionsEnabled, instructionItems, memoryItems } = Store.state.settings;
 
-    if (instructions && instructions.trim()) {
-      parts.push(`USER CUSTOM INSTRUCTIONS:\n${instructions.trim()}`);
+    if (instructionsEnabled !== false) {
+      const listTxt = Array.isArray(instructionItems) && instructionItems.length > 0
+        ? instructionItems.map((it) => String(it.text || '').trim()).filter(Boolean).join('\n\n')
+        : String(instructions || '').trim();
+      if (listTxt) {
+        parts.push(`USER CUSTOM INSTRUCTIONS:\n${listTxt}`);
+      }
     }
     if (memoryEnabled && memoryItems && memoryItems.length > 0) {
       const grouped = {};
@@ -3015,7 +3070,60 @@ const GeminiAPI = {
     } catch (_) {}
 
     this.markKeyTier(detectedTier, true);
-    return { ok: true, tier: detectedTier };
+    Store.state.api.detectedModels = detectedTier === 'paid'
+      ? ['Gemini 4 Neon', 'Gemini 4 Argon', 'Gemini 4 Carbon', 'Gemini 4 Hydrogen', 'Gemini 3.8 Live']
+      : ['Gemini 4 Hydrogen (Free)', 'Gemini 3.8 Live'];
+    Store.save();
+    return { ok: true, tier: detectedTier, models: Store.state.api.detectedModels };
+  },
+
+  async detectAndSaveApiKey(rawKey, slot = 'primary') {
+    const k = String(rawKey || '').trim();
+    if (!k) throw new Error('कृपया वैध API Key पेस्ट करा.');
+    if (typeof SecureVault !== 'undefined' && !SecureVault.canStoreSecretsSafely()) {
+      throw new Error('Android Keystore उपलब्ध नाही — सुरक्षेसाठी की सेव्ह केली नाही.');
+    }
+
+    if (/^sk-or-/i.test(k)) {
+      await this.testOpenRouterKey(k);
+      Store.state.api.openRouterKey = k;
+      Store.state.api.provider = 'openrouter';
+      Store.state.api.detectedModels = [Store.state.api.openRouterModel || 'openrouter/free'];
+      Store.save();
+      return { provider: 'openrouter', tier: 'openrouter', label: 'OpenRouter API', models: Store.state.api.detectedModels };
+    }
+
+    if (/^sk-ant-/i.test(k)) {
+      await this.testAnthropicKey(k);
+      Store.state.api.anthropicKey = k;
+      Store.state.api.detectedModels = [Store.state.api.anthropicModel || 'claude-3-5-sonnet-latest'];
+      Store.save();
+      return { provider: 'anthropic', tier: 'paid', label: 'Anthropic Claude', models: Store.state.api.detectedModels };
+    }
+
+    if (/^sk-/i.test(k)) {
+      await this.testOpenAIKey(k);
+      Store.state.api.openaiKey = k;
+      Store.state.api.detectedModels = [Store.state.api.openaiModel || 'gpt-4o-mini'];
+      Store.save();
+      return { provider: 'openai', tier: 'paid', label: 'OpenAI (ChatGPT)', models: Store.state.api.detectedModels };
+    }
+
+    const info = await this.testKey(k);
+    if (slot === 'secondary') {
+      Store.state.api.secondaryKey = k;
+    } else {
+      Store.state.api.primaryKey = k;
+      Store.state.api.activeSlot = 'primary';
+    }
+    Store.state.api.provider = 'gemini';
+    Store.save();
+    return {
+      provider: 'gemini',
+      tier: info.tier || 'free',
+      label: info.tier === 'paid' ? 'Gemini API (Paid)' : 'Gemini API (Free)',
+      models: info.models || Store.state.api.detectedModels
+    };
   }
 };
 
@@ -4567,19 +4675,14 @@ const App = {
       ChatUI.cancelEditMessage();
       return true;
     }
-    // 6. Settings sub-page -> Settings main
-    if (this.currentView === 'settings') {
-      const settingsPane = document.getElementById('view-settings');
-      if (settingsPane) {
-        const btns = settingsPane.querySelectorAll('button[onclick]');
-        for (let i = 0; i < btns.length; i++) {
-          const oc = btns[i].getAttribute('onclick') || '';
-          if (oc.indexOf('main') !== -1 && oc.indexOf('render') !== -1) {
-            btns[i].click();
-            return true;
-          }
-        }
+    // 6. Settings sub-page -> previous Settings sub-page or Settings main
+    if (this.currentView === 'settings' && typeof SettingsUI !== 'undefined' && SettingsUI.subView && SettingsUI.subView !== 'main') {
+      if (typeof SettingsUI.goBack === 'function') {
+        SettingsUI.goBack();
+      } else {
+        SettingsUI.render('main');
       }
+      return true;
     }
     // 6b. Library sub-page (Documents / Styles) -> Library main
     if (this.currentView === 'library' && typeof StudioUI !== 'undefined' && StudioUI.libView && StudioUI.libView !== 'home') {
@@ -5554,6 +5657,10 @@ const App = {
   },
 
   openQuickControlsSheet() {
+    if (typeof SettingsUI !== 'undefined' && typeof SettingsUI.openAccountSheet === 'function') {
+      SettingsUI.openAccountSheet();
+      return;
+    }
     const prof = Store.state.profile || {};
     const api = Store.state.api || {};
     const isOR = api.provider === 'openrouter';
