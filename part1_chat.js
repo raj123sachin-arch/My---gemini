@@ -1380,7 +1380,7 @@ const ChatUI = {
           <div class="img-shimmer-card" style="aspect-ratio:${ratioCss}">
             <div class="img-shimmer-wave"></div>
             <div class="img-shimmer-info">
-              <span class="gem-live-dots" aria-hidden="true"><span></span><span></span><span></span></span>
+              <span class="gem-live-dots" aria-hidden="true"><span></span><span></span><span></span><span></span></span>
               <span>Creating your image (${MD.escapeHtml(this._imgStudioAspect)} • ${MD.escapeHtml(this._imgStudioFormat)})...</span>
             </div>
           </div>
@@ -1766,10 +1766,10 @@ const ChatUI = {
       feedHtml = loadOlderHtml + chat.messages.slice(startIdx).map((m, i) => this._renderMessage(m, startIdx + i)).join('');
       if (this.isGenerating && !this.streamingMsgId) {
         feedHtml += `
-          <div class="msg-row-ai">
-            <div class="gem-live-thinking">
-              <span class="gem-live-dots" aria-hidden="true"><span></span><span></span><span></span></span>
-              <span class="gem-live-text">Thinking...</span>
+          <div class="msg-row-ai is-streaming">
+            <div class="gem-live-thinking is-dots-only">
+              <span class="gem-live-dots" aria-hidden="true"><span></span><span></span><span></span><span></span></span>
+              <span class="gem-live-text"></span>
             </div>
           </div>`;
       }
@@ -1986,16 +1986,23 @@ const ChatUI = {
     const feed = document.getElementById('chat-feed');
     if (!feed) return;
     let pointerActive = false;
+    let scrollRafId = 0;
     const markPointer = () => { pointerActive = true; };
     feed.addEventListener('touchstart', markPointer, { passive: true });
     feed.addEventListener('wheel', markPointer, { passive: true });
     feed.addEventListener('scroll', () => {
-      const distFromBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight;
-      if (distFromBottom <= 80) {
-        this._userScrolledUp = false;
-      } else if (pointerActive && (Date.now() - (this._lastScrollLockTs || 0) > 450)) {
-        this._userScrolledUp = true;
-      }
+      // Zero layout reads during normal reading/flinging when not actively generating!
+      if (!this.isGenerating && (Date.now() - (this._lastScrollLockTs || 0) > 1000)) return;
+      if (scrollRafId) return;
+      scrollRafId = requestAnimationFrame(() => {
+        scrollRafId = 0;
+        const distFromBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight;
+        if (distFromBottom <= 80) {
+          this._userScrolledUp = false;
+        } else if (pointerActive && (Date.now() - (this._lastScrollLockTs || 0) > 450)) {
+          this._userScrolledUp = true;
+        }
+      });
     }, { passive: true });
 
     if (!this._vvBound && typeof window !== 'undefined' && window.visualViewport) {
@@ -2147,12 +2154,13 @@ const ChatUI = {
       ? ConnectorsEngine.renderToolCardsHtml(m.toolCards)
       : '';
 
-    // Ephemeral Gemini-style live thinking (ONLY visible while thinking before answer text arrives; never saved!)
+    // Ephemeral Gemini-style live thinking (Stage 1: 3 dancing dots -> Stage 2: 4-dot constellation + headline)
+    const liveHead = String(this._liveThoughtHeadline || '').trim();
     const thoughtBlockHtml = (isStreamingThis && !m.text)
       ? `<div id="stream-thought-slot-${msgId}">
-           <div class="gem-live-thinking">
-             <span class="gem-live-dots" aria-hidden="true"><span></span><span></span><span></span></span>
-             <span class="gem-live-text" id="stream-thought-text-${msgId}">${MD.escapeHtml(this._liveThoughtHeadline || 'Thinking...')}</span>
+           <div class="gem-live-thinking ${liveHead ? 'has-headline' : 'is-dots-only'}" id="stream-thought-row-${msgId}">
+             <span class="gem-live-dots" aria-hidden="true"><span></span><span></span><span></span><span></span></span>
+             <span class="gem-live-text" id="stream-thought-text-${msgId}">${MD.escapeHtml(liveHead)}</span>
            </div>
          </div>`
       : '';
@@ -2198,7 +2206,7 @@ const ChatUI = {
         </div>`;
 
     return `
-      <div class="msg-row-ai">
+      <div class="msg-row-ai${isStreamingThis ? ' is-streaming' : ''}">
         ${thoughtBlockHtml}
         <div class="ai-body" id="stream-body-${msgId}">${bodyContent}</div>
         ${actionsHtml}
@@ -2474,7 +2482,7 @@ ${prevText}` }] }],
       const latest = lines[lines.length - 1];
       return latest.length > 88 ? latest.slice(0, 85).trim() + '…' : latest;
     }
-    return 'Thinking...';
+    return '';
   },
 
   _clearLiveThought(msgId) {
@@ -2492,17 +2500,23 @@ ${prevText}` }] }],
       return;
     }
     const headline = this._extractLiveThoughtHeadline(thoughtText);
+    if (!headline) return;
     this._liveThoughtHeadline = headline;
     let textEl = document.getElementById(`stream-thought-text-${msgId}`);
+    let rowEl = document.getElementById(`stream-thought-row-${msgId}`);
     if (!textEl) {
       const slot = document.getElementById(`stream-thought-slot-${msgId}`);
       if (!slot) return;
       slot.innerHTML = `
-        <div class="gem-live-thinking">
-          <span class="gem-live-dots" aria-hidden="true"><span></span><span></span><span></span></span>
+        <div class="gem-live-thinking has-headline" id="stream-thought-row-${msgId}">
+          <span class="gem-live-dots" aria-hidden="true"><span></span><span></span><span></span><span></span></span>
           <span class="gem-live-text" id="stream-thought-text-${msgId}"></span>
         </div>`;
       textEl = document.getElementById(`stream-thought-text-${msgId}`);
+      rowEl = document.getElementById(`stream-thought-row-${msgId}`);
+    } else if (rowEl) {
+      rowEl.classList.remove('is-dots-only');
+      rowEl.classList.add('has-headline');
     }
     if (textEl && textEl.textContent !== headline) {
       textEl.textContent = headline;
@@ -5059,14 +5073,20 @@ Supported types: "bar", "line", "pie", "doughnut". Keep labels concise and numbe
 
         const toolPlan = isLocalLlm ? { mode: 'local', declarations: [], forced: [] } : preToolPlan;
         const setRunningPill = (statusTxt) => {
-          this._liveThoughtHeadline = statusTxt;
+          const cleanStatus = String(statusTxt || '').trim();
+          this._liveThoughtHeadline = cleanStatus;
+          const rowEl = document.getElementById(`stream-thought-row-${aiMsg.id}`);
           const textEl = document.getElementById(`stream-thought-text-${aiMsg.id}`);
           if (textEl) {
-            textEl.textContent = statusTxt;
+            textEl.textContent = cleanStatus;
+            if (rowEl) {
+              rowEl.classList.toggle('has-headline', Boolean(cleanStatus));
+              rowEl.classList.toggle('is-dots-only', !cleanStatus);
+            }
           } else {
             const slot = document.getElementById(`stream-thought-slot-${aiMsg.id}`);
             if (slot) {
-              slot.innerHTML = `<div class="gem-live-thinking"><span class="gem-live-dots" aria-hidden="true"><span></span><span></span><span></span></span><span class="gem-live-text" id="stream-thought-text-${aiMsg.id}">${MD.escapeHtml(statusTxt)}</span></div>`;
+              slot.innerHTML = `<div class="gem-live-thinking ${cleanStatus ? 'has-headline' : 'is-dots-only'}" id="stream-thought-row-${aiMsg.id}"><span class="gem-live-dots" aria-hidden="true"><span></span><span></span><span></span><span></span></span><span class="gem-live-text" id="stream-thought-text-${aiMsg.id}">${MD.escapeHtml(cleanStatus)}</span></div>`;
             }
           }
         };
