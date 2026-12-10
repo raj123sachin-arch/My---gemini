@@ -131,6 +131,14 @@ function createDefaultState() {
       anthropicKey: '',
       anthropicModel: 'claude-3-5-sonnet-latest'
     },
+    localLlm: {
+      activeFile: '',
+      nCtx: 2048,
+      nThreads: 4,
+      maxTokens: 512,
+      temperature: 0.7,
+      lastTps: 0
+    },
     settings: {
       theme: 'dark', // dark | light | system
       haptics: true,
@@ -671,6 +679,13 @@ const Store = {
     }
     if (!this.state.settings.notebook) this.state.settings.notebook = { defaultLang: 'Marathi', costSaverModel: 'hydrogen' };
     if (!this.state.settings.notebook.costSaverModel) this.state.settings.notebook.costSaverModel = 'hydrogen';
+    if (!this.state.localLlm || typeof this.state.localLlm !== 'object') {
+      this.state.localLlm = { activeFile: '', nCtx: 2048, nThreads: 4, maxTokens: 512, temperature: 0.7, lastTps: 0 };
+    }
+    if (!Number.isFinite(Number(this.state.localLlm.nCtx))) this.state.localLlm.nCtx = 2048;
+    if (!Number.isFinite(Number(this.state.localLlm.nThreads))) this.state.localLlm.nThreads = 4;
+    if (!Number.isFinite(Number(this.state.localLlm.maxTokens))) this.state.localLlm.maxTokens = 512;
+    if (!Number.isFinite(Number(this.state.localLlm.temperature))) this.state.localLlm.temperature = 0.7;
     if (typeof this.state.api.openaiKey !== 'string') this.state.api.openaiKey = '';
     if (!this.state.api.openaiModel) this.state.api.openaiModel = 'gpt-4o-mini';
     if (typeof this.state.api.anthropicKey !== 'string') this.state.api.anthropicKey = '';
@@ -1411,6 +1426,350 @@ const PrivacyGuard = {
   }
 };
 
+/* ---------- Offline Local AI Engine (llama.cpp .gguf Native Bridge — v90) ---------- */
+const LOCAL_GGUF_PRESETS = [
+  {
+    id: 'gemma3_1b',
+    name: 'Gemma 3 1B Instruct (Q4_K_M)',
+    filename: 'gemma-3-1b-it-Q4_K_M.gguf',
+    sizeLabel: '806 MB',
+    minRamMb: 1200,
+    tag: 'मराठी + वेगवान',
+    desc: 'गुगलचं सर्वात हलकं व वेगवान ऑफलाईन मॉडेल (4GB+ RAM फोनसाठी उत्तम).',
+    url: 'https://huggingface.co/ggml-org/gemma-3-1b-it-GGUF/resolve/main/gemma-3-1b-it-Q4_K_M.gguf'
+  },
+  {
+    id: 'qwen25_15b',
+    name: 'Qwen 2.5 1.5B Instruct (Q4_K_M)',
+    filename: 'qwen2.5-1.5b-instruct-q4_k_m.gguf',
+    sizeLabel: '1.12 GB',
+    minRamMb: 1650,
+    tag: 'कोडिंग + अचूक',
+    desc: 'चांगले तर्कशास्त्र, इंग्रजी आणि कोडिंगसाठी संतुलित ऑफलाईन मॉडेल.',
+    url: 'https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf'
+  },
+  {
+    id: 'llama32_1b',
+    name: 'Llama 3.2 1B Instruct (Q4_K_M)',
+    filename: 'Llama-3.2-1B-Instruct-Q4_K_M.gguf',
+    sizeLabel: '808 MB',
+    minRamMb: 1200,
+    tag: 'अतिवेगवान',
+    desc: 'मेटाचं हलकं मॉडेल — झटपट दैनंदिन उत्तरांसाठी व कमी रॅमसाठी.',
+    url: 'https://huggingface.co/bartowski/Llama-3.2-1B-Instruct-GGUF/resolve/main/Llama-3.2-1B-Instruct-Q4_K_M.gguf'
+  },
+  {
+    id: 'qwen25_3b',
+    name: 'Qwen 2.5 3B Instruct (Q4_K_M)',
+    filename: 'qwen2.5-3b-instruct-q4_k_m.gguf',
+    sizeLabel: '2.10 GB',
+    minRamMb: 3000,
+    tag: '6GB+ RAM साठी',
+    desc: 'अधिक सखोल मराठी/इंग्रजी उत्तरांसाठी — फक्त ६ जीबी किंवा अधिक रॅम असलेल्या फोनवर वापरा.',
+    url: 'https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GGUF/resolve/main/qwen2.5-3b-instruct-q4_k_m.gguf'
+  }
+];
+
+const LocalLLM = {
+  _activeGen: null,
+  _loadingState: { busy: false, filename: '', message: '' },
+  _importState: { busy: false, progress: 0, message: '' },
+  lastTps: 0,
+
+  isAvailable() {
+    try {
+      return Boolean(window.AndroidLocalLLM && typeof window.AndroidLocalLLM.isAvailable === 'function' && window.AndroidLocalLLM.isAvailable());
+    } catch (_) {
+      return false;
+    }
+  },
+
+  hasBridgeObject() {
+    return Boolean(window.AndroidLocalLLM && typeof window.AndroidLocalLLM.getDeviceInfoJson === 'function');
+  },
+
+  getDeviceInfo() {
+    if (!this.hasBridgeObject()) {
+      return {
+        nativeLoaded: false,
+        abi: 'Web / Not built with llama.cpp',
+        is64Bit: false,
+        freeRamMb: 0,
+        totalRamMb: 0,
+        freeStorageMb: 0,
+        loadedFile: '',
+        loadedSizeMb: 0,
+        modelsDir: ''
+      };
+    }
+    try {
+      const parsed = JSON.parse(window.AndroidLocalLLM.getDeviceInfoJson() || '{}');
+      return {
+        nativeLoaded: Boolean(parsed.nativeLoaded),
+        abi: parsed.abi || 'unknown',
+        is64Bit: Boolean(parsed.is64Bit),
+        freeRamMb: Number(parsed.freeRamMb) || 0,
+        totalRamMb: Number(parsed.totalRamMb) || 0,
+        freeStorageMb: Number(parsed.freeStorageMb) || 0,
+        loadedFile: parsed.loadedFile || '',
+        loadedSizeMb: Number(parsed.loadedSizeMb) || 0,
+        modelsDir: parsed.modelsDir || ''
+      };
+    } catch (_) {
+      return { nativeLoaded: false, abi: 'error', is64Bit: false, freeRamMb: 0, totalRamMb: 0, freeStorageMb: 0, loadedFile: '', loadedSizeMb: 0, modelsDir: '' };
+    }
+  },
+
+  getLoadedModelName() {
+    const info = this.getDeviceInfo();
+    return info.loadedFile || '';
+  },
+
+  getShortLabel(filename = '') {
+    const f = String(filename || this.getLoadedModelName() || Store.state.localLlm?.activeFile || '').trim();
+    if (!f) return 'Offline AI';
+    return f.replace(/\.gguf$/i, '').replace(/[-_](?:instruct|it|q4_k_m|q4_0|q8_0)/gi, '').slice(0, 18) || 'Local GGUF';
+  },
+
+  listModels() {
+    if (!this.hasBridgeObject() || typeof window.AndroidLocalLLM.listModelsJson !== 'function') return [];
+    try {
+      const arr = JSON.parse(window.AndroidLocalLLM.listModelsJson() || '[]');
+      return Array.isArray(arr) ? arr : [];
+    } catch (_) {
+      return [];
+    }
+  },
+
+  getDownloads() {
+    if (!this.hasBridgeObject() || typeof window.AndroidLocalLLM.getDownloadsJson !== 'function') return [];
+    try {
+      const arr = JSON.parse(window.AndroidLocalLLM.getDownloadsJson() || '[]');
+      return Array.isArray(arr) ? arr : [];
+    } catch (_) {
+      return [];
+    }
+  },
+
+  startDownload(url, filename) {
+    if (!this.hasBridgeObject() || typeof window.AndroidLocalLLM.startDownload !== 'function') {
+      throw new Error('Native Android DownloadManager ब्रिज उपलब्ध नाही (v90 APK आवश्यक).');
+    }
+    const cleanUrl = String(url || '').trim();
+    if (!/^https?:\/\//i.test(cleanUrl)) throw new Error('कृपया वैध https:// .gguf लिंक टाका.');
+    const safeName = String(filename || cleanUrl.split('/').pop()?.split('?')[0] || 'model.gguf').replace(/[^a-zA-Z0-9._-]/g, '_');
+    const finalName = safeName.toLowerCase().endsWith('.gguf') ? safeName : `${safeName}.gguf`;
+    const resRaw = window.AndroidLocalLLM.startDownload(cleanUrl, finalName);
+    const res = JSON.parse(resRaw || '{}');
+    if (res.error) throw new Error(res.error);
+    return res;
+  },
+
+  cancelDownload(downloadId) {
+    if (!this.hasBridgeObject() || typeof window.AndroidLocalLLM.cancelDownload !== 'function') return false;
+    try {
+      return Boolean(window.AndroidLocalLLM.cancelDownload(Number(downloadId)));
+    } catch (_) {
+      return false;
+    }
+  },
+
+  pickLocalFile() {
+    if (!this.hasBridgeObject() || typeof window.AndroidLocalLLM.pickLocalModel !== 'function') {
+      throw new Error('Native Android File Picker ब्रिज उपलब्ध नाही (v90 APK आवश्यक).');
+    }
+    window.AndroidLocalLLM.pickLocalModel();
+  },
+
+  loadModel(filename) {
+    if (!this.isAvailable()) {
+      throw new Error('llama.cpp नेटिव्ह इंजिन लोड झालेले नाही. ६४-बिट (arm64-v8a) v90 APK बिल्ड आवश्यक आहे.');
+    }
+    const cfg = Store.state.localLlm || {};
+    const nCtx = Math.max(512, Math.min(8192, Number(cfg.nCtx) || 2048));
+    const nThreads = Math.max(1, Math.min(8, Number(cfg.nThreads) || 4));
+    this._loadingState = { busy: true, filename, message: `${filename} मेमरीत लोड करत आहे...` };
+    const resRaw = window.AndroidLocalLLM.loadModel(filename, nCtx, nThreads);
+    const res = JSON.parse(resRaw || '{}');
+    if (res.error) {
+      this._loadingState = { busy: false, filename: '', message: '' };
+      throw new Error(res.error);
+    }
+    return res;
+  },
+
+  unloadModel() {
+    if (!this.hasBridgeObject() || typeof window.AndroidLocalLLM.unloadModel !== 'function') return;
+    try {
+      window.AndroidLocalLLM.unloadModel();
+      this._loadingState = { busy: false, filename: '', message: '' };
+    } catch (_) {}
+  },
+
+  deleteModel(filename) {
+    if (!this.hasBridgeObject() || typeof window.AndroidLocalLLM.deleteModel !== 'function') return false;
+    try {
+      const ok = Boolean(window.AndroidLocalLLM.deleteModel(filename));
+      if (ok && Store.state.localLlm?.activeFile === filename) {
+        Store.state.localLlm.activeFile = '';
+        Store.save();
+      }
+      return ok;
+    } catch (_) {
+      return false;
+    }
+  },
+
+  stop() {
+    try {
+      if (this.hasBridgeObject() && typeof window.AndroidLocalLLM.stopGeneration === 'function') {
+        window.AndroidLocalLLM.stopGeneration();
+      }
+    } catch (_) {}
+    if (this._activeGen) {
+      const gen = this._activeGen;
+      this._activeGen = null;
+      const ab = new Error('Aborted');
+      ab.name = 'AbortError';
+      gen.reject(ab);
+    }
+  },
+
+  generateStream({ contents = [], systemInstruction = '', maxTokens = null, temperature = null, onChunk = null, signal = null }) {
+    return new Promise((resolve, reject) => {
+      if (!this.isAvailable()) {
+        return reject(new Error('ऑफलाईन llama.cpp इंजिन या डिव्हाइस/बिल्डमध्ये उपलब्ध नाही. Settings → Offline Local AI पहा.'));
+      }
+      const loaded = this.getLoadedModelName();
+      if (!loaded) {
+        return reject(new Error('कोणतेही ऑफलाईन .gguf मॉडेल लोड केलेले नाही. Settings → Offline Local AI मधून मॉडेल Load करा.'));
+      }
+      if (this._activeGen) {
+        this.stop();
+      }
+
+      const cfg = Store.state.localLlm || {};
+      const maxTok = Math.max(64, Math.min(2048, Number(maxTokens ?? cfg.maxTokens) || 512));
+      const temp = Math.max(0.05, Math.min(1.5, Number(temperature ?? cfg.temperature) || 0.7));
+
+      const messages = [];
+      const fullSys = typeof GeminiAPI !== 'undefined' && GeminiAPI.buildSystemPrompt
+        ? GeminiAPI.buildSystemPrompt(systemInstruction)
+        : String(systemInstruction || '');
+      if (fullSys && fullSys.trim()) {
+        messages.push({ role: 'system', content: fullSys.trim().slice(0, 2200) });
+      }
+      for (const turn of (contents || [])) {
+        const text = (turn.parts || [])
+          .filter((p) => typeof p.text === 'string' && p.text.trim())
+          .map((p) => p.text.trim())
+          .join('\n');
+        if (!text) continue;
+        messages.push({
+          role: turn.role === 'model' ? 'assistant' : 'user',
+          content: text
+        });
+      }
+
+      const genState = {
+        text: '',
+        onChunk,
+        resolve,
+        reject
+      };
+      this._activeGen = genState;
+
+      if (signal) {
+        if (signal.aborted) {
+          this.stop();
+          return;
+        }
+        signal.addEventListener('abort', () => this.stop(), { once: true });
+      }
+
+      try {
+        window.AndroidLocalLLM.generateStream(JSON.stringify(messages), maxTok, temp);
+      } catch (err) {
+        this._activeGen = null;
+        reject(err);
+      }
+    });
+  }
+};
+
+window.__lavanyaLlmOnToken = function (piece) {
+  const gen = LocalLLM._activeGen;
+  if (!gen) return;
+  gen.text += String(piece || '');
+  if (typeof gen.onChunk === 'function') {
+    try { gen.onChunk(gen.text); } catch (_) {}
+  }
+};
+
+window.__lavanyaLlmOnDone = function (tokenCount, tps) {
+  const gen = LocalLLM._activeGen;
+  LocalLLM._activeGen = null;
+  const speed = Number(tps) || 0;
+  LocalLLM.lastTps = speed;
+  if (Store?.state?.localLlm) {
+    Store.state.localLlm.lastTps = speed;
+  }
+  if (typeof GeminiAPI !== 'undefined') {
+    GeminiAPI.lastModelLabel = `${LocalLLM.getShortLabel()} (${speed > 0 ? speed.toFixed(1) + ' tok/s' : 'Offline'})`;
+    GeminiAPI.lastWasFallback = false;
+    GeminiAPI.lastUsage = {
+      inputTokens: 0,
+      outputTokens: Number(tokenCount) || 0,
+      costInr: 0,
+      isFree: true,
+      shortLabel: `Offline • ${speed > 0 ? speed.toFixed(1) + ' tok/s' : 'llama.cpp'}`
+    };
+  }
+  if (gen) gen.resolve(gen.text.trim());
+};
+
+window.__lavanyaLlmOnError = function (errMsg) {
+  const gen = LocalLLM._activeGen;
+  LocalLLM._activeGen = null;
+  if (gen) gen.reject(new Error(String(errMsg || 'Local LLM inference failed')));
+};
+
+window.__lavanyaLlmOnLoadState = function (status, filename, message) {
+  if (status === 'loaded') {
+    LocalLLM._loadingState = { busy: false, filename, message: '' };
+    if (Store?.state?.localLlm) {
+      Store.state.localLlm.activeFile = filename;
+      Store.save({ skipCloudSync: true });
+    }
+    if (typeof App !== 'undefined' && App.toast) App.toast(`✓ ऑफलाईन मॉडेल लोड झाले: ${filename}`, 3200);
+  } else if (status === 'error') {
+    LocalLLM._loadingState = { busy: false, filename: '', message: '' };
+    if (typeof App !== 'undefined' && App.toast) App.toast(`❌ ${message || 'मॉडेल लोड अयशस्वी'}`, 4500);
+  } else {
+    LocalLLM._loadingState = { busy: true, filename, message: message || 'Loading...' };
+  }
+  if (typeof App !== 'undefined' && App.currentView === 'settings' && typeof SettingsUI !== 'undefined' && SettingsUI.subView === 'local_llm') {
+    SettingsUI.render('local_llm');
+  } else if (typeof App !== 'undefined' && App.currentView === 'chat' && typeof ChatUI !== 'undefined' && !ChatUI.isGenerating) {
+    ChatUI.render();
+  }
+};
+
+window.__lavanyaLlmOnImportState = function (status, progress, message) {
+  if (status === 'done') {
+    LocalLLM._importState = { busy: false, progress: 100, message: '' };
+    if (typeof App !== 'undefined' && App.toast) App.toast(`✓ ${message || '.gguf मॉडेल सेव्ह झाले!'}`, 3400);
+  } else if (status === 'error') {
+    LocalLLM._importState = { busy: false, progress: 0, message: '' };
+    if (typeof App !== 'undefined' && App.toast) App.toast(`❌ ${message || 'फाईल इम्पोर्ट अयशस्वी'}`, 4000);
+  } else {
+    LocalLLM._importState = { busy: true, progress: Number(progress) || 0, message: message || 'Copying .gguf...' };
+  }
+  if (typeof App !== 'undefined' && App.currentView === 'settings' && typeof SettingsUI !== 'undefined' && SettingsUI.subView === 'local_llm') {
+    SettingsUI.render('local_llm');
+  }
+};
+
 const GeminiAPI = {
   getOrderedKeys() {
     const { primaryKey, secondaryKey, activeSlot, autoFallback } = Store.state.api;
@@ -1871,6 +2230,9 @@ ${savedSummary}`
   },
 
   async generateContent({ contents, systemInstruction = '', presetOverride = null, temperature = 0.7, useSearch = null, builtInTools = null, onThought = null }) {
+    if (Store.state.api.provider === 'local_gguf' && !presetOverride) {
+      return LocalLLM.generateStream({ contents, systemInstruction, temperature });
+    }
     if (Store.state.api.provider === 'openrouter') {
       return this.generateViaOpenRouter({ contents, systemInstruction, temperature });
     }
@@ -2109,6 +2471,9 @@ ${savedSummary}`
   },
 
   async streamGenerateContent({ contents, systemInstruction = '', presetOverride = null, temperature = 0.7, useSearch = null, builtInTools = null, onChunk = null, onThought = null, onInlineImage = null, signal = null }) {
+    if (Store.state.api.provider === 'local_gguf' && !presetOverride) {
+      return LocalLLM.generateStream({ contents, systemInstruction, temperature, onChunk, signal });
+    }
     if (Store.state.api.provider === 'openrouter') {
       return this.streamViaOpenRouter({ contents, systemInstruction, temperature, onChunk, onThought, signal });
     }

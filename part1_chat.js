@@ -1639,17 +1639,22 @@ const ChatUI = {
     const thinkLvl = (Store.state.api.thinkingLevel || 'medium');
     const thinkCap = thinkLvl.charAt(0).toUpperCase() + thinkLvl.slice(1);
     const isOR = Store.state.api.provider === 'openrouter';
-    const pillTitle = isOR
-      ? `⚡ ${(Store.state.api.openRouterModel || 'openrouter/free').split('/').pop().replace(':free', '')}`
-      : preset.shortLabel;
-    const pillSub = isOR ? 'OR' : thinkCap;
+    const isLocal = Store.state.api.provider === 'local_gguf';
+    const pillTitle = isLocal
+      ? `🦙 ${typeof LocalLLM !== 'undefined' ? LocalLLM.getShortLabel() : 'Local AI'}`
+      : (isOR
+          ? `⚡ ${(Store.state.api.openRouterModel || 'openrouter/free').split('/').pop().replace(':free', '')}`
+          : preset.shortLabel);
+    const pillSub = isLocal ? 'Offline' : (isOR ? 'OR' : thinkCap);
 
     const prof = Store.state.profile || {};
     const avatarInitial = (prof.initial || prof.name?.[0] || 'S').toUpperCase();
     const avatarBg = prof.avatarColor || '#1a73e8';
-    const hasActiveKey = isOR
-      ? !!(Store.state.api.openRouterKey || '').trim()
-      : GeminiAPI.getOrderedKeys().length > 0;
+    const hasActiveKey = isLocal
+      ? Boolean(typeof LocalLLM !== 'undefined' && LocalLLM.getLoadedModelName())
+      : (isOR
+          ? !!(Store.state.api.openRouterKey || '').trim()
+          : GeminiAPI.getOrderedKeys().length > 0);
 
     const activeGemId = chat?.gemId || this._pendingGemId;
     const activeGem = activeGemId ? Store.state.gems.find((g) => g.id === activeGemId) : null;
@@ -1807,7 +1812,7 @@ const ChatUI = {
       ? 'Stop'
       : (primaryIsSend ? 'Send' : 'Live Voice Mode (Hands-Free)');
 
-    const avatarDotColor = !hasActiveKey ? '#fbbc04' : (isOR ? '#c58af9' : '');
+    const avatarDotColor = isLocal ? (hasActiveKey ? '#81c995' : '#fbbc04') : (!hasActiveKey ? '#fbbc04' : (isOR ? '#c58af9' : ''));
     const avatarDot = avatarDotColor
       ? `<span class="top-avatar-dot" style="background:${avatarDotColor}"></span>`
       : '';
@@ -2974,7 +2979,7 @@ ${prevText}` }] }],
     const freeTierLocked = typeof GeminiAPI !== 'undefined' && GeminiAPI.isFreeTierLocked();
     const presetRows = Object.values(MODEL_PRESETS).map((p) => {
       const isPaidLocked = freeTierLocked && typeof GeminiAPI !== 'undefined' && GeminiAPI.isPaidPreset(p.id);
-      const isSelected = !p.isLiveOnly && !isPaidLocked && (p.id === curPreset);
+      const isSelected = Store.state.api.provider !== 'local_gguf' && !p.isLiveOnly && !isPaidLocked && (p.id === curPreset);
       const rightEl = p.isLiveOnly
         ? `<span class="md-start-pill">Start</span>`
         : (isPaidLocked
@@ -3007,6 +3012,19 @@ ${prevText}` }] }],
     card.onclick = (ev) => ev.stopPropagation();
     card.innerHTML = `
       <div class="md-list">${presetRows}</div>
+      <div class="md-divider"></div>
+      <div class="md-local-row">
+        <button type="button" class="md-item ${Store.state.api.provider === 'local_gguf' ? 'selected' : ''}" style="flex:1" onclick="ChatUI.selectLocalLlmProvider()">
+          <div class="md-item-text">
+            <div class="md-item-title">🦙 Offline Local AI (.gguf)</div>
+            <div class="md-item-sub">${typeof LocalLLM !== 'undefined' && LocalLLM.getLoadedModelName() ? 'Loaded: ' + MD.escapeHtml(LocalLLM.getShortLabel()) : 'इंटरनेटशिवाय फोनवर Gemma / Qwen / Llama चालवा'}</div>
+          </div>
+          ${Store.state.api.provider === 'local_gguf' ? '<i data-lucide="check" class="md-check-icon"></i>' : '<span class="md-start-pill">Offline</span>'}
+        </button>
+        <button type="button" class="icon-btn sm" title="Manage Offline Models" onclick="App.closeAllSheets();App.navigate('settings','local_llm')">
+          <i data-lucide="sliders-horizontal" style="width:16px;height:16px"></i>
+        </button>
+      </div>
       <div class="md-divider"></div>
       <button type="button" class="md-think-trigger" onclick="ChatUI.toggleThinkingSubmenu(event)">
         <span class="md-think-label">Thinking level</span>
@@ -3062,10 +3080,24 @@ ${prevText}` }] }],
       App.toast(`🔒 ${p.shortLabel} साठी Paid Billing लागते — तुमची Free Key सध्या 4 Hydrogen वर चालू आहे.`, 3800);
       return;
     }
+    Store.state.api.provider = 'gemini';
     Store.state.api.modelPreset = p.id;
     Store.save();
     App.closeAllSheets();
     this.render();
+  },
+
+  selectLocalLlmProvider() {
+    App.closeAllSheets();
+    if (typeof LocalLLM === 'undefined' || !LocalLLM.isAvailable() || !LocalLLM.getLoadedModelName()) {
+      App.navigate('settings', 'local_llm');
+      App.toast('आधी ऑफलाईन .gguf मॉडेल डाऊनलोड आणि Load करा.', 3200);
+      return;
+    }
+    Store.state.api.provider = 'local_gguf';
+    Store.save();
+    this.render();
+    App.toast(`🦙 Offline मोड सुरू: ${LocalLLM.getShortLabel()}`, 2600);
   },
 
   selectThinkingLevel(lvl, e = null) {
@@ -4838,22 +4870,47 @@ USER MESSAGE: ${userText}`;
         aiMsg.toolsUsed = [musRes.model];
         App.notify('Music Ready', cleanMusPrompt.slice(0, 80) || 'Your AI music track is ready', 'responses');
       } else {
-        // Branch 2: Standard / Gem / Guided Learning Multimodal Chat (Hybrid Sliding Window + Rolling Summary)
+        // Branch 2: Standard / Gem / Guided Learning / Offline Local AI Chat
+        const isLocalLlm = Store.state.api.provider === 'local_gguf';
+        const winMaxTok = isLocalLlm ? 1200 : 4500;
+        const winMaxTurns = isLocalLlm ? 6 : 16;
         const hybridCtx = typeof GeminiAPI.buildHybridContext === 'function'
-          ? GeminiAPI.buildHybridContext(chat, chat.messages.slice(0, -1), 4500, 16)
-          : { history: chat.messages.slice(-14, -1).map((m) => ({ role: m.role === 'user' ? 'user' : 'model', parts: [{ text: m.text || '(attachment)' }] })), summaryBlock: '', evictedMessages: [] };
+          ? GeminiAPI.buildHybridContext(chat, chat.messages.slice(0, -1), winMaxTok, winMaxTurns)
+          : { history: chat.messages.slice(-winMaxTurns, -1).map((m) => ({ role: m.role === 'user' ? 'user' : 'model', parts: [{ text: m.text || '(attachment)' }] })), summaryBlock: '', evictedMessages: [] };
         const history = hybridCtx.history;
 
-        // Optional PII Masking Guardrail before sending text to cloud LLM (skipped for @Phone/@Gmail tool turns)
-        const skipPiiTools = (preToolPlan.forced || []).some((id) => id === 'phone' || id === 'gmail');
+        // Optional PII Masking Guardrail across BOTH history turns and current message before cloud LLM calls
+        // (Skipped for local_gguf because data never leaves the phone, and skipped for @Phone/@Gmail tool turns)
+        const skipPiiTools = isLocalLlm || (preToolPlan.forced || []).some((id) => id === 'phone' || id === 'gmail');
         let piiVault = null;
         let outboundText = text;
-        if (text && !skipPiiTools && typeof PrivacyGuard !== 'undefined' && PrivacyGuard.isPiiMaskingEnabled()) {
-          const masked = PrivacyGuard.maskPII(text);
-          if (masked.count > 0) {
-            outboundText = masked.safeText;
-            piiVault = masked.vault;
-            App.toast(`🛡️ ${masked.count} खाजगी तपशील (PII) सुरक्षित लपवला`, 2400);
+        if (!skipPiiTools && typeof PrivacyGuard !== 'undefined' && PrivacyGuard.isPiiMaskingEnabled()) {
+          let totalMasked = 0;
+          const mergedVault = {};
+          for (let hi = 0; hi < history.length; hi++) {
+            const parts = history[hi]?.parts;
+            if (!Array.isArray(parts)) continue;
+            for (let pi = 0; pi < parts.length; pi++) {
+              if (typeof parts[pi]?.text === 'string' && parts[pi].text) {
+                const mh = PrivacyGuard.maskPII(parts[pi].text);
+                if (mh.count > 0) {
+                  parts[pi].text = mh.safeText;
+                  Object.assign(mergedVault, mh.vault);
+                }
+              }
+            }
+          }
+          if (text) {
+            const masked = PrivacyGuard.maskPII(text);
+            if (masked.count > 0) {
+              outboundText = masked.safeText;
+              Object.assign(mergedVault, masked.vault);
+              totalMasked += masked.count;
+            }
+          }
+          if (Object.keys(mergedVault).length > 0) piiVault = mergedVault;
+          if (totalMasked > 0) {
+            App.toast(`🛡️ ${totalMasked} खाजगी तपशील (PII) सुरक्षित लपवला`, 2400);
           }
         }
 
@@ -4928,9 +4985,11 @@ Supported types: "bar", "line", "pie", "doughnut". Keep labels concise and numbe
 
         const preset = GeminiAPI.resolvePreset();
         const isOR = Store.state.api.provider === 'openrouter';
-        const activeLabel = isOR
-          ? `OR: ${(Store.state.api.openRouterModel || 'openrouter/free').split('/').pop().replace(':free', '')}`
-          : preset.shortLabel;
+        const activeLabel = isLocalLlm
+          ? `🦙 ${typeof LocalLLM !== 'undefined' ? LocalLLM.getShortLabel() : 'Offline AI'}`
+          : (isOR
+              ? `OR: ${(Store.state.api.openRouterModel || 'openrouter/free').split('/').pop().replace(':free', '')}`
+              : preset.shortLabel);
 
         const aiMsg = {
           id: Store.uid('m'),
@@ -4973,7 +5032,7 @@ Supported types: "bar", "line", "pie", "doughnut". Keep labels concise and numbe
           }
         };
 
-        const toolPlan = preToolPlan;
+        const toolPlan = isLocalLlm ? { mode: 'local', declarations: [], forced: [] } : preToolPlan;
         const setRunningPill = (statusTxt) => {
           this._liveThoughtHeadline = statusTxt;
           const textEl = document.getElementById(`stream-thought-text-${aiMsg.id}`);
@@ -4994,7 +5053,7 @@ Supported types: "bar", "line", "pie", "doughnut". Keep labels concise and numbe
           toolPlan.mode === 'council' ||
           ((chat.mode === 'council' || this.activeToolMode === 'council') && (!toolPlan.forced || toolPlan.forced.length === 0))
         );
-        if (isCouncilTurn && typeof ProTools !== 'undefined' && ProTools.runCouncilDebate) {
+        if (!isLocalLlm && isCouncilTurn && typeof ProTools !== 'undefined' && ProTools.runCouncilDebate) {
           chat.mode = 'council';
           this.activeToolMode = 'council';
           const cleanQuestion = String(text || '').replace(/(^|\s)@(?:Council|Debate|Panel)\b/gi, '').trim();
@@ -5068,7 +5127,7 @@ Supported types: "bar", "line", "pie", "doughnut". Keep labels concise and numbe
           reply = toolRes.text;
           if (toolRes.toolCards?.length) aiMsg.toolCards = toolRes.toolCards;
           if (toolRes.toolsUsed?.length) aiMsg.toolsUsed = toolRes.toolsUsed;
-        } else if (this.activeToolMode === 'research' && (text || '').trim().length >= 3) {
+        } else if (!isLocalLlm && this.activeToolMode === 'research' && (text || '').trim().length >= 3) {
           const useWeb = Boolean(this._researchSourcesOn);
           aiMsg.toolsUsed = [useWeb ? 'Deep Research (Web)' : 'Deep Research'];
           setRunningPill('Planning research angles...');
@@ -5172,7 +5231,9 @@ Supported types: "bar", "line", "pie", "doughnut". Keep labels concise and numbe
           aiMsg.usage = councilUsage;
         } else {
           if (GeminiAPI.lastUsage) aiMsg.usage = { ...GeminiAPI.lastUsage };
-          if (GeminiAPI.lastWasFallback && GeminiAPI.lastModelLabel) {
+          if (isLocalLlm && GeminiAPI.lastModelLabel) {
+            aiMsg.modelLabel = `🦙 ${GeminiAPI.lastModelLabel}`;
+          } else if (GeminiAPI.lastWasFallback && GeminiAPI.lastModelLabel) {
             aiMsg.modelLabel = `${GeminiAPI.lastModelLabel} (Fallback)`;
           }
         }
@@ -5187,7 +5248,7 @@ Supported types: "bar", "line", "pie", "doughnut". Keep labels concise and numbe
         App.haptic([12, 30, 12]);
 
         // Background Auto Long-Term Memory, Smart Chat Title & Rolling Summary (skip during Temporary Chat!)
-        if (text && !this.isTempChat) {
+        if (text && !this.isTempChat && !isLocalLlm) {
           this._maybeAutoExtractMemory(text);
           this._maybeAutoGenerateTitle(chat, text, reply);
           if (hybridCtx.evictedMessages && hybridCtx.evictedMessages.length > 0) {
@@ -5263,6 +5324,9 @@ Supported types: "bar", "line", "pie", "doughnut". Keep labels concise and numbe
   },
 
   stopGeneration() {
+    if (typeof LocalLLM !== 'undefined' && Store.state.api?.provider === 'local_gguf') {
+      try { LocalLLM.stop(); } catch (_) {}
+    }
     if (this.abortController) {
       try { this.abortController.abort(); } catch (_) {}
     }

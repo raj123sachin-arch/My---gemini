@@ -68,6 +68,7 @@ const SettingsUI = {
     voice_languages: 'voice',
     voice_lang_picker: 'voice_languages',
     notebook_settings: 'main',
+    local_llm: 'main',
     device_controls: 'main',
     pin_lock: 'device_controls',
     permissions: 'device_controls',
@@ -115,6 +116,7 @@ const SettingsUI = {
       voice_languages: () => this._renderVoiceLanguages(),
       voice_lang_picker: () => this._renderVoiceLangPicker(),
       notebook_settings: () => this._renderNotebookSettings(),
+      local_llm: () => this._renderLocalLlm(),
       device_controls: () => this._renderDeviceControls(),
       pin_lock: () => this._renderPinLock(),
       permissions: () => this._renderPermissions(),
@@ -135,6 +137,8 @@ const SettingsUI = {
     if (sub === 'activity') this._populateStorageMeter();
     if (sub === 'voice_captions') this._populateVoicesList();
     if (sub === 'permissions') this._refreshPermissionsStatus();
+    if (sub === 'local_llm') this._startLocalLlmPoll();
+    else this._stopLocalLlmPoll();
   },
 
   _topBar(title, backTo = 'main', opts = {}) {
@@ -220,6 +224,10 @@ const SettingsUI = {
           </button>
           <button type="button" class="gem-set-row" onclick="SettingsUI.render('notebook_settings')">
             <div class="gem-set-row-left"><i data-lucide="book-open"></i><span>Lavanya Notebook</span></div>
+            <i data-lucide="chevron-right" class="gem-set-chev"></i>
+          </button>
+          <button type="button" class="gem-set-row" onclick="SettingsUI.render('local_llm')">
+            <div class="gem-set-row-left"><i data-lucide="cpu"></i><span>Offline Local AI (.gguf)</span></div>
             <i data-lucide="chevron-right" class="gem-set-chev"></i>
           </button>
           <button type="button" class="gem-set-row" onclick="SettingsUI.render('browser')">
@@ -2294,6 +2302,316 @@ const SettingsUI = {
   },
 
   /* ==========================================================================
+     8B. OFFLINE LOCAL AI (llama.cpp .gguf Manager, Downloader & File Picker)
+     ========================================================================== */
+  _llmPollTimer: null,
+
+  _startLocalLlmPoll() {
+    this._stopLocalLlmPoll();
+    this._llmPollTimer = setInterval(() => {
+      if (App.currentView !== 'settings' || this.subView !== 'local_llm') {
+        this._stopLocalLlmPoll();
+        return;
+      }
+      const dls = typeof LocalLLM !== 'undefined' ? LocalLLM.getDownloads() : [];
+      const hasActiveDl = dls.some((d) => d.status === 'running' || d.status === 'pending');
+      if (hasActiveDl || LocalLLM._loadingState?.busy || LocalLLM._importState?.busy) {
+        this.render('local_llm');
+      }
+    }, 1500);
+  },
+
+  _stopLocalLlmPoll() {
+    if (this._llmPollTimer) {
+      clearInterval(this._llmPollTimer);
+      this._llmPollTimer = null;
+    }
+  },
+
+  _renderLocalLlm() {
+    const hasEngine = typeof LocalLLM !== 'undefined' && LocalLLM.isAvailable();
+    const info = typeof LocalLLM !== 'undefined' ? LocalLLM.getDeviceInfo() : { nativeLoaded: false, abi: 'Web', is64Bit: false, freeRamMb: 0, totalRamMb: 0, freeStorageMb: 0, loadedFile: '' };
+    const installed = typeof LocalLLM !== 'undefined' ? LocalLLM.listModels() : [];
+    const downloads = typeof LocalLLM !== 'undefined' ? LocalLLM.getDownloads() : [];
+    const cfg = Store.state.localLlm || { nCtx: 2048, nThreads: 4, maxTokens: 512, temperature: 0.7, lastTps: 0 };
+    const isOfflineActive = Store.state.api.provider === 'local_gguf';
+    const ramUsedPct = info.totalRamMb > 0 ? Math.min(100, Math.round(((info.totalRamMb - info.freeRamMb) / info.totalRamMb) * 100)) : 0;
+    const fmtSize = (mb) => (mb >= 1024 ? `${(mb / 1024).toFixed(2)} GB` : `${Math.round(mb)} MB`);
+
+    const activeDlsHtml = downloads.filter((d) => d.status === 'running' || d.status === 'pending').map((d) => {
+      const pct = d.totalBytes > 0 ? Math.min(100, Math.round((d.downloadedBytes / d.totalBytes) * 100)) : 0;
+      const doneMb = (d.downloadedBytes / (1024 * 1024)).toFixed(0);
+      const totMb = d.totalBytes > 0 ? (d.totalBytes / (1024 * 1024)).toFixed(0) : '?';
+      return `
+        <div class="gem-llm-dl-row">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+            <strong style="font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${MD.escapeHtml(d.filename || 'Downloading...')}</strong>
+            <button type="button" class="btn btn-danger btn-sm" onclick="SettingsUI.cancelLocalDownload(${d.id})">Cancel</button>
+          </div>
+          <div class="gem-white-track" style="margin:8px 0 4px"><div class="gem-white-fill" style="width:${pct}%"></div></div>
+          <div style="font-size:12px;color:var(--text-secondary)">${pct}% &bull; ${doneMb} / ${totMb} MB (${d.status})</div>
+        </div>
+      `;
+    }).join('');
+
+    const installedHtml = installed.length === 0
+      ? `<div style="font-size:13px;color:var(--text-secondary);padding:6px 2px">अजून एकही <code>.gguf</code> मॉडेल फोनमध्ये नाही. खालील प्रीसेट्समधून डाऊनलोड करा किंवा फोनमधील फाईल निवडा.</div>`
+      : installed.map((m) => {
+          const isLoaded = info.loadedFile === m.filename;
+          const needRam = Math.round((m.sizeMb || 0) * 1.35);
+          const ramOk = info.freeRamMb === 0 || info.freeRamMb >= needRam;
+          return `
+            <div class="gem-llm-model-row ${isLoaded ? 'loaded' : ''}">
+              <div style="min-width:0;flex:1">
+                <div style="font-size:14.5px;font-weight:600;word-break:break-word">${MD.escapeHtml(m.filename)}</div>
+                <div style="font-size:12px;color:var(--text-secondary);margin-top:3px">
+                  ${fmtSize(m.sizeMb || 0)} &bull; ${ramOk ? '<span style="color:#81c995">RAM OK ✓</span>' : `<span style="color:#f28b82">⚠️ ${fmtSize(needRam)} मोकळी RAM हवी</span>`}
+                  ${isLoaded ? ' &bull; <strong style="color:#a8c7fa">Loaded</strong>' : ''}
+                </div>
+              </div>
+              <div style="display:flex;gap:6px;flex-shrink:0">
+                ${isLoaded
+                  ? `<button type="button" class="btn btn-secondary btn-sm" onclick="SettingsUI.unloadLocalModel()">Unload</button>`
+                  : `<button type="button" class="btn btn-primary btn-sm" onclick="SettingsUI.loadLocalModel('${MD.escapeHtml(m.filename)}')" ${LocalLLM._loadingState?.busy ? 'disabled' : ''}>Load</button>`}
+                <button type="button" class="icon-btn sm" title="Delete" onclick="SettingsUI.deleteLocalModel('${MD.escapeHtml(m.filename)}')">
+                  <i data-lucide="trash-2" style="color:var(--danger);width:16px;height:16px"></i>
+                </button>
+              </div>
+            </div>
+          `;
+        }).join('');
+
+    const presetsHtml = (typeof LOCAL_GGUF_PRESETS !== 'undefined' ? LOCAL_GGUF_PRESETS : []).map((p) => {
+      const already = installed.some((m) => m.filename === p.filename);
+      const isDl = downloads.some((d) => d.filename === p.filename && (d.status === 'running' || d.status === 'pending'));
+      return `
+        <div class="gem-llm-preset">
+          <div style="min-width:0;flex:1">
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+              <strong style="font-size:14px">${MD.escapeHtml(p.name)}</strong>
+              <span class="gem-llm-tag">${MD.escapeHtml(p.tag)}</span>
+            </div>
+            <div style="font-size:12px;color:var(--text-secondary);margin-top:3px;line-height:1.45">${MD.escapeHtml(p.desc)}</div>
+            <div style="font-size:11.5px;color:var(--text-muted);margin-top:3px">आकार: ${p.sizeLabel} &bull; किमान मोकळी RAM: ${fmtSize(p.minRamMb)}</div>
+          </div>
+          ${already
+            ? `<button type="button" class="btn btn-secondary btn-sm" onclick="SettingsUI.loadLocalModel('${p.filename}')">Load</button>`
+            : `<button type="button" class="gem-blue-pill-btn" style="padding:8px 14px;font-size:13px" onclick="SettingsUI.downloadPresetModel('${p.id}')" ${isDl ? 'disabled' : ''}>${isDl ? 'Downloading...' : 'Download'}</button>`}
+        </div>
+      `;
+    }).join('');
+
+    return `
+      ${this._topBar('Offline Local AI (.gguf)', 'main')}
+      <div class="page-scroll gem-set-scroll">
+        <div class="card">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">
+            <div style="font-size:16px;font-weight:600">🦙 llama.cpp Native Engine</div>
+            <span class="v83-diag-badge ${hasEngine ? 'ok' : 'warn'}">${hasEngine ? 'arm64 Ready ✓' : 'Bridge Pending'}</span>
+          </div>
+          ${hasEngine ? `
+            <div style="font-size:12.5px;color:var(--text-secondary);line-height:1.5">
+              CPU: <strong>${MD.escapeHtml(info.abi)}</strong> &bull;
+              मोकळी RAM: <strong style="color:#81c995">${fmtSize(info.freeRamMb)}</strong> / ${fmtSize(info.totalRamMb)} &bull;
+              स्टोरेज: <strong>${fmtSize(info.freeStorageMb)}</strong> मोकळे
+            </div>
+            <div class="gem-white-track" style="margin:10px 0 4px"><div class="gem-white-fill" style="width:${ramUsedPct}%"></div></div>
+            <div style="font-size:11.5px;color:var(--text-muted)">OOM Guard सक्रिय — मोकळी RAM मॉडेलच्या १.३५ पटीपेक्षा कमी असल्यास क्रॅशपूर्वी थांबवेल.</div>
+          ` : `
+            <div style="font-size:13px;color:var(--text-secondary);line-height:1.55">
+              या बिल्डमध्ये अजून <code>liblavanya_llama.so</code> नेटिव्ह इंजिन जोडलेलं नाही किंवा फोन ३२-बिट (armeabi-v7a) आहे.
+              ६४-बिट अँड्रॉइडसाठी <code>build-android-apk.yml</code> मध्ये <code>llama-native/</code> टप्पा जोडून APK बिल्ड केल्यावर हे इंजिन आपोआप सक्रिय होईल.
+            </div>
+          `}
+        </div>
+
+        ${LocalLLM._loadingState?.busy ? `
+          <div class="card" style="border-color:rgba(138,180,248,0.4)">
+            <div style="font-size:14px;font-weight:600;color:#a8c7fa">⏳ ${MD.escapeHtml(LocalLLM._loadingState.message || 'मॉडेल लोड होत आहे...')}</div>
+            <div style="font-size:12px;color:var(--text-secondary);margin-top:4px">कृपया काही सेकंद थांबा — ॲप बंद करू नका.</div>
+          </div>
+        ` : ''}
+
+        ${LocalLLM._importState?.busy ? `
+          <div class="card" style="border-color:rgba(129,201,149,0.4)">
+            <div style="font-size:14px;font-weight:600;color:#81c995">📂 ${MD.escapeHtml(LocalLLM._importState.message)} (${LocalLLM._importState.progress}%)</div>
+            <div class="gem-white-track" style="margin-top:8px"><div class="gem-white-fill" style="width:${LocalLLM._importState.progress}%"></div></div>
+          </div>
+        ` : ''}
+
+        <div class="gem-api-highlight-card" style="margin-bottom:14px">
+          <div style="min-width:0;flex:1">
+            <div class="gem-api-hl-title">${info.loadedFile ? `सक्रिय: ${MD.escapeHtml(LocalLLM.getShortLabel(info.loadedFile))}` : 'ऑफलाईन मॉडेल बंद आहे'}</div>
+            <div class="gem-api-hl-sub">${info.loadedFile ? (cfg.lastTps > 0 ? `शेवटचा वेग: ${cfg.lastTps.toFixed(1)} tok/s • 100% Offline` : 'चॅटसाठी तयार • इंटरनेटची गरज नाही') : 'चॅटमध्ये वापरण्यासाठी खालील मॉडेल Load करा'}</div>
+          </div>
+          ${info.loadedFile
+            ? `<button type="button" class="gem-blue-pill-btn" onclick="SettingsUI.toggleOfflineChatProvider()">${isOfflineActive ? 'Use Gemini' : 'Use Offline'}</button>`
+            : `<button type="button" class="gem-ghost-pill-btn" onclick="SettingsUI.pickLocalGgufFile()">Import .gguf</button>`}
+        </div>
+
+        ${activeDlsHtml ? `<div class="card"><div style="font-size:14.5px;font-weight:600;margin-bottom:8px">सुरू असलेले डाऊनलोड्स</div>${activeDlsHtml}</div>` : ''}
+
+        <div class="card">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px">
+            <div style="font-size:15px;font-weight:600">फोनमधील .gguf मॉडेल्स (${installed.length})</div>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="SettingsUI.pickLocalGgufFile()">+ Import .gguf</button>
+          </div>
+          ${installedHtml}
+        </div>
+
+        <div class="card">
+          <div style="font-size:15px;font-weight:600;margin-bottom:4px">१-टॅप ऑफलाईन मॉडेल डाऊनलोडर</div>
+          <div style="font-size:12px;color:var(--text-secondary);margin-bottom:12px">थेट अ‍ॅपच्या फोल्डरमध्ये सेव्ह होते (दुप्पट स्टोरेज वाचते • बॅकग्राउंडमध्ये चालते).</div>
+          <div style="display:flex;flex-direction:column;gap:10px">${presetsHtml}</div>
+
+          <details class="gem-adv-details" style="margin-top:14px">
+            <summary>किंवा स्वतःची Custom .gguf URL पेस्ट करा</summary>
+            <div style="margin-top:10px">
+              <div class="field" style="margin-bottom:8px">
+                <input id="custom-gguf-url" type="url" class="input" placeholder="https://huggingface.co/.../model-Q4_K_M.gguf" />
+              </div>
+              <button type="button" class="btn btn-primary btn-block btn-sm" onclick="SettingsUI.downloadCustomGgufUrl()">Start Direct Download</button>
+            </div>
+          </details>
+        </div>
+
+        <div class="card">
+          <div style="font-size:15px;font-weight:600;margin-bottom:10px">Inference Settings (वेग व रॅम नियंत्रण)</div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+            <div class="field">
+              <label>Context Size (nCtx)</label>
+              <select class="select" onchange="SettingsUI.saveLocalLlmCfg('nCtx', Number(this.value))">
+                <option value="1024" ${cfg.nCtx === 1024 ? 'selected' : ''}>1024 (कमी RAM)</option>
+                <option value="2048" ${cfg.nCtx === 2048 ? 'selected' : ''}>2048 (शिफारस)</option>
+                <option value="4096" ${cfg.nCtx === 4096 ? 'selected' : ''}>4096 (लांब चॅट)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>CPU Threads</label>
+              <select class="select" onchange="SettingsUI.saveLocalLlmCfg('nThreads', Number(this.value))">
+                <option value="2" ${cfg.nThreads === 2 ? 'selected' : ''}>2 Threads (थंड फोन)</option>
+                <option value="4" ${cfg.nThreads === 4 ? 'selected' : ''}>4 Threads (शिफारस)</option>
+                <option value="6" ${cfg.nThreads === 6 ? 'selected' : ''}>6 Threads (कमाल वेग)</option>
+              </select>
+            </div>
+            <div class="field" style="margin-bottom:0">
+              <label>Max Output Tokens</label>
+              <select class="select" onchange="SettingsUI.saveLocalLlmCfg('maxTokens', Number(this.value))">
+                <option value="256" ${cfg.maxTokens === 256 ? 'selected' : ''}>256 (लहान उत्तर)</option>
+                <option value="512" ${cfg.maxTokens === 512 ? 'selected' : ''}>512 (संतुलित)</option>
+                <option value="1024" ${cfg.maxTokens === 1024 ? 'selected' : ''}>1024 (सविस्तर)</option>
+              </select>
+            </div>
+            <div class="field" style="margin-bottom:0">
+              <label>Temperature (${Number(cfg.temperature || 0.7).toFixed(1)})</label>
+              <input type="range" min="0.2" max="1.1" step="0.1" value="${cfg.temperature || 0.7}" style="width:100%;margin-top:8px" onchange="SettingsUI.saveLocalLlmCfg('temperature', parseFloat(this.value))" />
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  },
+
+  saveLocalLlmCfg(key, val) {
+    if (!Store.state.localLlm) Store.state.localLlm = {};
+    Store.state.localLlm[key] = val;
+    Store.save();
+    this.render('local_llm');
+    App.toast(`✓ ${key}: ${val}`);
+  },
+
+  toggleOfflineChatProvider() {
+    if (Store.state.api.provider === 'local_gguf') {
+      Store.state.api.provider = 'gemini';
+      Store.save();
+      this.render('local_llm');
+      App.toast('✦ Gemini Cloud API मोडवर परत आले');
+    } else {
+      if (!LocalLLM.getLoadedModelName()) return App.toast('आधी एखादं .gguf मॉडेल Load करा.');
+      Store.state.api.provider = 'local_gguf';
+      Store.save();
+      this.render('local_llm');
+      App.toast(`🦙 Offline Local AI सक्रिय: ${LocalLLM.getShortLabel()}`);
+    }
+  },
+
+  loadLocalModel(filename) {
+    try {
+      LocalLLM.loadModel(filename);
+      Store.state.api.provider = 'local_gguf';
+      Store.save();
+      this.render('local_llm');
+    } catch (err) {
+      App.toast(`❌ ${err.message}`, 4200);
+    }
+  },
+
+  unloadLocalModel() {
+    LocalLLM.unloadModel();
+    if (Store.state.api.provider === 'local_gguf') {
+      Store.state.api.provider = 'gemini';
+      Store.save();
+    }
+    this.render('local_llm');
+    App.toast('✓ मॉडेल अनलोड केले — RAM मोकळी झाली.');
+  },
+
+  deleteLocalModel(filename) {
+    if (!confirm(`${filename} कायमचे डिलीट करायचे का?`)) return;
+    const ok = LocalLLM.deleteModel(filename);
+    if (ok) {
+      if (Store.state.api.provider === 'local_gguf' && !LocalLLM.getLoadedModelName()) {
+        Store.state.api.provider = 'gemini';
+        Store.save();
+      }
+      this.render('local_llm');
+      App.toast('✓ मॉडेल फाईल डिलीट झाली.');
+    } else {
+      App.toast('फाईल डिलीट होऊ शकली नाही.');
+    }
+  },
+
+  downloadPresetModel(presetId) {
+    const p = (typeof LOCAL_GGUF_PRESETS !== 'undefined' ? LOCAL_GGUF_PRESETS : []).find((x) => x.id === presetId);
+    if (!p) return;
+    try {
+      LocalLLM.startDownload(p.url, p.filename);
+      this.render('local_llm');
+      App.toast(`⬇️ ${p.name} डाऊनलोड सुरू (नोटिफिकेशन बारमध्ये प्रगती दिसेल)`, 3600);
+    } catch (err) {
+      App.toast(`❌ ${err.message}`, 4200);
+    }
+  },
+
+  downloadCustomGgufUrl() {
+    const inp = document.getElementById('custom-gguf-url');
+    const url = (inp?.value || '').trim();
+    if (!url) return App.toast('कृपया .gguf फाईलची थेट URL पेस्ट करा.');
+    try {
+      LocalLLM.startDownload(url);
+      if (inp) inp.value = '';
+      this.render('local_llm');
+      App.toast('⬇️ Custom .gguf डाऊनलोड सुरू!', 3200);
+    } catch (err) {
+      App.toast(`❌ ${err.message}`, 4200);
+    }
+  },
+
+  cancelLocalDownload(id) {
+    LocalLLM.cancelDownload(id);
+    this.render('local_llm');
+    App.toast('डाऊनलोड रद्द केले.');
+  },
+
+  pickLocalGgufFile() {
+    try {
+      LocalLLM.pickLocalFile();
+    } catch (err) {
+      App.toast(`❌ ${err.message}`, 4200);
+    }
+  },
+
+  /* ==========================================================================
      9. BROWSER — Exact Gemini Radio Card + Permissions + Clear Cache (Real Working)
      ========================================================================== */
   _renderBrowser() {
@@ -2860,7 +3178,8 @@ const SettingsUI = {
       { step: 'Phone Bridge', title: 'Native Phonebook & AlarmClock Bridge', ok: hasPhoneBridge, badge: hasPhoneBridge ? 'Ready ✓' : 'Web Fallback' },
       { step: 'Workspace', title: 'Google Workspace Apps Script Bridge', ok: hasWsBridge, badge: hasWsBridge ? 'Connected ✓' : 'Not set' },
       { step: 'Connectors', title: 'Zero-Key @YouTube + Direct @Notion', ok: ytOn && (hasCapHttp || hasNotionTok), badge: hasCapHttp ? 'CapHTTP ✓' : (ytOn ? 'YT Free ✓' : 'OFF') },
-      { step: 'Security', title: 'Camera Zoom (1x–5x) + Android Keystore', ok: hasCamApi, badge: hasVault ? 'Vault ✓' : (hasCamApi ? 'Ready ✓' : 'No Camera') }
+      { step: 'Security', title: 'Camera Zoom (1x–5x) + Android Keystore', ok: hasCamApi, badge: hasVault ? 'Vault ✓' : (hasCamApi ? 'Ready ✓' : 'No Camera') },
+      { step: 'Offline AI', title: 'llama.cpp (.gguf) Native arm64 Bridge', ok: typeof LocalLLM !== 'undefined' && LocalLLM.isAvailable(), badge: typeof LocalLLM !== 'undefined' && LocalLLM.isAvailable() ? (LocalLLM.getLoadedModelName() ? 'Loaded ✓' : 'Engine ✓') : 'Workflow बाकी' }
     ];
     return rows.map((r) => `
       <div class="v83-diag-row">
@@ -2886,8 +3205,8 @@ const SettingsUI = {
         <div class="card">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px">
             <div>
-              <div style="font-size:15.5px;font-weight:600">६-टप्पे थेट तपासणी</div>
-              <div style="font-size:12px;color:var(--text-secondary)">Lavanya AI v89.1 Live Health Check</div>
+              <div style="font-size:15.5px;font-weight:600">७-टप्पे थेट तपासणी</div>
+              <div style="font-size:12px;color:var(--text-secondary)">Lavanya AI v90 Live Health Check</div>
             </div>
             <button type="button" class="btn btn-secondary btn-sm" onclick="SettingsUI.refreshV83Diagnostics()">Refresh</button>
           </div>
@@ -2904,7 +3223,7 @@ const SettingsUI = {
         <div class="card">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">
             <div style="font-size:17px;font-weight:600">Lavanya AI</div>
-            <span class="v83-diag-badge ok">v89.1</span>
+            <span class="v83-diag-badge ok">v90</span>
           </div>
           <div style="font-size:13.5px;color:var(--text-secondary);line-height:1.6">
             Personal, minimalist AMOLED Android AI workspace. Zero tracking and zero third-party backend servers — your API keys, personal memory, notebooks, and chat history stay strictly encrypted on your own device.
@@ -2913,7 +3232,7 @@ const SettingsUI = {
         <div class="gem-set-group">
           <div class="gem-set-row" style="cursor:default">
             <span class="gem-row-title">Build version</span>
-            <span class="gem-set-val">v89.1 (Hotfix + Verified)</span>
+            <span class="gem-set-val">v90 (Offline llama.cpp Bridge)</span>
           </div>
           <div class="gem-set-row" style="cursor:default">
             <span class="gem-row-title">Encryption</span>
@@ -2930,7 +3249,7 @@ const SettingsUI = {
       <div class="page-scroll gem-set-scroll">
         <div class="card">
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
-            <div style="font-size:16px;font-weight:600">What's new in v89.1</div>
+            <div style="font-size:16px;font-weight:600">What's new in v90</div>
             <span class="v83-diag-badge ok">Latest</span>
           </div>
           <ul style="margin:0;padding-left:18px;font-size:13.5px;color:var(--text-secondary);line-height:1.7">
@@ -2939,6 +3258,7 @@ const SettingsUI = {
             <li><strong>Usage limits &amp; API Key Vault:</strong> Auto-detect provider/tier from pasted key, dedicated API Key Password lock, and token/cost meters.</li>
             <li><strong>Voice &amp; Languages:</strong> Interactive Voice Picker with live audio preview, Live Captions, Barge-in toggle, Guided Vision &amp; Marathi/Indian languages.</li>
             <li><strong>Instructions &amp; Memory Summary:</strong> Itemized instructions list with <code>⋮</code> menu and floating memory bar.</li>
+            <li><strong>v90 Offline Local AI (llama.cpp):</strong> Full <code>.gguf</code> offline model engine (<code>window.AndroidLocalLLM</code>), RAM OOM Guard, 1-tap HuggingFace Downloader + Custom URL + Local File Picker, Model Selector Offline Switch, Tokens/sec meter, and History-wide PII Masking.</li>
             <li><strong>v89.1 Hotfixes:</strong> Fixed Voice message <code>pendingTimer</code> crash + safe <code>requestAnimationFrame</code> abort cleanup, added missing <code>Voice.getVoices()</code> for Caption &amp; Speech settings, and enabled multi-turn conversation memory in Notebook Chat.</li>
             <li><strong>v89 Engine Upgrades:</strong> Block-level frozen streaming with <code>requestAnimationFrame</code> (lag-free + copy while streaming), background Rolling Summarization for long chats (6-message chunked eviction), and XML <code>&lt;retrieved_data&gt;</code> RAG isolation + PII Auto-Masking Guardrails.</li>
             <li><strong>v88 Stability Fixes:</strong> API Key Password PBKDF2 fix, IndexedDB chat media hydration, apostrophe-safe Copy/Read, and native APK Service Worker cleanup.</li>
