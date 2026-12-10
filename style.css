@@ -3537,13 +3537,13 @@ button {
   margin-top: 10px;
 }
 
-/* ===== GEMINI NEON DANCING-DOTS LIVE THINKING (v90.2) ===== */
+/* ===== GEMINI NEON 3D MULTI-STEP DANCING DOTS (v90.3) ===== */
 .gem-live-thinking {
   display: flex;
-  align-items: flex-start;
-  gap: 13px;
+  align-items: center;
+  gap: 14px;
   padding: 8px 2px;
-  min-height: 30px;
+  min-height: 34px;
   color: var(--text-primary);
   font-size: 16px;
   line-height: 1.48;
@@ -3552,64 +3552,62 @@ button {
 }
 .gem-live-dots {
   position: relative;
-  width: 22px;
-  height: 18px;
+  width: 24px;
+  height: 24px;
   flex-shrink: 0;
-  margin-top: 3px;
   display: inline-block;
+  overflow: visible;
   transform: translateZ(0);
 }
 .gem-live-dots span {
   position: absolute;
   top: 50%;
   left: 50%;
-  width: 3.6px;
-  height: 3.6px;
-  margin: -1.8px 0 0 -1.8px;
+  width: 4.1px;
+  height: 4.1px;
+  margin: -2.05px 0 0 -2.05px;
   border-radius: 50%;
-  background: var(--text-primary);
+  background: #ffffff;
   will-change: transform, opacity;
 }
+[data-theme="light"] .gem-live-dots span {
+  background: #111418;
+}
+/* Strictly 3 dots (exact Gemini Neon geometry) */
+.gem-live-dots span:nth-child(4) {
+  display: none !important;
+}
 
-/* Stage 1 (dots-only wait): 3 white dots doing the fluid Gemini Neon see-saw wave dance */
+/* Stage 1 (waiting before headline): Deep, fluid 3D sine-wave dance */
 .gem-live-dots span:nth-child(1) {
-  animation: gemNeonDotL 1.55s cubic-bezier(0.42, 0, 0.58, 1) infinite;
+  animation: gemNeonWave1 1.18s cubic-bezier(0.42, 0, 0.58, 1) infinite;
 }
 .gem-live-dots span:nth-child(2) {
-  animation: gemNeonDotM 1.55s cubic-bezier(0.42, 0, 0.58, 1) infinite;
+  animation: gemNeonWave2 1.18s cubic-bezier(0.42, 0, 0.58, 1) infinite 0.19s;
 }
 .gem-live-dots span:nth-child(3) {
-  animation: gemNeonDotR 1.55s cubic-bezier(0.42, 0, 0.58, 1) infinite;
-}
-.gem-live-dots span:nth-child(4) {
-  opacity: 0;
-  transform: scale(0.2);
+  animation: gemNeonWave3 1.18s cubic-bezier(0.42, 0, 0.58, 1) infinite 0.38s;
 }
 
-/* Stage 2 (live headline arrived): 4-dot living diamond constellation gently orbiting & breathing */
-.gem-live-thinking.has-headline .gem-live-dots {
-  width: 18px;
-  height: 18px;
-  margin-top: 4px;
-  animation: gemConstellationSpin 3.8s linear infinite;
+/* Stage 2 (headline arrived): Multi-step 3D choreography (6.6s seamless loop):
+   Step 1: Clockwise orbital swirl bloom ->
+   Step 2: Signature 3D inverting triangle flips (120deg chords crossing center with depth scale/opacity) ->
+   Step 3: Tilted 3D atom orbit whirl ->
+   Step 4: Wave gather & re-bloom */
+.gem-live-thinking.has-headline {
+  align-items: flex-start;
 }
-.gem-live-thinking.has-headline .gem-live-dots span {
-  width: 3.2px;
-  height: 3.2px;
-  margin: -1.6px 0 0 -1.6px;
+.gem-live-thinking.has-headline .gem-live-dots {
+  margin-top: 2px;
 }
 .gem-live-thinking.has-headline .gem-live-dots span:nth-child(1) {
-  animation: gemOrbN 1.7s ease-in-out infinite;
+  animation: gemNeon3dDot1 6.6s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
 }
 .gem-live-thinking.has-headline .gem-live-dots span:nth-child(2) {
-  animation: gemOrbE 1.7s ease-in-out infinite 0.22s;
+  animation: gemNeon3dDot2 6.6s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
 }
 .gem-live-thinking.has-headline .gem-live-dots span:nth-child(3) {
-  animation: gemOrbS 1.7s ease-in-out infinite 0.44s;
-}
-.gem-live-thinking.has-headline .gem-live-dots span:nth-child(4) {
-  opacity: 1;
-  animation: gemOrbW 1.7s ease-in-out infinite 0.66s;
+  animation: gemNeon3dDot3 6.6s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
 }
 
 .gem-live-thinking.is-dots-only .gem-live-text {
@@ -3619,52 +3617,105 @@ button {
   flex: 1;
   min-width: 0;
   color: var(--text-primary);
-  opacity: 0.9;
+  opacity: 0.92;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  animation: gemLiveFadeIn 0.28s ease-out;
+  animation: gemLiveFadeIn 0.25s ease-out;
 }
 
-@keyframes gemNeonDotL {
-  0%, 100% { transform: translate3d(-6px, -3.5px, 0) scale(1.05); opacity: 0.95; }
-  25%      { transform: translate3d(-6.2px, 0.8px, 0) scale(0.88); opacity: 0.68; }
-  50%      { transform: translate3d(-5.6px, 3.6px, 0) scale(1.02); opacity: 0.92; }
-  75%      { transform: translate3d(-5.2px, -0.8px, 0) scale(0.92); opacity: 0.78; }
+/* Stage 1 keyframes: silky ±4.8px wave with 3D front/back breathing */
+@keyframes gemNeonWave1 {
+  0%, 100% { transform: translate3d(-6.0px, -4.8px, 0) scale(1.12); opacity: 1; }
+  50%      { transform: translate3d(-6.0px,  4.8px, 0) scale(0.84); opacity: 0.72; }
 }
-@keyframes gemNeonDotM {
-  0%, 100% { transform: translate3d(0, 0.4px, 0) scale(0.92); opacity: 0.82; }
-  25%      { transform: translate3d(0.4px, -2.6px, 0) scale(1.12); opacity: 1; }
-  50%      { transform: translate3d(0, -0.4px, 0) scale(0.92); opacity: 0.82; }
-  75%      { transform: translate3d(-0.4px, 2.6px, 0) scale(1.12); opacity: 1; }
+@keyframes gemNeonWave2 {
+  0%, 100% { transform: translate3d( 0.0px, -4.8px, 0) scale(1.12); opacity: 1; }
+  50%      { transform: translate3d( 0.0px,  4.8px, 0) scale(0.84); opacity: 0.72; }
 }
-@keyframes gemNeonDotR {
-  0%, 100% { transform: translate3d(6px, 3.5px, 0) scale(1.02); opacity: 0.92; }
-  25%      { transform: translate3d(5.2px, -0.8px, 0) scale(0.92); opacity: 0.78; }
-  50%      { transform: translate3d(5.6px, -3.6px, 0) scale(1.05); opacity: 0.95; }
-  75%      { transform: translate3d(6.2px, 0.8px, 0) scale(0.88); opacity: 0.68; }
+@keyframes gemNeonWave3 {
+  0%, 100% { transform: translate3d( 6.0px, -4.8px, 0) scale(1.12); opacity: 1; }
+  50%      { transform: translate3d( 6.0px,  4.8px, 0) scale(0.84); opacity: 0.72; }
 }
-@keyframes gemConstellationSpin {
-  0%   { transform: rotate(0deg) translateZ(0); }
-  100% { transform: rotate(360deg) translateZ(0); }
+
+/* Stage 2 keyframes: 3D Multi-Step Choreography (measured from Gemini Neon)
+   Peak A: D1(-8.2,-1.8), D2(+5.7,-6.2), D3(+2.5,+8.0)
+   Center: D1( 0.0,-1.8), D2(+1.6,+0.9), D3(-1.6,+0.9)  [with 3D front/back scale+opacity!]
+   Peak B: D1(+8.2,-1.8), D2(-2.5,+8.0), D3(-5.7,-6.2)
+*/
+@keyframes gemNeon3dDot1 {
+  /* Step 1: Swirl Entry (0% -> 14%) */
+  0%   { transform: translate3d(-5.8px,  3.2px, 0) scale(0.92); opacity: 0.85; }
+  7%   { transform: translate3d(-6.4px, -5.2px, 0) scale(1.16); opacity: 1; }
+  14%  { transform: translate3d(-8.2px, -1.8px, 0) scale(1.12); opacity: 1; }
+
+  /* Step 2: 3D Inverting Triangle Flips (14% -> 62%) */
+  22%  { transform: translate3d( 0.0px, -1.8px, 0) scale(1.24); opacity: 1; }
+  30%  { transform: translate3d( 8.2px, -1.8px, 0) scale(0.86); opacity: 0.76; }
+  38%  { transform: translate3d( 0.0px, -1.8px, 0) scale(0.70); opacity: 0.56; }
+  46%  { transform: translate3d(-8.2px, -1.8px, 0) scale(1.14); opacity: 1; }
+  54%  { transform: translate3d( 0.0px, -1.8px, 0) scale(1.24); opacity: 1; }
+  62%  { transform: translate3d( 8.2px, -1.8px, 0) scale(0.88); opacity: 0.78; }
+
+  /* Step 3: 3D Tilted Atom Orbital Whirl (62% -> 86%) */
+  70%  { transform: translate3d( 3.2px,  6.8px, 0) scale(1.22); opacity: 1; }
+  78%  { transform: translate3d(-7.6px,  2.4px, 0) scale(0.82); opacity: 0.72; }
+  86%  { transform: translate3d(-2.8px, -6.6px, 0) scale(0.72); opacity: 0.58; }
+
+  /* Step 4: Elastic 3D Wave Gather & Seamless Loop (86% -> 100%) */
+  93%  { transform: translate3d(-6.0px, -3.6px, 0) scale(1.06); opacity: 0.96; }
+  100% { transform: translate3d(-5.8px,  3.2px, 0) scale(0.92); opacity: 0.85; }
 }
-@keyframes gemOrbN {
-  0%, 100% { transform: translate3d(0, -5.2px, 0) scale(1.08); opacity: 1; }
-  50%      { transform: translate3d(0, -2.6px, 0) scale(0.75); opacity: 0.55; }
+
+@keyframes gemNeon3dDot2 {
+  /* Step 1: Swirl Entry (0% -> 14%) */
+  0%   { transform: translate3d( 0.2px, -4.6px, 0) scale(1.08); opacity: 0.96; }
+  7%   { transform: translate3d( 6.8px, -1.8px, 0) scale(0.84); opacity: 0.74; }
+  14%  { transform: translate3d( 5.7px, -6.2px, 0) scale(0.88); opacity: 0.80; }
+
+  /* Step 2: 3D Inverting Triangle Flips (14% -> 62%) */
+  22%  { transform: translate3d( 1.6px,  0.9px, 0) scale(0.70); opacity: 0.56; }
+  30%  { transform: translate3d(-2.5px,  8.0px, 0) scale(1.14); opacity: 1; }
+  38%  { transform: translate3d( 1.6px,  0.9px, 0) scale(1.24); opacity: 1; }
+  46%  { transform: translate3d( 5.7px, -6.2px, 0) scale(0.88); opacity: 0.78; }
+  54%  { transform: translate3d( 1.6px,  0.9px, 0) scale(0.70); opacity: 0.56; }
+  62%  { transform: translate3d(-2.5px,  8.0px, 0) scale(1.14); opacity: 1; }
+
+  /* Step 3: 3D Tilted Atom Orbital Whirl (62% -> 86%) */
+  70%  { transform: translate3d(-7.4px, -2.8px, 0) scale(0.72); opacity: 0.58; }
+  78%  { transform: translate3d( 2.2px, -7.2px, 0) scale(1.12); opacity: 0.96; }
+  86%  { transform: translate3d( 7.6px,  2.2px, 0) scale(1.22); opacity: 1; }
+
+  /* Step 4: Elastic 3D Wave Gather & Seamless Loop (86% -> 100%) */
+  93%  { transform: translate3d( 0.4px,  4.2px, 0) scale(0.86); opacity: 0.76; }
+  100% { transform: translate3d( 0.2px, -4.6px, 0) scale(1.08); opacity: 0.96; }
 }
-@keyframes gemOrbE {
-  0%, 100% { transform: translate3d(5.2px, 0, 0) scale(1.08); opacity: 1; }
-  50%      { transform: translate3d(2.6px, 0, 0) scale(0.75); opacity: 0.55; }
+
+@keyframes gemNeon3dDot3 {
+  /* Step 1: Swirl Entry (0% -> 14%) */
+  0%   { transform: translate3d( 5.8px,  2.6px, 0) scale(0.96); opacity: 0.90; }
+  7%   { transform: translate3d(-0.8px,  7.4px, 0) scale(1.12); opacity: 0.98; }
+  14%  { transform: translate3d( 2.5px,  8.0px, 0) scale(1.04); opacity: 0.95; }
+
+  /* Step 2: 3D Inverting Triangle Flips (14% -> 62%) */
+  22%  { transform: translate3d(-1.6px,  0.9px, 0) scale(0.96); opacity: 0.88; }
+  30%  { transform: translate3d(-5.7px, -6.2px, 0) scale(1.02); opacity: 0.94; }
+  38%  { transform: translate3d(-1.6px,  0.9px, 0) scale(0.96); opacity: 0.88; }
+  46%  { transform: translate3d( 2.5px,  8.0px, 0) scale(1.04); opacity: 0.95; }
+  54%  { transform: translate3d(-1.6px,  0.9px, 0) scale(0.94); opacity: 0.86; }
+  62%  { transform: translate3d(-5.7px, -6.2px, 0) scale(1.02); opacity: 0.94; }
+
+  /* Step 3: 3D Tilted Atom Orbital Whirl (62% -> 86%) */
+  70%  { transform: translate3d( 4.6px, -6.4px, 0) scale(0.94); opacity: 0.86; }
+  78%  { transform: translate3d( 5.6px,  5.2px, 0) scale(1.22); opacity: 1; }
+  86%  { transform: translate3d(-4.8px,  5.0px, 0) scale(0.94); opacity: 0.84; }
+
+  /* Step 4: Elastic 3D Wave Gather & Seamless Loop (86% -> 100%) */
+  93%  { transform: translate3d( 6.0px, -2.8px, 0) scale(1.10); opacity: 0.98; }
+  100% { transform: translate3d( 5.8px,  2.6px, 0) scale(0.96); opacity: 0.90; }
 }
-@keyframes gemOrbS {
-  0%, 100% { transform: translate3d(0, 5.2px, 0) scale(1.08); opacity: 1; }
-  50%      { transform: translate3d(0, 2.6px, 0) scale(0.75); opacity: 0.55; }
-}
-@keyframes gemOrbW {
-  0%, 100% { transform: translate3d(-5.2px, 0, 0) scale(1.08); opacity: 1; }
-  50%      { transform: translate3d(-2.6px, 0, 0) scale(0.75); opacity: 0.55; }
-}
+
 @keyframes gemLiveFadeIn {
   from { opacity: 0; transform: translateY(3px); }
   to { opacity: 1; transform: translateY(0); }
