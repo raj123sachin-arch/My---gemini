@@ -6754,3 +6754,27 @@ html, body {
   font-size: 15px;
   resize: vertical;
 }
+
+
+/* ============================================================================
+   v89 ENGINE POLISH: Block-Level Frozen Streaming Styles
+   ============================================================================ */
+.stream-frozen-wrap,
+.stream-active-wrap {
+  display: contents;
+}
+.stream-block-frozen {
+  margin-bottom: 10px;
+}
+.stream-raw-code {
+  margin: 10px 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  overflow-x: auto;
+  font-family: var(--font-mono);
+  font-size: 13.5px;
+  line-height: 1.5;
+  white-space: pre;
+}

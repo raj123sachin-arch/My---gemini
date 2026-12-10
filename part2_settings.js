@@ -602,21 +602,43 @@ const SettingsUI = {
 
   async _verifyVaultHash(secret, storedHash) {
     if (!storedHash) return true;
-    if (typeof PinLock !== 'undefined' && typeof PinLock.createPinHash === 'function') {
-      // Reuse PBKDF2 format "pbkdf2$<salt>$<hex>"
-      if (storedHash.startsWith('pbkdf2$') && window.crypto?.subtle) {
-        try {
-          const parts = storedHash.split('$');
-          const salt = PinLock._hexToBytes(parts[1]);
-          const enc = new TextEncoder();
-          const keyMat = await crypto.subtle.importKey('raw', enc.encode(secret), { name: 'PBKDF2' }, false, ['deriveBits']);
-          const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt, iterations: 120000, hash: 'SHA-256' }, keyMat, 256);
-          return PinLock._bytesToHex(new Uint8Array(bits)) === parts[2];
-        } catch (_) {}
+    const clean = String(secret || '').trim();
+    const stored = String(storedHash || '');
+    if (typeof PinLock === 'undefined') return false;
+
+    // 1. Current PBKDF2-SHA256 v2 format from PinLock.createPinHash(): pbkdf2_v2$<iters>$<saltHex>$<hashHex>
+    if (stored.startsWith('pbkdf2_v2$') && typeof PinLock._pbkdf2Hex === 'function') {
+      const parts = stored.split('$');
+      if (parts.length !== 4) return false;
+      const iters = Math.max(10000, Number(parts[1]) || 120000);
+      const salt = PinLock._hexToBytes(parts[2]);
+      const expected = parts[3];
+      try {
+        const actual = await PinLock._pbkdf2Hex(clean, salt, iters);
+        return typeof PinLock._timingSafeEqual === 'function'
+          ? PinLock._timingSafeEqual(actual, expected)
+          : actual === expected;
+      } catch (_) {
+        return false;
       }
-      return PinLock.hashPinLegacy(secret) === storedHash;
     }
-    return false;
+
+    // 2. Legacy pbkdf2$ format fallback
+    if (stored.startsWith('pbkdf2$') && window.crypto?.subtle) {
+      try {
+        const parts = stored.split('$');
+        const salt = PinLock._hexToBytes(parts[1]);
+        const enc = new TextEncoder();
+        const keyMat = await crypto.subtle.importKey('raw', enc.encode(clean), { name: 'PBKDF2' }, false, ['deriveBits']);
+        const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt, iterations: 120000, hash: 'SHA-256' }, keyMat, 256);
+        return PinLock._bytesToHex(new Uint8Array(bits)) === parts[2];
+      } catch (_) {
+        return false;
+      }
+    }
+
+    // 3. Legacy h1_ fallback
+    return PinLock.hashPinLegacy(clean) === stored;
   },
 
   openKeyVaultLockModal() {
@@ -1554,7 +1576,7 @@ const SettingsUI = {
       if (!topicMap[cat]) topicMap[cat] = m.text;
     }
     const topics = Object.entries(topicMap);
-    const schedList = Store.state.scheduledTasks || [];
+    const schedList = Store.state.scheduled || [];
     const freeLocked = Store.state.api?.keyTier === 'free';
 
     return `
@@ -2025,6 +2047,17 @@ const SettingsUI = {
             <button type="button" class="switch ${autoP ? 'on' : ''}" onclick="SettingsUI.toggleAutoPersona()"></button>
           </div>
 
+          <div class="gem-set-row gem-set-row-tall" style="cursor:default">
+            <div class="gem-set-row-left">
+              <i data-lucide="shield-alert"></i>
+              <div>
+                <div class="gem-row-title">Privacy Guardrails (PII Masking)</div>
+                <div class="gem-row-sub">Mask phone, email, PAN &amp; card numbers before cloud API calls</div>
+              </div>
+            </div>
+            <button type="button" class="switch ${Store.state.settings.piiMasking !== false ? 'on' : ''}" onclick="SettingsUI.togglePiiMasking()"></button>
+          </div>
+
           <button type="button" class="gem-set-row gem-set-row-tall" onclick="SettingsUI.render('permissions')">
             <div class="gem-set-row-left">
               <i data-lucide="shield-check"></i>
@@ -2045,6 +2078,13 @@ const SettingsUI = {
     Store.save();
     this.render('device_controls');
     App.toast(`Auto-Persona: ${Store.state.settings.autoPersonaEnabled ? 'ON' : 'OFF'}`);
+  },
+
+  togglePiiMasking() {
+    Store.state.settings.piiMasking = Store.state.settings.piiMasking === false ? true : false;
+    Store.save();
+    this.render('device_controls');
+    App.toast(`🛡️ PII Auto-Masking: ${Store.state.settings.piiMasking ? 'ON' : 'OFF'}`);
   },
 
   toggleHaptics() {
@@ -2847,7 +2887,7 @@ const SettingsUI = {
           <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px">
             <div>
               <div style="font-size:15.5px;font-weight:600">६-टप्पे थेट तपासणी</div>
-              <div style="font-size:12px;color:var(--text-secondary)">Lavanya AI v87 Live Health Check</div>
+              <div style="font-size:12px;color:var(--text-secondary)">Lavanya AI v89 Live Health Check</div>
             </div>
             <button type="button" class="btn btn-secondary btn-sm" onclick="SettingsUI.refreshV83Diagnostics()">Refresh</button>
           </div>
@@ -2864,7 +2904,7 @@ const SettingsUI = {
         <div class="card">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">
             <div style="font-size:17px;font-weight:600">Lavanya AI</div>
-            <span class="v83-diag-badge ok">v87</span>
+            <span class="v83-diag-badge ok">v89</span>
           </div>
           <div style="font-size:13.5px;color:var(--text-secondary);line-height:1.6">
             Personal, minimalist AMOLED Android AI workspace. Zero tracking and zero third-party backend servers — your API keys, personal memory, notebooks, and chat history stay strictly encrypted on your own device.
@@ -2873,7 +2913,7 @@ const SettingsUI = {
         <div class="gem-set-group">
           <div class="gem-set-row" style="cursor:default">
             <span class="gem-row-title">Build version</span>
-            <span class="gem-set-val">v87 (Gemini UI Edition)</span>
+            <span class="gem-set-val">v89 (Fast Engine & Guardrails)</span>
           </div>
           <div class="gem-set-row" style="cursor:default">
             <span class="gem-row-title">Encryption</span>
@@ -2890,7 +2930,7 @@ const SettingsUI = {
       <div class="page-scroll gem-set-scroll">
         <div class="card">
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
-            <div style="font-size:16px;font-weight:600">What's new in v87</div>
+            <div style="font-size:16px;font-weight:600">What's new in v89</div>
             <span class="v83-diag-badge ok">Latest</span>
           </div>
           <ul style="margin:0;padding-left:18px;font-size:13.5px;color:var(--text-secondary);line-height:1.7">
@@ -2899,6 +2939,8 @@ const SettingsUI = {
             <li><strong>Usage limits &amp; API Key Vault:</strong> Auto-detect provider/tier from pasted key, dedicated API Key Password lock, and token/cost meters.</li>
             <li><strong>Voice &amp; Languages:</strong> Interactive Voice Picker with live audio preview, Live Captions, Barge-in toggle, Guided Vision &amp; Marathi/Indian languages.</li>
             <li><strong>Instructions &amp; Memory Summary:</strong> Itemized instructions list with <code>⋮</code> menu and floating memory bar.</li>
+            <li><strong>v89 Engine Upgrades:</strong> Block-level frozen streaming with <code>requestAnimationFrame</code> (lag-free + copy while streaming), background Rolling Summarization for long chats (6-message chunked eviction), and XML <code>&lt;retrieved_data&gt;</code> RAG isolation + PII Auto-Masking Guardrails.</li>
+            <li><strong>v88 Stability Fixes:</strong> API Key Password PBKDF2 fix, IndexedDB chat media hydration, apostrophe-safe Copy/Read, and native APK Service Worker cleanup.</li>
           </ul>
         </div>
         <a class="btn btn-secondary btn-block" href="https://github.com/raj123sachin-arch/My---gemini/actions" target="_blank" rel="noopener noreferrer" style="text-decoration:none;text-align:center">

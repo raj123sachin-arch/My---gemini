@@ -476,6 +476,41 @@ const ChatUI = {
     }
   },
 
+  _mediaDataUrlCache: {},
+
+  async _getMediaImageUrl(mediaId) {
+    if (!mediaId) return '';
+    if (this._mediaDataUrlCache[mediaId]) return this._mediaDataUrlCache[mediaId];
+    try {
+      const rec = await MediaDB.get('media', mediaId);
+      if (rec && rec.dataUrl) {
+        this._mediaDataUrlCache[mediaId] = rec.dataUrl;
+        return rec.dataUrl;
+      }
+    } catch (_) {}
+    return '';
+  },
+
+  async openChatImageLightbox(mediaId, fallbackSrc = '') {
+    const src = (mediaId ? await this._getMediaImageUrl(mediaId) : '') || fallbackSrc;
+    if (!src) return App.toast('इमेज लोकल कॅशमध्ये सापडली नाही.');
+    if (typeof StudioUI !== 'undefined' && StudioUI.openLightbox) {
+      StudioUI.openLightbox(mediaId || '', src);
+    }
+  },
+
+  async downloadChatImage(mediaId, filename = 'lavanya-ai-image.png', fallbackSrc = '') {
+    const src = (mediaId ? await this._getMediaImageUrl(mediaId) : '') || fallbackSrc;
+    if (!src) return App.toast('इमेज लोकल कॅशमध्ये सापडली नाही.');
+    const a = document.createElement('a');
+    a.href = src;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    App.toast(`Downloading ${filename}`);
+  },
+
   _hydrateChatMedia() {
     const els = document.querySelectorAll('[data-media-blob-id]');
     els.forEach((el) => {
@@ -487,6 +522,16 @@ const ChatUI = {
         if (el.tagName === 'VIDEO' || el.tagName === 'AUDIO') {
           el.src = url;
         }
+      });
+    });
+
+    const imgEls = document.querySelectorAll('img[data-media-id]');
+    imgEls.forEach((img) => {
+      const mid = img.getAttribute('data-media-id');
+      if (!mid || img.dataset.hydratedImg === mid) return;
+      img.dataset.hydratedImg = mid;
+      this._getMediaImageUrl(mid).then((dataUrl) => {
+        if (dataUrl) img.src = dataUrl;
       });
     });
   },
@@ -1996,10 +2041,15 @@ const ChatUI = {
     if (m.role === 'user') {
       const atts = (m.attachments || []).length > 0
         ? `<div class="msg-attachments">
-            ${m.attachments.map((a) => a.kind === 'image' && a.previewUrl
-              ? `<img class="att-thumb" loading="lazy" decoding="async" src="${a.previewUrl}" alt="${MD.escapeHtml(a.name)}">`
-              : `<span class="att-file-badge"><i data-lucide="file-text" style="width:14px;height:14px"></i>${MD.escapeHtml(a.name)}</span>`
-            ).join('')}
+            ${m.attachments.map((a) => {
+              if (a.kind === 'image' && (a.mediaId || a.previewUrl)) {
+                const cached = a.mediaId ? (this._mediaDataUrlCache[a.mediaId] || '') : '';
+                const initSrc = cached || a.previewUrl || '';
+                const midAttr = a.mediaId ? `data-media-id="${MD.escapeHtml(a.mediaId)}"` : '';
+                return `<img class="att-thumb" loading="lazy" decoding="async" ${midAttr} ${initSrc ? `src="${initSrc}"` : ''} alt="${MD.escapeHtml(a.name)}" onclick="ChatUI.openChatImageLightbox('${MD.escapeHtml(a.mediaId || '')}', this.src)">`;
+              }
+              return `<span class="att-file-badge"><i data-lucide="file-text" style="width:14px;height:14px"></i>${MD.escapeHtml(a.name)}</span>`;
+            }).join('')}
           </div>`
         : '';
 
@@ -2036,14 +2086,17 @@ const ChatUI = {
 
     const msgId = m.id || `msg_${idx}`;
     const isStreamingThis = this.isGenerating && this.streamingMsgId === msgId;
-    const imgHtml = m.imageDataUrl
+    const hasAiImg = Boolean(m.mediaId || m.imageDataUrl);
+    const cachedAiSrc = m.mediaId ? (this._mediaDataUrlCache[m.mediaId] || '') : '';
+    const initAiSrc = cachedAiSrc || m.imageDataUrl || '';
+    const imgHtml = hasAiImg
       ? `<div class="ai-img-wrap" style="margin-top:8px">
-           <img class="ai-generated-img" loading="lazy" decoding="async" src="${m.imageDataUrl}" alt="Generated image" onclick="StudioUI.openLightbox('${m.mediaId || ''}', this.src)">
+           <img class="ai-generated-img" loading="lazy" decoding="async" ${m.mediaId ? `data-media-id="${MD.escapeHtml(m.mediaId)}"` : ''} ${initAiSrc ? `src="${initAiSrc}"` : ''} alt="Generated image" onclick="ChatUI.openChatImageLightbox('${MD.escapeHtml(m.mediaId || '')}', this.src)">
            <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">
-             <a class="btn btn-primary btn-sm" style="text-decoration:none" href="${m.imageDataUrl}" download="lavanya-ai-image-${msgId}.png">
+             <button type="button" class="btn btn-primary btn-sm" onclick="ChatUI.downloadChatImage('${MD.escapeHtml(m.mediaId || '')}', 'lavanya-ai-image-${msgId}.png')">
                <i data-lucide="download" style="width:14px;height:14px"></i> Download Image
-             </a>
-             <button type="button" class="btn btn-secondary btn-sm" onclick="StudioUI.openLightbox('${m.mediaId || ''}', '${m.imageDataUrl}')">
+             </button>
+             <button type="button" class="btn btn-secondary btn-sm" onclick="ChatUI.openChatImageLightbox('${MD.escapeHtml(m.mediaId || '')}')">
                <i data-lucide="maximize-2" style="width:14px;height:14px"></i> Full View
              </button>
            </div>
@@ -2159,10 +2212,136 @@ const ChatUI = {
     </svg>`;
   },
 
+  _splitSafeStreamBlocks(fullText) {
+    const raw = String(fullText || '');
+    if (!raw) return { frozen: [], active: '' };
+    const lines = raw.split('\n');
+    const blocks = [];
+    let current = [];
+    let inFence = false;
+
+    for (let i = 0; i < lines.length; i++) {
+      const ln = lines[i];
+      const trimmed = ln.trim();
+      if (/^```/.test(trimmed)) {
+        inFence = !inFence;
+        current.push(ln);
+        continue;
+      }
+      if (!inFence && trimmed === '' && current.length > 0) {
+        blocks.push(current.join('\n'));
+        current = [];
+      } else {
+        current.push(ln);
+      }
+    }
+    const trailing = current.join('\n');
+    if (inFence) {
+      // Unclosed code fence must stay in active block so it never splits mid-code
+      return { frozen: blocks, active: trailing };
+    }
+    if (trailing.trim()) {
+      return { frozen: blocks, active: trailing };
+    }
+    if (blocks.length > 0) {
+      const last = blocks.pop();
+      return { frozen: blocks, active: last };
+    }
+    return { frozen: [], active: '' };
+  },
+
+  _paintStreamBlocks(bodyEl, fullText) {
+    if (!bodyEl) return;
+    const { frozen, active } = this._splitSafeStreamBlocks(fullText);
+
+    let frozenWrap = bodyEl.querySelector(':scope > .stream-frozen-wrap');
+    let activeWrap = bodyEl.querySelector(':scope > .stream-active-wrap');
+    if (!frozenWrap || !activeWrap) {
+      bodyEl.innerHTML = '<div class="stream-frozen-wrap"></div><div class="stream-active-wrap"></div>';
+      frozenWrap = bodyEl.querySelector(':scope > .stream-frozen-wrap');
+      activeWrap = bodyEl.querySelector(':scope > .stream-active-wrap');
+      bodyEl.dataset.frozenCount = '0';
+    }
+
+    const prevFrozen = parseInt(bodyEl.dataset.frozenCount || '0', 10) || 0;
+    if (frozen.length < prevFrozen) {
+      // Text shrank/reset (e.g. fallback retry) -> rebuild frozen cleanly
+      frozenWrap.innerHTML = '';
+      for (let i = 0; i < frozen.length; i++) {
+        const div = document.createElement('div');
+        div.className = 'stream-block-frozen';
+        div.innerHTML = MD.render(frozen[i]);
+        frozenWrap.appendChild(div);
+      }
+      bodyEl.dataset.frozenCount = String(frozen.length);
+    } else if (frozen.length > prevFrozen) {
+      for (let i = prevFrozen; i < frozen.length; i++) {
+        const div = document.createElement('div');
+        div.className = 'stream-block-frozen';
+        div.innerHTML = MD.render(frozen[i]);
+        frozenWrap.appendChild(div);
+      }
+      bodyEl.dataset.frozenCount = String(frozen.length);
+    }
+
+    // Active block: avoid expensive highlight/full-doc re-render; render only trailing block
+    const isUnclosedFence = ((active.match(/```/g) || []).length % 2) === 1;
+    if (isUnclosedFence) {
+      activeWrap.innerHTML = `<pre class="stream-raw-code"><code>${MD.escapeHtml(active)}</code></pre><span class="stream-cursor"></span>`;
+    } else {
+      activeWrap.innerHTML = `${this._renderStreamingHtml(active)}<span class="stream-cursor"></span>`;
+    }
+  },
+
   _renderStreamingHtml(fullText) {
     const html = MD.render(fullText || '');
     // Softly fade-in the latest trailing word inside the final text node without disturbing tags/blocks
     return html.replace(/([^<>\s]+)(\s*<\/(?:p|li|strong|em|h\d)>)\s*$/i, '<span class="stream-word-in">$1</span>$2');
+  },
+
+  _summaryInFlight: {},
+
+  async _maybeUpdateRollingSummary(chat, evictedMessages = []) {
+    try {
+      if (!chat || this.isTempChat || !Array.isArray(evictedMessages)) return;
+      const alreadyDone = Number(chat.summarizedCount || 0);
+      const pendingNew = evictedMessages.slice(alreadyDone);
+      // Chunked Eviction: only summarize in batches of >= 6 evicted messages to avoid thrashing & preserve cache
+      if (pendingNew.length < 6) return;
+      if (this._summaryInFlight[chat.id]) return;
+      if (typeof GeminiAPI === 'undefined' || GeminiAPI.getOrderedKeys().length === 0) return;
+
+      this._summaryInFlight[chat.id] = true;
+      const compactTurns = pendingNew
+        .map((m) => `${m.role === 'user' ? 'User' : 'AI'}: ${String(m.text || '').slice(0, 320)}`)
+        .join('\n');
+
+      const summaryPrompt = `Update the running conversation summary concisely in under 140 words (match the conversation language).
+Preserve exact names, numbers, technical terms, decisions, and user constraints; remove small talk.
+
+PREVIOUS SUMMARY:
+${chat.rollingSummary || 'None'}
+
+NEW OLDER TURNS TO MERGE:
+${compactTurns}`;
+
+      const updated = await GeminiAPI.generateContent({
+        contents: [{ role: 'user', parts: [{ text: summaryPrompt }] }],
+        systemInstruction: 'You are a concise, factual conversation summarizer. Output ONLY the updated bullet-point summary.',
+        presetOverride: 'hydrogen',
+        useSearch: false
+      });
+
+      if (updated && updated.trim().length > 12) {
+        chat.rollingSummary = updated.trim();
+        chat.summarizedCount = evictedMessages.length;
+        Store.save({ skipCloudSync: true });
+      }
+    } catch (_) {
+      // Background summary is strictly non-fatal
+    } finally {
+      if (chat?.id) delete this._summaryInFlight[chat.id];
+    }
   },
 
   rateMsg(idx, vote) {
@@ -2482,7 +2661,7 @@ ${prevText}` }] }],
 
     // Preserve previous response(s) as switchable drafts (< 1 / 2 >)
     let prevDrafts = [];
-    if (oldAiMsg && oldAiMsg.role === 'model' && (oldAiMsg.text || oldAiMsg.imageDataUrl)) {
+    if (oldAiMsg && oldAiMsg.role === 'model' && (oldAiMsg.text || oldAiMsg.mediaId || oldAiMsg.imageDataUrl)) {
       if (Array.isArray(oldAiMsg.drafts) && oldAiMsg.drafts.length > 0) {
         prevDrafts = oldAiMsg.drafts.map((d) => ({ ...d }));
         const curIdx = typeof oldAiMsg.draftIndex === 'number' ? oldAiMsg.draftIndex : (prevDrafts.length - 1);
@@ -2651,7 +2830,7 @@ ${prevText}` }] }],
     menu.style.left = 'auto';
 
     menu.innerHTML = `
-      <button class="dropdown-item" onclick="ChatUI.copyMsg('${encodeURIComponent(msg.text || '')}')">
+      <button class="dropdown-item" onclick="ChatUI.copyMsgByIdx(${idx})">
         <i data-lucide="copy"></i><span>Copy</span>
       </button>
       <button class="dropdown-item" onclick="ChatUI.startEditMessage(${idx})">
@@ -4103,10 +4282,9 @@ ${prevText}` }] }],
 
     let finalReply = '';
     try {
-      const history = chat.messages.slice(-14, -2).map((m) => ({
-        role: m.role === 'user' ? 'user' : 'model',
-        parts: [{ text: m.text || '(voice)' }]
-      }));
+      const history = typeof GeminiAPI.buildSlidingHistory === 'function'
+        ? GeminiAPI.buildSlidingHistory(chat.messages.slice(0, -2), 3000, 12)
+        : chat.messages.slice(-12, -2).map((m) => ({ role: m.role === 'user' ? 'user' : 'model', parts: [{ text: m.text || '(voice)' }] }));
 
       const audioPrompt = opts.isLiveVoice
         ? 'Listen carefully to the user audio (which may be in Marathi, Hindi, English, or mixed). Reply naturally, clearly, and concisely in the exact language the user spoke, suitable for speaking aloud.'
@@ -4135,16 +4313,14 @@ ${prevText}` }] }],
         extraSystem += 'VOICE CONVERSATION MODE: Keep answers natural, warm, and conversational (2-5 crisp sentences unless user asks for full detail). Avoid tables or raw markdown symbols.\n\n';
       }
 
-      let lastPaint = 0;
-      let pendingTimer = null;
+      let rafId = null;
       const paintStream = () => {
-        pendingTimer = null;
-        lastPaint = Date.now();
+        rafId = null;
         const bodyEl = document.getElementById(`stream-body-${aiMsg.id}`);
         if (bodyEl) {
           const feed = document.getElementById('chat-feed');
           const nearBottom = !feed || (feed.scrollHeight - feed.scrollTop - feed.clientHeight < 140);
-          bodyEl.innerHTML = `${MD.render(aiMsg.text)}<span class="stream-cursor"></span>`;
+          this._paintStreamBlocks(bodyEl, aiMsg.text);
           if (feed && nearBottom) feed.scrollTop = feed.scrollHeight;
         }
         if (typeof opts.onStream === 'function') opts.onStream(aiMsg.text);
@@ -4152,12 +4328,8 @@ ${prevText}` }] }],
 
       const onChunk = (partialText) => {
         aiMsg.text = partialText;
-        const now = Date.now();
-        if (now - lastPaint >= 45) {
-          if (pendingTimer) { clearTimeout(pendingTimer); pendingTimer = null; }
-          paintStream();
-        } else if (!pendingTimer) {
-          pendingTimer = setTimeout(paintStream, 45 - (now - lastPaint));
+        if (!rafId) {
+          rafId = requestAnimationFrame(paintStream);
         }
       };
 
@@ -4472,7 +4644,8 @@ USER MESSAGE: ${userText}`;
       if (a.kind === 'image') {
         const mediaId = Store.uid('img');
         await MediaDB.put('media', { id: mediaId, name: a.name, dataUrl: a.dataUrl, createdAt: Date.now(), source: 'upload' });
-        msgAttMeta.push({ name: a.name, kind: 'image', mediaId, previewUrl: a.dataUrl });
+        this._mediaDataUrlCache[mediaId] = a.dataUrl;
+        msgAttMeta.push({ name: a.name, kind: 'image', mediaId });
       } else {
         msgAttMeta.push({ name: a.name, kind: a.kind });
       }
@@ -4556,11 +4729,11 @@ USER MESSAGE: ${userText}`;
             aspectRatio: this._imgStudioAspect || '1:1',
             mediaId
           };
+          this._mediaDataUrlCache[mediaId] = converted.dataUrl;
           chat.messages.push({
             id: Store.uid('m'),
             role: 'model',
             text: imgRes.caption || `Generated image${styleObj ? ` (**${styleObj.name}**)` : ''}: **${cleanImgPrompt || styleObj?.name || 'Custom artwork'}**`,
-            imageDataUrl: converted.dataUrl,
             mediaId,
             toolsUsed: ['@ImageGen'],
             modelLabel: 'Lavanya Image',
@@ -4664,11 +4837,24 @@ USER MESSAGE: ${userText}`;
         aiMsg.toolsUsed = [musRes.model];
         App.notify('Music Ready', cleanMusPrompt.slice(0, 80) || 'Your AI music track is ready', 'responses');
       } else {
-        // Branch 2: Standard / Gem / Guided Learning Multimodal Chat
-        const history = chat.messages.slice(-14, -1).map((m) => ({
-          role: m.role === 'user' ? 'user' : 'model',
-          parts: [{ text: m.text || '(attachment)' }]
-        }));
+        // Branch 2: Standard / Gem / Guided Learning Multimodal Chat (Hybrid Sliding Window + Rolling Summary)
+        const hybridCtx = typeof GeminiAPI.buildHybridContext === 'function'
+          ? GeminiAPI.buildHybridContext(chat, chat.messages.slice(0, -1), 4500, 16)
+          : { history: chat.messages.slice(-14, -1).map((m) => ({ role: m.role === 'user' ? 'user' : 'model', parts: [{ text: m.text || '(attachment)' }] })), summaryBlock: '', evictedMessages: [] };
+        const history = hybridCtx.history;
+
+        // Optional PII Masking Guardrail before sending text to cloud LLM (skipped for @Phone/@Gmail tool turns)
+        const skipPiiTools = (preToolPlan.forced || []).some((id) => id === 'phone' || id === 'gmail');
+        let piiVault = null;
+        let outboundText = text;
+        if (text && !skipPiiTools && typeof PrivacyGuard !== 'undefined' && PrivacyGuard.isPiiMaskingEnabled()) {
+          const masked = PrivacyGuard.maskPII(text);
+          if (masked.count > 0) {
+            outboundText = masked.safeText;
+            piiVault = masked.vault;
+            App.toast(`🛡️ ${masked.count} खाजगी तपशील (PII) सुरक्षित लपवला`, 2400);
+          }
+        }
 
         const userParts = [];
         for (const a of attCopies) {
@@ -4700,10 +4886,13 @@ USER MESSAGE: ${userText}`;
           const gemFileParts = await this._collectGemFileParts(chat.gemId);
           if (gemFileParts.length > 0) userParts.unshift(...gemFileParts);
         }
-        if (text) userParts.push({ text });
+        if (outboundText) userParts.push({ text: outboundText });
         history.push({ role: 'user', parts: userParts });
 
         let extraSystem = '';
+        if (hybridCtx.summaryBlock) {
+          extraSystem += `${hybridCtx.summaryBlock}\n\n`;
+        }
         if (chat.gemId) {
           const gem = Store.state.gems.find((g) => g.id === chat.gemId);
           if (gem) extraSystem += `ACTIVE GEM (${gem.name}):\n${gem.instructions}\n\n`;
@@ -4755,17 +4944,15 @@ Supported types: "bar", "line", "pie", "doughnut". Keep labels concise and numbe
         this.abortController = new AbortController();
         this.render();
 
-        let lastPaint = 0;
-        let pendingTimer = null;
+        let streamRafId = null;
         const paintStream = () => {
-          pendingTimer = null;
-          lastPaint = Date.now();
+          streamRafId = null;
           if (aiMsg.text && aiMsg.text.trim()) {
             this._clearLiveThought(aiMsg.id);
           }
           const bodyEl = document.getElementById(`stream-body-${aiMsg.id}`);
           if (!bodyEl) return;
-          bodyEl.innerHTML = `${this._renderStreamingHtml(aiMsg.text)}<span class="stream-cursor"></span>`;
+          this._paintStreamBlocks(bodyEl, aiMsg.text);
           if (!this._userScrolledUp) {
             this._scrollFeedNow(userMsgId, true);
           }
@@ -4777,13 +4964,11 @@ Supported types: "bar", "line", "pie", "doughnut". Keep labels concise and numbe
         };
 
         const onChunk = (partialText) => {
-          aiMsg.text = partialText;
-          const now = Date.now();
-          if (now - lastPaint >= 45) {
-            if (pendingTimer) { clearTimeout(pendingTimer); pendingTimer = null; }
-            paintStream();
-          } else if (!pendingTimer) {
-            pendingTimer = setTimeout(paintStream, 45 - (now - lastPaint));
+          aiMsg.text = (piiVault && typeof PrivacyGuard !== 'undefined')
+            ? PrivacyGuard.unmaskPII(partialText, piiVault)
+            : partialText;
+          if (!streamRafId) {
+            streamRafId = requestAnimationFrame(paintStream);
           }
         };
 
@@ -4853,7 +5038,7 @@ Supported types: "bar", "line", "pie", "doughnut". Keep labels concise and numbe
           if (plotImg && plotImg.dataUrl) {
             const mediaId = Store.uid('img');
             await MediaDB.put('media', { id: mediaId, name: 'Python Plot', dataUrl: plotImg.dataUrl, createdAt: Date.now(), source: 'generated' });
-            aiMsg.imageDataUrl = plotImg.dataUrl;
+            this._mediaDataUrlCache[mediaId] = plotImg.dataUrl;
             aiMsg.mediaId = mediaId;
           }
         } else if (toolPlan.mode === 'web_reader') {
@@ -4976,7 +5161,11 @@ Supported types: "bar", "line", "pie", "doughnut". Keep labels concise and numbe
               });
         }
 
-        if (pendingTimer) { clearTimeout(pendingTimer); pendingTimer = null; }
+        if (streamRafId) { cancelAnimationFrame(streamRafId); streamRafId = null; }
+        if (typeof PrivacyGuard !== 'undefined') {
+          if (piiVault) reply = PrivacyGuard.unmaskPII(reply, piiVault);
+          reply = PrivacyGuard.scrubOutputSecrets(reply);
+        }
         aiMsg.text = reply;
         if (councilUsage) {
           aiMsg.usage = councilUsage;
@@ -4996,10 +5185,13 @@ Supported types: "bar", "line", "pie", "doughnut". Keep labels concise and numbe
 
         App.haptic([12, 30, 12]);
 
-        // Background Auto Long-Term Memory extraction & Smart Chat Title (skip during Temporary Chat!)
+        // Background Auto Long-Term Memory, Smart Chat Title & Rolling Summary (skip during Temporary Chat!)
         if (text && !this.isTempChat) {
           this._maybeAutoExtractMemory(text);
           this._maybeAutoGenerateTitle(chat, text, reply);
+          if (hybridCtx.evictedMessages && hybridCtx.evictedMessages.length > 0) {
+            this._maybeUpdateRollingSummary(chat, hybridCtx.evictedMessages);
+          }
         }
 
         // Auto-open Split-Screen Canvas if user explicitly requested Canvas or code/article in Canvas
