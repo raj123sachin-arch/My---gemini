@@ -3730,6 +3730,18 @@ const Voice = {
     }
   },
 
+  getVoices() {
+    if (!('speechSynthesis' in window) || typeof window.speechSynthesis.getVoices !== 'function') {
+      return [];
+    }
+    try {
+      const list = window.speechSynthesis.getVoices();
+      return Array.isArray(list) ? list : [];
+    } catch (_) {
+      return [];
+    }
+  },
+
   unlock() {
     if (!('speechSynthesis' in window)) return;
     try {

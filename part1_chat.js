@@ -4313,9 +4313,9 @@ ${prevText}` }] }],
         extraSystem += 'VOICE CONVERSATION MODE: Keep answers natural, warm, and conversational (2-5 crisp sentences unless user asks for full detail). Avoid tables or raw markdown symbols.\n\n';
       }
 
-      let rafId = null;
+      this._audioStreamRafId = null;
       const paintStream = () => {
-        rafId = null;
+        this._audioStreamRafId = null;
         const bodyEl = document.getElementById(`stream-body-${aiMsg.id}`);
         if (bodyEl) {
           const feed = document.getElementById('chat-feed');
@@ -4328,8 +4328,8 @@ ${prevText}` }] }],
 
       const onChunk = (partialText) => {
         aiMsg.text = partialText;
-        if (!rafId) {
-          rafId = requestAnimationFrame(paintStream);
+        if (!this._audioStreamRafId) {
+          this._audioStreamRafId = requestAnimationFrame(paintStream);
         }
       };
 
@@ -4345,7 +4345,7 @@ ${prevText}` }] }],
             systemInstruction: extraSystem
           });
 
-      if (pendingTimer) { clearTimeout(pendingTimer); pendingTimer = null; }
+      if (this._audioStreamRafId) { cancelAnimationFrame(this._audioStreamRafId); this._audioStreamRafId = null; }
       aiMsg.text = reply;
       finalReply = reply;
       if (typeof opts.onStream === 'function') opts.onStream(reply);
@@ -4367,6 +4367,7 @@ ${prevText}` }] }],
         if (typeof opts.onError === 'function') opts.onError(err.message);
       }
     } finally {
+      if (this._audioStreamRafId) { cancelAnimationFrame(this._audioStreamRafId); this._audioStreamRafId = null; }
       this._liveThoughtHeadline = '';
       if (this.streamingMsgId) {
         const curM = chat.messages.find((m) => m.id === this.streamingMsgId);
@@ -4944,9 +4945,9 @@ Supported types: "bar", "line", "pie", "doughnut". Keep labels concise and numbe
         this.abortController = new AbortController();
         this.render();
 
-        let streamRafId = null;
+        this._activeStreamRafId = null;
         const paintStream = () => {
-          streamRafId = null;
+          this._activeStreamRafId = null;
           if (aiMsg.text && aiMsg.text.trim()) {
             this._clearLiveThought(aiMsg.id);
           }
@@ -4967,8 +4968,8 @@ Supported types: "bar", "line", "pie", "doughnut". Keep labels concise and numbe
           aiMsg.text = (piiVault && typeof PrivacyGuard !== 'undefined')
             ? PrivacyGuard.unmaskPII(partialText, piiVault)
             : partialText;
-          if (!streamRafId) {
-            streamRafId = requestAnimationFrame(paintStream);
+          if (!this._activeStreamRafId) {
+            this._activeStreamRafId = requestAnimationFrame(paintStream);
           }
         };
 
@@ -5161,7 +5162,7 @@ Supported types: "bar", "line", "pie", "doughnut". Keep labels concise and numbe
               });
         }
 
-        if (streamRafId) { cancelAnimationFrame(streamRafId); streamRafId = null; }
+        if (this._activeStreamRafId) { cancelAnimationFrame(this._activeStreamRafId); this._activeStreamRafId = null; }
         if (typeof PrivacyGuard !== 'undefined') {
           if (piiVault) reply = PrivacyGuard.unmaskPII(reply, piiVault);
           reply = PrivacyGuard.scrubOutputSecrets(reply);
@@ -5239,6 +5240,7 @@ Supported types: "bar", "line", "pie", "doughnut". Keep labels concise and numbe
         }
       }
     } finally {
+      if (this._activeStreamRafId) { cancelAnimationFrame(this._activeStreamRafId); this._activeStreamRafId = null; }
       this._liveThoughtHeadline = '';
       if (this.streamingMsgId) {
         const curM = chat.messages.find((m) => m.id === this.streamingMsgId);

@@ -2887,7 +2887,7 @@ const SettingsUI = {
           <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px">
             <div>
               <div style="font-size:15.5px;font-weight:600">६-टप्पे थेट तपासणी</div>
-              <div style="font-size:12px;color:var(--text-secondary)">Lavanya AI v89 Live Health Check</div>
+              <div style="font-size:12px;color:var(--text-secondary)">Lavanya AI v89.1 Live Health Check</div>
             </div>
             <button type="button" class="btn btn-secondary btn-sm" onclick="SettingsUI.refreshV83Diagnostics()">Refresh</button>
           </div>
@@ -2904,7 +2904,7 @@ const SettingsUI = {
         <div class="card">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">
             <div style="font-size:17px;font-weight:600">Lavanya AI</div>
-            <span class="v83-diag-badge ok">v89</span>
+            <span class="v83-diag-badge ok">v89.1</span>
           </div>
           <div style="font-size:13.5px;color:var(--text-secondary);line-height:1.6">
             Personal, minimalist AMOLED Android AI workspace. Zero tracking and zero third-party backend servers — your API keys, personal memory, notebooks, and chat history stay strictly encrypted on your own device.
@@ -2913,7 +2913,7 @@ const SettingsUI = {
         <div class="gem-set-group">
           <div class="gem-set-row" style="cursor:default">
             <span class="gem-row-title">Build version</span>
-            <span class="gem-set-val">v89 (Fast Engine & Guardrails)</span>
+            <span class="gem-set-val">v89.1 (Hotfix + Verified)</span>
           </div>
           <div class="gem-set-row" style="cursor:default">
             <span class="gem-row-title">Encryption</span>
@@ -2930,7 +2930,7 @@ const SettingsUI = {
       <div class="page-scroll gem-set-scroll">
         <div class="card">
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
-            <div style="font-size:16px;font-weight:600">What's new in v89</div>
+            <div style="font-size:16px;font-weight:600">What's new in v89.1</div>
             <span class="v83-diag-badge ok">Latest</span>
           </div>
           <ul style="margin:0;padding-left:18px;font-size:13.5px;color:var(--text-secondary);line-height:1.7">
@@ -2939,6 +2939,7 @@ const SettingsUI = {
             <li><strong>Usage limits &amp; API Key Vault:</strong> Auto-detect provider/tier from pasted key, dedicated API Key Password lock, and token/cost meters.</li>
             <li><strong>Voice &amp; Languages:</strong> Interactive Voice Picker with live audio preview, Live Captions, Barge-in toggle, Guided Vision &amp; Marathi/Indian languages.</li>
             <li><strong>Instructions &amp; Memory Summary:</strong> Itemized instructions list with <code>⋮</code> menu and floating memory bar.</li>
+            <li><strong>v89.1 Hotfixes:</strong> Fixed Voice message <code>pendingTimer</code> crash + safe <code>requestAnimationFrame</code> abort cleanup, added missing <code>Voice.getVoices()</code> for Caption &amp; Speech settings, and enabled multi-turn conversation memory in Notebook Chat.</li>
             <li><strong>v89 Engine Upgrades:</strong> Block-level frozen streaming with <code>requestAnimationFrame</code> (lag-free + copy while streaming), background Rolling Summarization for long chats (6-message chunked eviction), and XML <code>&lt;retrieved_data&gt;</code> RAG isolation + PII Auto-Masking Guardrails.</li>
             <li><strong>v88 Stability Fixes:</strong> API Key Password PBKDF2 fix, IndexedDB chat media hydration, apostrophe-safe Copy/Read, and native APK Service Worker cleanup.</li>
           </ul>
