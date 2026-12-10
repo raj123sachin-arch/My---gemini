@@ -30,6 +30,7 @@ jobs:
         run: |
           npm run prepare:www
           rm -f www/build-android-apk.yml www/android-patch.js
+          rm -rf www/llama-native
 
       - name: Bundle Offline Vendor Libraries into www/vendor/ (Zero-CDN APK)
         run: |
@@ -796,6 +797,29 @@ jobs:
 
       - name: Patch MainActivity & LavanyaAlarmReceiver (Native Bridges)
         run: node android-patch.js
+
+      - name: Cache Prebuilt llama.cpp arm64-v8a Engine (b5200)
+        uses: actions/cache@v4
+        with:
+          path: llama-native/prebuilt/arm64-v8a/liblavanya_llama.so
+          key: lavanya-llama-arm64-b5200-${{ hashFiles('llama-native/CMakeLists.txt', 'llama-native/llama_jni.cpp') }}
+
+      - name: Build Native llama.cpp Offline Engine (arm64-v8a)
+        run: |
+          if [ -f "llama-native/build-llama.sh" ]; then
+            chmod +x llama-native/build-llama.sh
+            ./llama-native/build-llama.sh
+          else
+            echo "WARNING: llama-native/build-llama.sh not found in repo — skipping offline llama.cpp build."
+          fi
+
+      - name: Patch Native Offline LLM Bridge (window.AndroidLocalLLM)
+        run: |
+          if [ -f "llama-native/android-llm-patch.js" ]; then
+            node llama-native/android-llm-patch.js
+          else
+            echo "WARNING: llama-native/android-llm-patch.js not found — skipping AndroidLocalLLM bridge patch."
+          fi
 
       - name: Configure Auto-Version & Permanent Release Signing (GitHub Secrets)
         id: signing
