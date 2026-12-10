@@ -1,0 +1,17 @@
+# Add these 3 steps into .github/workflows/build-android-apk.yml
+# right AFTER "- name: Patch MainActivity & LavanyaAlarmReceiver (Native Bridges)"
+# (Keep exact 6-space indentation under steps:)
+
+      - name: Cache Prebuilt llama.cpp arm64-v8a Engine (b5200)
+        uses: actions/cache@v4
+        with:
+          path: llama-native/prebuilt/arm64-v8a/liblavanya_llama.so
+          key: lavanya-llama-arm64-b5200-${{ hashFiles('llama-native/CMakeLists.txt', 'llama-native/llama_jni.cpp') }}
+
+      - name: Build Native llama.cpp Offline Engine (arm64-v8a)
+        run: |
+          chmod +x llama-native/build-llama.sh
+          ./llama-native/build-llama.sh
+
+      - name: Patch Native Offline LLM Bridge (window.AndroidLocalLLM)
+        run: node llama-native/android-llm-patch.js
