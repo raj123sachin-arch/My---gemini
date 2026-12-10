@@ -725,7 +725,7 @@ const SettingsUI = {
     const { primaryKey, secondaryKey, activeSlot, autoFallback, modelAutoFallback, modelPreset, liveModel, thinkingLevel, openaiKey, openaiModel, anthropicKey, anthropicModel, openRouterKey, openRouterModel } = api;
     const activeChatPreset = GeminiAPI.resolvePreset(modelPreset).id;
     const activeLiveId = liveModel || 'gemini-3.8-live';
-    const activeThink = thinkingLevel || 'high';
+    const activeThink = thinkingLevel || 'auto';
     const tier = this._getTierInfo();
     const detected = Array.isArray(api.detectedModels) && api.detectedModels.length
       ? api.detectedModels
@@ -828,6 +828,7 @@ const SettingsUI = {
           <div class="field">
             <label>Thinking Level</label>
             <select id="acc-thinking-level" class="select">
+              <option value="auto" ${activeThink === 'auto' ? 'selected' : ''}>Auto — Smart (शिफारस)</option>
               <option value="low" ${activeThink === 'low' ? 'selected' : ''}>Low (Fastest)</option>
               <option value="medium" ${activeThink === 'medium' ? 'selected' : ''}>Medium</option>
               <option value="high" ${activeThink === 'high' ? 'selected' : ''}>High (Deep)</option>
@@ -932,7 +933,10 @@ const SettingsUI = {
     const liveSel = document.getElementById('acc-live-model')?.value;
     if (liveSel) Store.state.api.liveModel = liveSel;
     const thinkSel = document.getElementById('acc-thinking-level')?.value;
-    if (thinkSel) Store.state.api.thinkingLevel = thinkSel;
+    if (thinkSel) {
+      Store.state.api.thinkingLevel = thinkSel;
+      if (typeof GeminiAPI !== 'undefined') GeminiAPI._sessionThinkingOverride = null;
+    }
     const oaiModEl = document.getElementById('acc-openai-model');
     if (oaiModEl && oaiModEl.value.trim()) Store.state.api.openaiModel = oaiModEl.value.trim();
     const antModEl = document.getElementById('acc-anthropic-model');
@@ -3206,7 +3210,7 @@ const SettingsUI = {
           <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px">
             <div>
               <div style="font-size:15.5px;font-weight:600">७-टप्पे थेट तपासणी</div>
-              <div style="font-size:12px;color:var(--text-secondary)">Lavanya AI v90 Live Health Check</div>
+              <div style="font-size:12px;color:var(--text-secondary)">Lavanya AI v90.1 Live Health Check</div>
             </div>
             <button type="button" class="btn btn-secondary btn-sm" onclick="SettingsUI.refreshV83Diagnostics()">Refresh</button>
           </div>
@@ -3223,7 +3227,7 @@ const SettingsUI = {
         <div class="card">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">
             <div style="font-size:17px;font-weight:600">Lavanya AI</div>
-            <span class="v83-diag-badge ok">v90</span>
+            <span class="v83-diag-badge ok">v90.1</span>
           </div>
           <div style="font-size:13.5px;color:var(--text-secondary);line-height:1.6">
             Personal, minimalist AMOLED Android AI workspace. Zero tracking and zero third-party backend servers — your API keys, personal memory, notebooks, and chat history stay strictly encrypted on your own device.
@@ -3232,7 +3236,7 @@ const SettingsUI = {
         <div class="gem-set-group">
           <div class="gem-set-row" style="cursor:default">
             <span class="gem-row-title">Build version</span>
-            <span class="gem-set-val">v90 (Offline llama.cpp Bridge)</span>
+            <span class="gem-set-val">v90.1 (Smart Auto + Guardrails)</span>
           </div>
           <div class="gem-set-row" style="cursor:default">
             <span class="gem-row-title">Encryption</span>
@@ -3249,7 +3253,7 @@ const SettingsUI = {
       <div class="page-scroll gem-set-scroll">
         <div class="card">
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
-            <div style="font-size:16px;font-weight:600">What's new in v90</div>
+            <div style="font-size:16px;font-weight:600">What's new in v90.1</div>
             <span class="v83-diag-badge ok">Latest</span>
           </div>
           <ul style="margin:0;padding-left:18px;font-size:13.5px;color:var(--text-secondary);line-height:1.7">
@@ -3258,6 +3262,7 @@ const SettingsUI = {
             <li><strong>Usage limits &amp; API Key Vault:</strong> Auto-detect provider/tier from pasted key, dedicated API Key Password lock, and token/cost meters.</li>
             <li><strong>Voice &amp; Languages:</strong> Interactive Voice Picker with live audio preview, Live Captions, Barge-in toggle, Guided Vision &amp; Marathi/Indian languages.</li>
             <li><strong>Instructions &amp; Memory Summary:</strong> Itemized instructions list with <code>⋮</code> menu and floating memory bar.</li>
+            <li><strong>v90.1 Smart Controls:</strong> Added <strong>Auto Thinking</strong> (Low/Medium/High by question depth + per-chat manual override that resets on New Chat), clear <code>finishReason</code> early-stop warnings (<code>SAFETY</code> / <code>MAX_TOKENS</code> / <code>RECITATION</code>), and fast fresh-install defaults (<code>4 Hydrogen</code> + <code>Auto</code> + Search OFF while Deep Research &amp; <code>@Search</code> stay active).</li>
             <li><strong>v90 Offline Local AI (llama.cpp):</strong> Full <code>.gguf</code> offline model engine (<code>window.AndroidLocalLLM</code>), RAM OOM Guard, 1-tap HuggingFace Downloader + Custom URL + Local File Picker, Model Selector Offline Switch, Tokens/sec meter, and History-wide PII Masking.</li>
             <li><strong>v89.1 Hotfixes:</strong> Fixed Voice message <code>pendingTimer</code> crash + safe <code>requestAnimationFrame</code> abort cleanup, added missing <code>Voice.getVoices()</code> for Caption &amp; Speech settings, and enabled multi-turn conversation memory in Notebook Chat.</li>
             <li><strong>v89 Engine Upgrades:</strong> Block-level frozen streaming with <code>requestAnimationFrame</code> (lag-free + copy while streaming), background Rolling Summarization for long chats (6-message chunked eviction), and XML <code>&lt;retrieved_data&gt;</code> RAG isolation + PII Auto-Masking Guardrails.</li>

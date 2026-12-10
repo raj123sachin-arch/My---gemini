@@ -168,6 +168,7 @@ const ChatUI = {
     this._pendingStylePrompt = opts.stylePrompt || null;
     this._homeGreeting = null;
     this._visibleMsgLimit = 30;
+    if (typeof GeminiAPI !== 'undefined') GeminiAPI._sessionThinkingOverride = null;
     this.render();
     this.renderSidebarChats();
   },
@@ -182,6 +183,7 @@ const ChatUI = {
     this.pendingAttachments = [];
     this.editingMsgIdx = null;
     this._visibleMsgLimit = 30;
+    if (typeof GeminiAPI !== 'undefined') GeminiAPI._sessionThinkingOverride = null;
     this.activeToolMode = chat.mode || null;
     this._pendingGemId = chat.gemId || null;
     Store.save();
@@ -1229,7 +1231,7 @@ const ChatUI = {
     if (!pane) return;
 
     const preset = GeminiAPI.resolvePreset();
-    const thinkLvl = (Store.state.api.thinkingLevel || 'medium');
+    const thinkLvl = (typeof GeminiAPI !== 'undefined' && GeminiAPI.getEffectiveThinkingSetting) ? GeminiAPI.getEffectiveThinkingSetting() : (Store.state.api.thinkingLevel || 'auto');
     const thinkCap = thinkLvl.charAt(0).toUpperCase() + thinkLvl.slice(1);
     const isOR = Store.state.api.provider === 'openrouter';
     const pillTitle = isOR
@@ -1636,7 +1638,7 @@ const ChatUI = {
     pane.classList.toggle('is-temp-chat', Boolean(this.isTempChat));
 
     const preset = GeminiAPI.resolvePreset();
-    const thinkLvl = (Store.state.api.thinkingLevel || 'medium');
+    const thinkLvl = (typeof GeminiAPI !== 'undefined' && GeminiAPI.getEffectiveThinkingSetting) ? GeminiAPI.getEffectiveThinkingSetting() : (Store.state.api.thinkingLevel || 'auto');
     const thinkCap = thinkLvl.charAt(0).toUpperCase() + thinkLvl.slice(1);
     const isOR = Store.state.api.provider === 'openrouter';
     const isLocal = Store.state.api.provider === 'local_gguf';
@@ -2967,14 +2969,17 @@ ${prevText}` }] }],
 
     const activePreset = GeminiAPI.resolvePreset();
     const curPreset = activePreset.id;
-    const curThink = String(Store.state.api.thinkingLevel || 'high').toLowerCase();
+    const curThink = (typeof GeminiAPI !== 'undefined' && GeminiAPI.getEffectiveThinkingSetting)
+      ? GeminiAPI.getEffectiveThinkingSetting()
+      : String(Store.state.api.thinkingLevel || 'auto').toLowerCase();
     const levelDefs = [
+      { id: 'auto', lbl: 'Auto (Smart)' },
       { id: 'low', lbl: 'Low' },
       { id: 'medium', lbl: 'Medium' },
       { id: 'high', lbl: 'High' },
       { id: 'xhigh', lbl: 'XHigh' }
     ];
-    const curThinkLbl = (levelDefs.find((lv) => lv.id === curThink) || levelDefs[2]).lbl;
+    const curThinkLbl = (levelDefs.find((lv) => lv.id === curThink) || levelDefs[0]).lbl;
 
     const freeTierLocked = typeof GeminiAPI !== 'undefined' && GeminiAPI.isFreeTierLocked();
     const presetRows = Object.values(MODEL_PRESETS).map((p) => {
@@ -3102,10 +3107,30 @@ ${prevText}` }] }],
 
   selectThinkingLevel(lvl, e = null) {
     if (e) e.stopPropagation();
-    Store.state.api.thinkingLevel = lvl;
-    Store.save();
-    App.closeAllSheets();
-    this.render();
+    const cleanLvl = String(lvl || 'auto').toLowerCase();
+    if (cleanLvl === 'auto') {
+      Store.state.api.thinkingLevel = 'auto';
+      if (typeof GeminiAPI !== 'undefined') GeminiAPI._sessionThinkingOverride = null;
+      Store.save();
+      App.closeAllSheets();
+      this.render();
+      App.toast('🧠 Thinking: Auto (प्रश्नानुसार Low / Medium / High)', 2400);
+      return;
+    }
+    const baseDefault = String(Store.state.api.thinkingLevel || 'auto').toLowerCase();
+    if (baseDefault === 'auto' && typeof GeminiAPI !== 'undefined') {
+      GeminiAPI._sessionThinkingOverride = cleanLvl;
+      App.closeAllSheets();
+      this.render();
+      const cap = cleanLvl.charAt(0).toUpperCase() + cleanLvl.slice(1);
+      App.toast(`🧠 या चॅटसाठी Thinking: ${cap} (New Chat वर पुन्हा Auto होईल)`, 2800);
+    } else {
+      Store.state.api.thinkingLevel = cleanLvl;
+      if (typeof GeminiAPI !== 'undefined') GeminiAPI._sessionThinkingOverride = null;
+      Store.save();
+      App.closeAllSheets();
+      this.render();
+    }
   },
 
   /* ---------- Exact 7-Item Three-Dots Chat Options Menu ---------- */

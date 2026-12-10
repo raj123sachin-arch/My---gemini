@@ -117,12 +117,12 @@ function createDefaultState() {
       activeSlot: 'primary',
       autoFallback: true,
       modelAutoFallback: true,
-      modelPreset: 'neon', // neon | carbon | argon | hydrogen
+      modelPreset: 'hydrogen', // hydrogen | neon | argon | carbon
       keyTier: 'unknown', // 'unknown' | 'free' | 'paid'
       detectedModels: [],
       keyVaultLock: { enabled: false, hash: '' },
       liveModel: 'gemini-3.8-live', // Real-time Voice & Camera Live API model
-      thinkingLevel: 'high', // low | medium | high | xhigh
+      thinkingLevel: 'auto', // auto | low | medium | high | xhigh
       openRouterKey: '',
       openRouterModel: 'openrouter/free',
       openRouterModelName: 'Auto Free Router',
@@ -144,7 +144,7 @@ function createDefaultState() {
       haptics: true,
       pinLock: { enabled: false, hash: '', failedAttempts: 0, lockoutUntil: 0 },
       phoneContacts: [],
-      googleSearchEnabled: true,
+      googleSearchEnabled: false,
       memoryEnabled: true,
       autoExtractMemory: true,
       autoSaveChats: true,
@@ -2048,10 +2048,56 @@ ${savedSummary}`
     return this.lastUsage;
   },
 
-  getThinkingLevelForModel(model) {
-    const raw = String(Store.state.api.thinkingLevel || 'high').toUpperCase();
-    const valid = ['LOW', 'MEDIUM', 'HIGH', 'XHIGH'];
-    let lvl = valid.includes(raw) ? raw : 'HIGH';
+  _sessionThinkingOverride: null,
+
+  getEffectiveThinkingSetting() {
+    return String(this._sessionThinkingOverride || Store.state.api.thinkingLevel || 'auto').toLowerCase();
+  },
+
+  resolveAutoThinking(contents = null, systemStr = '') {
+    try {
+      if (Array.isArray(contents) && contents.length > 0 && this.isSimpleFastQuery(contents)) {
+        return { level: 'LOW', noIncludeThoughts: true };
+      }
+      const sys = String(systemStr || '');
+      if (/(DEEP RESEARCH MODE|CODE EXECUTION MODE|CANVAS MODE)/i.test(sys)) {
+        return { level: 'HIGH', noIncludeThoughts: false };
+      }
+      const last = Array.isArray(contents) && contents.length > 0 ? contents[contents.length - 1] : null;
+      const parts = Array.isArray(last?.parts) ? last.parts : [];
+      if (parts.some((p) => p && (p.inlineData || p.fileData))) {
+        return { level: 'HIGH', noIncludeThoughts: false };
+      }
+      const txt = parts
+        .filter((p) => typeof p?.text === 'string')
+        .map((p) => p.text)
+        .join(' ')
+        .trim();
+      if (!txt) return { level: 'LOW', noIncludeThoughts: true };
+      if (txt.length >= 260 || txt.includes('```')) {
+        return { level: 'HIGH', noIncludeThoughts: false };
+      }
+      const deepEn = /\b(architecture|debug|optimize|compare|analyze|analysis|proof|algorithm|calculate|audit|step[- ]by[- ]step|deep\s*dive|design|error|exception|stack\s*trace|refactor|sql|python|javascript|kotlin|java|c\+\+|circuit|formula|strategy|trade[- ]?off|budget|invest|tax)\b/i;
+      const deepMr = /(आर्किटेक्चर|तुलना|विश्लेषण|सखोल|गणित|तपासणी|डिझाईन|कोड|बग|दुरुस्त|धोरण|नियोजन|पडताळणी|सूत्र|तडजोड|गुंतवणूक)/i;
+      if (deepEn.test(txt) || deepMr.test(txt)) {
+        return { level: 'HIGH', noIncludeThoughts: false };
+      }
+      return { level: 'MEDIUM', noIncludeThoughts: false };
+    } catch (_) {
+      return { level: 'MEDIUM', noIncludeThoughts: false };
+    }
+  },
+
+  getThinkingLevelForModel(model, contents = null, systemStr = '') {
+    const setting = this.getEffectiveThinkingSetting();
+    let lvl = 'MEDIUM';
+    if (setting === 'auto') {
+      lvl = this.resolveAutoThinking(contents, systemStr).level;
+    } else {
+      const upper = setting.toUpperCase();
+      const valid = ['LOW', 'MEDIUM', 'HIGH', 'XHIGH'];
+      lvl = valid.includes(upper) ? upper : 'MEDIUM';
+    }
     // Carbon & Argon cap at HIGH (only Neon & Hydrogen support XHIGH)
     if (lvl === 'XHIGH' && (model === 'gemini-4-carbon' || model === 'gemini-4-argon')) {
       lvl = 'HIGH';
@@ -2059,11 +2105,33 @@ ${savedSummary}`
     return lvl;
   },
 
-  getThinkingBudget() {
-    const lvl = Store.state.api.thinkingLevel || 'medium';
-    if (lvl === 'low') return 1024;
-    if (lvl === 'high' || lvl === 'xhigh') return 8192;
+  getThinkingBudget(contents = null, systemStr = '') {
+    const setting = this.getEffectiveThinkingSetting();
+    const resolved = setting === 'auto'
+      ? this.resolveAutoThinking(contents, systemStr).level.toLowerCase()
+      : setting;
+    if (resolved === 'low') return 1024;
+    if (resolved === 'high' || resolved === 'xhigh') return 8192;
     return 4096;
+  },
+
+  _formatFinishWarning(finishReason = '', blockReason = '') {
+    const br = String(blockReason || '').toUpperCase().trim();
+    const fr = String(finishReason || '').toUpperCase().trim();
+    if (br && br !== 'BLOCK_REASON_UNSPECIFIED') {
+      return `\n\n> ⚠️ **विनंती रोखली गेली (${br}):** सुरक्षा नियमांमुळे सर्व्हरने या प्रश्नाला उत्तर दिले नाही.`;
+    }
+    if (!fr || fr === 'STOP' || fr === 'FINISH_REASON_UNSPECIFIED') return '';
+    if (fr === 'MAX_TOKENS') {
+      return `\n\n> ⚠️ **उत्तर अर्धवट थांबले (MAX_TOKENS):** एका उत्तराची शब्द मर्यादा पूर्ण झाली — पुढचा भाग मिळवण्यासाठी *"पुढे लिही"* असं पाठवा.`;
+    }
+    if (fr === 'SAFETY' || fr === 'PROHIBITED_CONTENT' || fr === 'BLOCKLIST' || fr === 'SPII') {
+      return `\n\n> ⚠️ **उत्तर अर्धवट थांबले (${fr}):** सुरक्षा चाळणीमुळे सर्व्हरने पुढील मजकूर रोखला.`;
+    }
+    if (fr === 'RECITATION') {
+      return `\n\n> ⚠️ **उत्तर अर्धवट थांबले (RECITATION):** स्रोत/कॉपीराईट समानतेमुळे सर्व्हरने उत्तर मध्येच थांबवले.`;
+    }
+    return `\n\n> ⚠️ **उत्तर लवकर थांबले (${fr}):** सर्व्हरकडून स्ट्रीम पूर्ण होण्याआधीच बंद झाला.`;
   },
 
   buildGenConfig(model, temperature = 0.7, opts = {}) {
@@ -2247,6 +2315,8 @@ ${savedSummary}`
     const fullSystem = this.buildSystemPrompt(systemInstruction);
     const hasExplicitBuiltInGen = Array.isArray(builtInTools) && builtInTools.length > 0;
     const isFastSimpleGen = !hasExplicitBuiltInGen && this.isSimpleFastQuery(contents);
+    const effThinkGen = this.getEffectiveThinkingSetting();
+    const autoThinkGen = effThinkGen === 'auto' ? this.resolveAutoThinking(contents, fullSystem) : null;
     const searchActive = isFastSimpleGen
       ? false
       : (useSearch !== null ? Boolean(useSearch) : Boolean(Store.state.settings.googleSearchEnabled));
@@ -2268,7 +2338,7 @@ ${savedSummary}`
 
       const payload = {
         contents,
-        generationConfig: this.buildGenConfig(model, temperature, isFastSimpleGen ? { forceThinkingLevel: 'LOW', noIncludeThoughts: true } : {})
+        generationConfig: this.buildGenConfig(model, temperature, autoThinkGen ? { forceThinkingLevel: autoThinkGen.level, noIncludeThoughts: autoThinkGen.noIncludeThoughts } : {})
       };
       if (fullSystem) {
         payload.systemInstruction = { parts: [{ text: fullSystem }] };
@@ -2489,6 +2559,8 @@ ${savedSummary}`
     const fullSystem = this.buildSystemPrompt(systemInstruction);
     const hasExplicitBuiltInStream = Array.isArray(builtInTools) && builtInTools.length > 0;
     const isFastSimple = !hasExplicitBuiltInStream && this.isSimpleFastQuery(contents);
+    const effThinkStream = this.getEffectiveThinkingSetting();
+    const autoThinkStream = effThinkStream === 'auto' ? this.resolveAutoThinking(contents, fullSystem) : null;
     const searchActive = isFastSimple
       ? false
       : (useSearch !== null ? Boolean(useSearch) : Boolean(Store.state.settings.googleSearchEnabled));
@@ -2509,7 +2581,8 @@ ${savedSummary}`
       }
 
       const buildPayload = (opts = {}) => {
-        const mergedOpts = isFastSimple ? { forceThinkingLevel: 'LOW', noIncludeThoughts: true, ...opts } : opts;
+        const autoOpts = autoThinkStream ? { forceThinkingLevel: autoThinkStream.level, noIncludeThoughts: autoThinkStream.noIncludeThoughts } : {};
+        const mergedOpts = { ...autoOpts, ...opts };
         const p = {
           contents,
           generationConfig: this.buildGenConfig(model, temperature, mergedOpts)
@@ -2601,6 +2674,8 @@ ${savedSummary}`
         let fullText = '';
         let fullThought = '';
         let streamUsageMeta = null;
+        let streamFinishReason = '';
+        let streamBlockReason = '';
         const seenUrls = new Set();
         const sources = [];
 
@@ -2608,8 +2683,10 @@ ${savedSummary}`
           try {
             const data = JSON.parse(jsonStr);
             if (data?.usageMetadata) streamUsageMeta = data.usageMetadata;
+            if (data?.promptFeedback?.blockReason) streamBlockReason = String(data.promptFeedback.blockReason);
             const cand = data?.candidates?.[0];
             if (!cand) return;
+            if (cand.finishReason) streamFinishReason = String(cand.finishReason);
             const parts = cand?.content?.parts || [];
             let delta = '';
             let thoughtDelta = '';
@@ -2702,11 +2779,17 @@ ${savedSummary}`
           throw streamErr;
         }
 
-        let finalOut = fullText.trim() || 'No response text returned.';
+        const finishWarn = this._formatFinishWarning(streamFinishReason, streamBlockReason);
+        let finalOut = fullText.trim();
+        if (!finalOut) {
+          finalOut = finishWarn ? finishWarn.trim() : 'No response text returned.';
+        } else if (finishWarn) {
+          finalOut += finishWarn;
+        }
         if (sources.length > 0) {
           finalOut += `\n\n---\n**🌐 Sources:**\n${sources.join('\n')}`;
-          if (onChunk) onChunk(finalOut);
         }
+        if ((finishWarn || sources.length > 0) && onChunk) onChunk(finalOut);
         this.lastModelLabel = presetObj.shortLabel;
         this.lastWasFallback = mIdx > 0;
         this._recordUsageFromApi(model, streamUsageMeta, contents, fullSystem, finalOut, fullThought);
@@ -2759,7 +2842,9 @@ ${savedSummary}`
     if (!text) {
       text = parts.filter((p) => typeof p.text === 'string').map((p) => p.text).join('\n').trim();
     }
-    if (!text) return 'No response text returned.';
+    const finishWarn = this._formatFinishWarning(cand?.finishReason || '', data?.promptFeedback?.blockReason || '');
+    if (!text) return finishWarn ? finishWarn.trim() : 'No response text returned.';
+    if (finishWarn) text += finishWarn;
 
     const seen = new Set();
     const sources = [];
