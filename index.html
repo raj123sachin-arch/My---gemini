@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#000000" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <title>Lavanya AI</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/png" href="./icon-192.png?v=6" />
+  <link rel="apple-touch-icon" href="./icon-192.png?v=6" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Google+Sans+Code:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <!-- Leaflet Free Interactive Satellite Map CDN -->
+  <link rel="stylesheet" href="./vendor/leaflet.css" />
+  <link rel="stylesheet" href="./vendor/lavanya-fonts.css" />
+  <link rel="stylesheet" href="./style.css" />
+  <!-- Lucide Icons CDN with clean fallback support -->
+  <script src="./vendor/lucide.min.js" defer></script>
+  <script src="./vendor/leaflet.js" defer></script>
+  <!-- SheetJS (Real Excel .xlsx/.xls parser) & Chart.js (Interactive Data Charts) -->
+  <script src="./vendor/xlsx.full.min.js" defer></script>
+  <script src="./vendor/chart.umd.min.js" defer></script>
+  <!-- KaTeX (Math Equations) & Highlight.js (Colorful Code Blocks) -->
+  <link rel="stylesheet" href="./vendor/katex.min.css" />
+  <script src="./vendor/katex.min.js" defer></script>
+  <script src="./vendor/highlight.min.js" defer></script>
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Sidebar Backdrop -->
+    <div id="sidebar-backdrop" class="backdrop hidden" onclick="App.closeSidebar()"></div>
+
+    <!-- Collapsible Left Sidebar -->
+    <aside id="sidebar" class="sidebar" aria-label="Navigation">
+      <div class="sidebar-header">
+        <div class="sidebar-brand" onclick="App.newChat()">
+          <img src="./icon-192.png?v=6" alt="Lavanya AI" class="sidebar-brand-icon" />
+          <span>Lavanya AI</span>
+        </div>
+        <div class="sidebar-header-actions">
+          <button class="icon-btn" id="btn-sidebar-search" title="Search chats" onclick="ChatUI.toggleSidebarSearch()">
+            <i data-lucide="search"></i>
+          </button>
+          <button class="icon-btn" title="Close menu" onclick="App.closeSidebar()">
+            <i data-lucide="x"></i>
+          </button>
+        </div>
+      </div>
+
+      <div id="sidebar-search-wrap" class="sidebar-search-wrap hidden">
+        <input type="text" id="sidebar-search-input" placeholder="Search chats..." oninput="ChatUI.renderSidebarChats()" />
+      </div>
+
+      <div class="sidebar-scroll">
+        <nav class="sidebar-nav">
+          <button class="nav-item" data-view="chat" onclick="App.newChat()">
+            <i data-lucide="square-pen"></i><span>New chat</span>
+          </button>
+          <button class="nav-item" data-view="library" onclick="App.navigate('library')">
+            <i data-lucide="layout-grid"></i><span>Library</span>
+          </button>
+          <button class="nav-item" data-view="vault" onclick="App.navigate('vault')">
+            <i data-lucide="bookmark-check"></i><span>Saved / Offline</span>
+          </button>
+          <button class="nav-item" data-view="images" onclick="App.navigate('images')">
+            <i data-lucide="image"></i><span>Images</span>
+          </button>
+          <button class="nav-item" data-view="scheduled" onclick="App.navigate('scheduled')">
+            <i data-lucide="clock"></i><span>Scheduled</span>
+          </button>
+          <button class="nav-item" data-view="students" onclick="App.navigate('students')">
+            <i data-lucide="graduation-cap"></i><span>Students</span>
+          </button>
+          <button class="nav-item" data-view="gems" onclick="App.navigate('gems')">
+            <i data-lucide="hexagon"></i><span>Customise</span>
+          </button>
+        </nav>
+
+        <div class="sidebar-section">
+          <div class="sidebar-section-label">Notebooks</div>
+          <button class="nav-item" onclick="KnowledgeUI.openNewNotebookModal()">
+            <i data-lucide="plus"></i><span>New notebook</span>
+          </button>
+          <div id="sidebar-notebooks-list"></div>
+        </div>
+
+        <div class="sidebar-section">
+          <div class="sidebar-section-header">
+            <button type="button" class="sidebar-all-toggle" id="btn-sidebar-all-toggle" aria-expanded="true" onclick="ChatUI.toggleSidebarChatsCollapse()">
+              <span>All</span>
+              <i id="sidebar-all-chevron" data-lucide="chevron-down"></i>
+            </button>
+            <button class="icon-btn sm" id="btn-chat-filter" title="Filter chats" onclick="ChatUI.cycleChatFilter()">
+              <i data-lucide="filter"></i>
+            </button>
+          </div>
+          <div id="sidebar-filter-badge" class="filter-badge hidden"></div>
+          <div id="sidebar-chats-list"></div>
+        </div>
+      </div>
+
+      <div class="sidebar-footer">
+        <button class="profile-chip" onclick="SettingsUI.openAccountSheet()">
+          <div class="avatar-ring-wrap"><div id="sidebar-avatar" class="avatar-circle">S</div></div>
+          <div class="profile-meta">
+            <div id="sidebar-username" class="profile-name">Personal Workspace</div>
+            <div id="sidebar-key-status" class="profile-sub">API Key not set</div>
+          </div>
+        </button>
+        <button class="icon-btn" title="Settings" onclick="App.navigate('settings')">
+          <i data-lucide="settings"></i>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main Viewport -->
+    <main id="main-viewport" class="main-viewport">
+      <!-- Dynamic view containers -->
+      <section id="view-chat" class="view-pane active"></section>
+      <section id="view-settings" class="view-pane"></section>
+      <section id="view-notebooks" class="view-pane"></section>
+      <section id="view-gems" class="view-pane"></section>
+      <section id="view-students" class="view-pane"></section>
+      <section id="view-images" class="view-pane"></section>
+      <section id="view-library" class="view-pane"></section>
+      <section id="view-scheduled" class="view-pane"></section>
+      <section id="view-canvas" class="view-pane"></section>
+      <section id="view-research" class="view-pane"></section>
+      <section id="view-vault" class="view-pane"></section>
+    </main>
+
+    <!-- Global Overlays / Modals / Bottom Sheets / Toasts -->
+    <div id="sheet-backdrop" class="backdrop hidden" onclick="App.closeAllSheets()"></div>
+    <div id="bottom-sheet" class="bottom-sheet hidden"></div>
+    <div id="modal-root" class="modal-root hidden"></div>
+    <div id="toast-root" class="toast-root"></div>
+
+    <!-- Hidden File Inputs (Strictly Separated!) -->
+    <input type="file" id="input-photos" accept="image/*" multiple class="hidden" />
+    <input type="file" id="input-camera-fallback" accept="image/*" capture="environment" class="hidden" />
+    <input type="file" id="input-files" accept=".pdf,.txt,.md,.csv,.json,.xml,.doc,.docx,.xls,.xlsx,.js,.ts,.py,.html,.css,.sql,.log,application/pdf,text/plain,text/csv,application/json" multiple class="hidden" />
+    <input type="file" id="input-json-import" accept=".json,.html,.htm,application/json,text/html" class="hidden" />
+  </div>
+
+  <!-- Modular App Switchboard -->
+  <script>
+(function(){
+  if (!window.AndroidTTS) return;
+  function NativeUtterance(text) {
+    this.text = String(text || "");
+    this.lang = "mr-IN";
+    this.voice = null;
+    this.rate = 1;
+    this.pitch = 1;
+    this.volume = 1;
+    this.onstart = null;
+    this.onend = null;
+    this.onerror = null;
+  }
+  window.SpeechSynthesisUtterance = NativeUtterance;
+  var activeMap = {};
+  var seq = 0;
+  var synth = {
+    speaking: false,
+    pending: false,
+    paused: false,
+    onvoiceschanged: null,
+    getVoices: function() {
+      try {
+        var raw = window.AndroidTTS.getVoicesJson();
+        var arr = JSON.parse(raw || "[]");
+        return Array.isArray(arr) ? arr : [];
+      } catch (e) { return []; }
+    },
+    speak: function(utter) {
+      if (!utter) return;
+      var txt = String(utter.text || "").trim();
+      if (!txt) {
+        if (typeof utter.onend === "function") setTimeout(utter.onend, 0);
+        return;
+      }
+      var id = "u_" + (++seq);
+      activeMap[id] = utter;
+      this.speaking = true;
+      this.paused = false;
+      try {
+        if (typeof utter.onstart === "function") utter.onstart();
+        var vName = (utter.voice && utter.voice.name) ? String(utter.voice.name) : "";
+        var lang = String(utter.lang || (utter.voice && utter.voice.lang) || "mr-IN");
+        var rate = Number(utter.rate) || 1.0;
+        var pitch = Number(utter.pitch) || 1.0;
+        window.AndroidTTS.speak(txt, lang, vName, rate, pitch, id);
+      } catch (e) {
+        delete activeMap[id];
+        this.speaking = false;
+        if (typeof utter.onerror === "function") utter.onerror(e);
+      }
+    },
+    cancel: function() {
+      activeMap = {};
+      this.speaking = false;
+      this.paused = false;
+      try { window.AndroidTTS.stop(); } catch (e) {}
+    },
+    pause: function() {
+      activeMap = {};
+      this.speaking = false;
+      this.paused = false;
+      try { window.AndroidTTS.stop(); } catch (e) {}
+    },
+    resume: function() {
+      this.paused = false;
+    }
+  };
+  try {
+    Object.defineProperty(window, "speechSynthesis", { value: synth, configurable: true, writable: true });
+  } catch (e) {
+    window.speechSynthesis = synth;
+  }
+  window.__androidTtsOnReady = function() {
+    if (typeof synth.onvoiceschanged === "function") {
+      try { synth.onvoiceschanged(); } catch (e) {}
+    }
+  };
+  window.__androidTtsEvent = function(ev, id) {
+    var u = activeMap[id];
+    if (!u) return;
+    delete activeMap[id];
+    if (Object.keys(activeMap).length === 0) synth.speaking = false;
+    if (ev === "end" && typeof u.onend === "function") {
+      try { u.onend(); } catch (e) {}
+    } else if (ev === "error" && typeof u.onerror === "function") {
+      try { u.onerror({ error: "tts_error" }); } catch (e) {}
+    }
+  };
+})();
+</script>
+  <script src="./core.js"></script>
+  <script src="./part1_chat.js"></script>
+  <script src="./part2_settings.js"></script>
+  <script src="./part3_knowledge.js"></script>
+  <script src="./part4_studio.js"></script>
+  <script src="./part5_connectors.js"></script>
+  <script src="./part6_pro_tools.js"></script>
+</body>
+</html>
