@@ -284,14 +284,22 @@ const ChatUI = {
       return;
     }
 
+    if (!list._passiveHoldBound) {
+      list._passiveHoldBound = true;
+      list.addEventListener('touchstart', (ev) => {
+        const item = ev.target && ev.target.closest ? ev.target.closest('.chat-list-item[data-chat-id]') : null;
+        if (item) ChatUI._startChatHold(item.getAttribute('data-chat-id'), ev);
+      }, { passive: true });
+      const endHold = () => ChatUI._endChatHold();
+      list.addEventListener('touchmove', endHold, { passive: true });
+      list.addEventListener('touchend', endHold, { passive: true });
+      list.addEventListener('touchcancel', endHold, { passive: true });
+    }
     list.innerHTML = chats.map((c) => `
       <div class="chat-list-item ${c.id === Store.state.activeChatId ? 'active' : ''}"
+           data-chat-id="${c.id}"
            onclick="ChatUI._handleSidebarChatClick('${c.id}')"
-           oncontextmenu="ChatUI.openSidebarChatMenu('${c.id}', event)"
-           ontouchstart="ChatUI._startChatHold('${c.id}', event)"
-           ontouchend="ChatUI._endChatHold()"
-           ontouchmove="ChatUI._endChatHold()"
-           ontouchcancel="ChatUI._endChatHold()">
+           oncontextmenu="ChatUI.openSidebarChatMenu('${c.id}', event)">
         <span class="chat-list-title">${MD.escapeHtml(c.title || 'Untitled chat')}</span>
         ${c.unread ? '<span class="blue-dot" title="Updated"></span>' : ''}
         ${c.pinned ? '<i data-lucide="pin" class="pin-icon"></i>' : ''}
@@ -1988,7 +1996,18 @@ const ChatUI = {
     let pointerActive = false;
     let scrollRafId = 0;
     const markPointer = () => { pointerActive = true; };
-    feed.addEventListener('touchstart', markPointer, { passive: true });
+    feed.addEventListener('touchstart', (ev) => {
+      markPointer();
+      const bub = ev.target && ev.target.closest ? ev.target.closest('.user-bubble.editable[data-msg-idx]') : null;
+      if (bub) {
+        const bIdx = Number(bub.getAttribute('data-msg-idx'));
+        if (!Number.isNaN(bIdx)) this._startBubbleHold(bIdx, bub, ev);
+      }
+    }, { passive: true });
+    const cancelHold = () => this._cancelBubbleHold();
+    feed.addEventListener('touchmove', cancelHold, { passive: true });
+    feed.addEventListener('touchend', cancelHold, { passive: true });
+    feed.addEventListener('touchcancel', cancelHold, { passive: true });
     feed.addEventListener('wheel', markPointer, { passive: true });
     feed.addEventListener('scroll', () => {
       // Zero layout reads during normal reading/flinging when not actively generating!
@@ -2091,7 +2110,7 @@ const ChatUI = {
               <button type="button" class="user-bubble-edit-trigger" title="Copy or Edit" onclick="ChatUI.openUserMsgMenu(${idx}, this, event)">
                 <i data-lucide="pencil"></i>
               </button>
-              <div class="user-bubble editable" title="Hold to Copy or Edit" ontouchstart="ChatUI._startBubbleHold(${idx}, this, event)" ontouchend="ChatUI._cancelBubbleHold()" ontouchmove="ChatUI._cancelBubbleHold()" oncontextmenu="ChatUI.openUserMsgMenu(${idx}, this, event)">${MD.escapeHtml(m.text)}</div>
+              <div class="user-bubble editable" data-msg-idx="${idx}" title="Hold to Copy or Edit" oncontextmenu="ChatUI.openUserMsgMenu(${idx}, this, event)">${MD.escapeHtml(m.text)}</div>
             </div>
           ` : ''}
         </div>

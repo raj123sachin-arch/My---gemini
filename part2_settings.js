@@ -3210,7 +3210,7 @@ const SettingsUI = {
           <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px">
             <div>
               <div style="font-size:15.5px;font-weight:600">७-टप्पे थेट तपासणी</div>
-              <div style="font-size:12px;color:var(--text-secondary)">Lavanya AI v90.3 Live Health Check</div>
+              <div style="font-size:12px;color:var(--text-secondary)">Lavanya AI v90.4 Live Health Check</div>
             </div>
             <button type="button" class="btn btn-secondary btn-sm" onclick="SettingsUI.refreshV83Diagnostics()">Refresh</button>
           </div>
@@ -3227,7 +3227,7 @@ const SettingsUI = {
         <div class="card">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">
             <div style="font-size:17px;font-weight:600">Lavanya AI</div>
-            <span class="v83-diag-badge ok">v90.3</span>
+            <span class="v83-diag-badge ok">v90.4</span>
           </div>
           <div style="font-size:13.5px;color:var(--text-secondary);line-height:1.6">
             Personal, minimalist AMOLED Android AI workspace. Zero tracking and zero third-party backend servers — your API keys, personal memory, notebooks, and chat history stay strictly encrypted on your own device.
@@ -3236,7 +3236,7 @@ const SettingsUI = {
         <div class="gem-set-group">
           <div class="gem-set-row" style="cursor:default">
             <span class="gem-row-title">Build version</span>
-            <span class="gem-set-val">v90.3 (3D Multi-Step Neon Dots)</span>
+            <span class="gem-set-val">v90.4 (True 60fps Scroll + Bright 3D Dots)</span>
           </div>
           <div class="gem-set-row" style="cursor:default">
             <span class="gem-row-title">Encryption</span>
@@ -3253,7 +3253,7 @@ const SettingsUI = {
       <div class="page-scroll gem-set-scroll">
         <div class="card">
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
-            <div style="font-size:16px;font-weight:600">What's new in v90.3</div>
+            <div style="font-size:16px;font-weight:600">What's new in v90.4</div>
             <span class="v83-diag-badge ok">Latest</span>
           </div>
           <ul style="margin:0;padding-left:18px;font-size:13.5px;color:var(--text-secondary);line-height:1.7">
@@ -3262,6 +3262,7 @@ const SettingsUI = {
             <li><strong>Usage limits &amp; API Key Vault:</strong> Auto-detect provider/tier from pasted key, dedicated API Key Password lock, and token/cost meters.</li>
             <li><strong>Voice &amp; Languages:</strong> Interactive Voice Picker with live audio preview, Live Captions, Barge-in toggle, Guided Vision &amp; Marathi/Indian languages.</li>
             <li><strong>Instructions &amp; Memory Summary:</strong> Itemized instructions list with <code>⋮</code> menu and floating memory bar.</li>
+            <li><strong>v90.4 True Native-Feel 60fps Scroll &amp; Crisp Fast 3D Dots:</strong> Removed the global non-passive <code>touchmove</code> scroll blocker in <code>core.js</code>, eliminated inline touch blockers on message bubbles, removed height-jumping <code>content-visibility</code> reflows, upgraded 3D dancing dots to pure bright white (<code>opacity: 1</code>, 2.1&times; faster Gemini Neon cadence), and added empty-stream fallback thought rescue.</li>
             <li><strong>v90.3 True 3D Multi-Step Dancing Dots:</strong> Upgraded thinking dots to exact Gemini Neon 3-dot geometry with 4-step 3D choreography (deep sine wave &rarr; clockwise swirl bloom &rarr; 3D inverting triangle flips with front/back depth scaling &rarr; tilted 3D orbital whirl).</li>
             <li><strong>v90.2 Butter-Smooth Scroll &amp; Neon Dancing Dots:</strong> Fixed Android 11 WebView scroll lag via <code>content-visibility: auto</code>, GPU-composited feed layer, <code>text-rendering: auto</code>, zero-blur UI, and idle-free <code>rAF</code> scroll watcher; added authentic 2-stage Gemini Neon dancing-dots thinking animation (3-dot wave dance &rarr; 4-dot rotating constellation).</li>
             <li><strong>v90.1 Smart Controls:</strong> Added <strong>Auto Thinking</strong> (Low/Medium/High by question depth + per-chat manual override that resets on New Chat), clear <code>finishReason</code> early-stop warnings (<code>SAFETY</code> / <code>MAX_TOKENS</code> / <code>RECITATION</code>), and fast fresh-install defaults (<code>4 Hydrogen</code> + <code>Auto</code> + Search OFF while Deep Research &amp; <code>@Search</code> stay active).</li>

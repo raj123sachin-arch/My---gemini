@@ -2782,7 +2782,16 @@ ${savedSummary}`
         const finishWarn = this._formatFinishWarning(streamFinishReason, streamBlockReason);
         let finalOut = fullText.trim();
         if (!finalOut) {
-          finalOut = finishWarn ? finishWarn.trim() : 'No response text returned.';
+          const cleanThoughtFallback = String(fullThought || '').trim();
+          if (finishWarn) {
+            finalOut = finishWarn.trim();
+          } else if (cleanThoughtFallback) {
+            finalOut = `${cleanThoughtFallback}
+
+> ⚠️ **टीप:** मॉडेलने मुख्य उत्तर न लिहिताच स्ट्रीम थांबवला — वरील विचार-सारांश दाखवला आहे. पुन्हा प्रयत्न करून पाहा.`;
+          } else {
+            finalOut = 'No response text returned.';
+          }
         } else if (finishWarn) {
           finalOut += finishWarn;
         }
@@ -5597,41 +5606,25 @@ const App = {
       return false;
     };
 
-    const isHorizontallyScrollable = (target) => {
-      let el = target;
-      while (el && el !== document.body) {
-        if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable) return true;
-        if (el.scrollWidth > el.clientWidth + 4) {
-          const style = window.getComputedStyle(el);
-          if (style.overflowX === 'auto' || style.overflowX === 'scroll') return true;
-        }
-        el = el.parentElement;
-      }
-      return false;
-    };
-
+    // v90.4: 100% PASSIVE zero-layout-thrash sidebar gestures so Android WebView
+    // keeps chat scrolling permanently on the 60fps GPU compositor thread!
     document.addEventListener('touchstart', (e) => {
       if (window.innerWidth >= 960) return;
       if (!e.touches || e.touches.length !== 1) { active = false; return; }
-      if (hasBlockingOverlay()) { active = false; return; }
-
       const sb = document.getElementById('sidebar');
       if (!sb) return;
-
       const isOpen = sb.classList.contains('open');
       const touch = e.touches[0];
-
-      if (!isOpen && isHorizontallyScrollable(e.target)) {
-        active = false;
-        return;
-      }
+      // When sidebar is closed, only activate from left edge (<= 44px) — never intercept center chat scrolling!
+      if (!isOpen && touch.clientX > 44) { active = false; return; }
+      if (hasBlockingOverlay()) { active = false; return; }
 
       active = true;
       mode = null;
       startX = lastX = prevX = touch.clientX;
       startY = touch.clientY;
       lastT = prevT = performance.now();
-      sbWidth = Math.max(sb.getBoundingClientRect().width, window.innerWidth || 360);
+      sbWidth = window.innerWidth || 360;
       currentDx = 0;
     }, { passive: true });
 
@@ -5649,8 +5642,9 @@ const App = {
       if (mode === null) {
         if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
         const isOpen = sb.classList.contains('open');
-        if (Math.abs(dy) >= Math.abs(dx) * 0.9) {
+        if (Math.abs(dy) >= Math.abs(dx) * 0.85) {
           mode = 'v';
+          active = false;
           return;
         }
         if (isOpen && dx < -8) {
@@ -5661,20 +5655,19 @@ const App = {
           if (searchInp && document.activeElement === searchInp) searchInp.blur();
           sb.classList.add('dragging');
           if (bd) { bd.classList.add('dragging'); bd.classList.remove('hidden'); bd.style.pointerEvents = ''; }
-        } else if (!isOpen && dx > 12 && Math.abs(dx) > Math.abs(dy) * 1.3) {
+        } else if (!isOpen && dx > 10 && Math.abs(dx) > Math.abs(dy) * 1.2) {
           mode = 'open';
           if (this._bdHideTimer) { clearTimeout(this._bdHideTimer); this._bdHideTimer = null; }
           sb.classList.add('dragging');
           if (bd) { bd.classList.add('dragging'); bd.classList.remove('hidden'); bd.style.pointerEvents = ''; }
         } else {
           mode = 'v';
+          active = false;
           return;
         }
       }
 
       if (mode === 'v') return;
-
-      if (e.cancelable) e.preventDefault();
 
       prevX = lastX;
       prevT = lastT;
@@ -5691,7 +5684,7 @@ const App = {
         sb.style.transform = `translate3d(${clampedX}px, 0, 0)`;
         if (bd) bd.style.opacity = String(Math.max(0, Math.min(1, dx / sbWidth)));
       }
-    }, { passive: false });
+    }, { passive: true });
 
     const finishSwipe = () => {
       if (!active) return;
