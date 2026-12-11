@@ -434,6 +434,21 @@ const ChatUI = {
     App.refreshIcons();
   },
 
+  _setSendButtonGenerating(canStop = false) {
+    const btn = document.getElementById('btn-send');
+    if (!btn) return;
+    const isToolCard = ['canvas', 'research', 'guided', 'video', 'music'].includes(this.activeToolMode);
+    btn.dataset.mode = 'stop';
+    btn.title = 'Stop';
+    if (isToolCard) {
+      btn.className = canStop ? 'prompt-send-btn stopping' : 'prompt-send-btn muted';
+    } else {
+      btn.className = canStop ? 'prompt-send-btn stopping' : 'prompt-send-btn muted';
+    }
+    btn.innerHTML = `<i data-lucide="${canStop ? 'square' : 'loader-2'}"></i>`;
+    App.refreshIcons();
+  },
+
   toggleResearchSources() {
     this._researchSourcesOn = !this._researchSourcesOn;
     this.render();
@@ -1774,7 +1789,7 @@ const ChatUI = {
       feedHtml = loadOlderHtml + chat.messages.slice(startIdx).map((m, i) => this._renderMessage(m, startIdx + i)).join('');
       if (this.isGenerating && !this.streamingMsgId) {
         feedHtml += `
-          <div class="msg-row-ai is-streaming">
+          <div class="msg-row-ai is-streaming" id="temp-gen-row">
             <div class="gem-live-thinking is-dots-only">
               <span class="gem-live-dots" aria-hidden="true"><span></span><span></span><span></span><span></span></span>
               <span class="gem-live-text"></span>
@@ -2016,9 +2031,9 @@ const ChatUI = {
       scrollRafId = requestAnimationFrame(() => {
         scrollRafId = 0;
         const distFromBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight;
-        if (distFromBottom <= 80) {
+        if (distFromBottom <= 64) {
           this._userScrolledUp = false;
-        } else if (pointerActive && (Date.now() - (this._lastScrollLockTs || 0) > 450)) {
+        } else if (pointerActive && (Date.now() - (this._lastScrollLockTs || 0) > 160)) {
           this._userScrolledUp = true;
         }
       });
@@ -2225,7 +2240,7 @@ const ChatUI = {
         </div>`;
 
     return `
-      <div class="msg-row-ai${isStreamingThis ? ' is-streaming' : ''}">
+      <div class="msg-row-ai${isStreamingThis ? ' is-streaming' : ''}" id="msg-row-ai-${msgId}">
         ${thoughtBlockHtml}
         <div class="ai-body" id="stream-body-${msgId}">${bodyContent}</div>
         ${actionsHtml}
@@ -2329,8 +2344,193 @@ const ChatUI = {
 
   _renderStreamingHtml(fullText) {
     const html = MD.render(fullText || '');
-    // Softly fade-in the latest trailing word inside the final text node without disturbing tags/blocks
+    // Softly fade-in the latest trailing word inside the final text node (pure opacity, zero blur!)
     return html.replace(/([^<>\s]+)(\s*<\/(?:p|li|strong|em|h\d)>)\s*$/i, '<span class="stream-word-in">$1</span>$2');
+  },
+
+  _activeStreamPacer: null,
+
+  // Devanagari-safe word boundary stepper: NEVER splits inside a Marathi akshar/matra/jodakshar!
+  _advanceWordBoundary(text, fromIdx, wordSteps = 1) {
+    const len = text.length;
+    let idx = fromIdx;
+    let steps = Math.max(1, wordSteps | 0);
+    while (steps > 0 && idx < len) {
+      // Consume leading whitespace/newlines
+      while (idx < len && /\s/.test(text[idx])) idx++;
+      // Consume one complete word token (including Devanagari combining marks)
+      while (idx < len && !/\s/.test(text[idx])) idx++;
+      // Include trailing single space if present for natural spacing
+      if (idx < len && text[idx] === ' ') idx++;
+      steps--;
+    }
+    return Math.min(len, idx);
+  },
+
+  _createStreamPacer(aiMsg, onPaintCb) {
+    let targetText = '';
+    let shownLen = 0;
+    let rafId = 0;
+    let lastTickTs = 0;
+    let draining = false;
+    let stopped = false;
+    let drainStartTs = 0;
+    let resolveFinish = null;
+
+    const paintNow = (txt) => {
+      if (stopped) return;
+      if (txt && txt.trim()) {
+        ChatUI._clearLiveThought(aiMsg.id);
+      }
+      const bodyEl = document.getElementById(`stream-body-${aiMsg.id}`);
+      if (bodyEl) {
+        ChatUI._paintStreamBlocks(bodyEl, txt);
+      }
+      if (!ChatUI._userScrolledUp) {
+        const feed = document.getElementById('chat-feed');
+        if (feed) {
+          // Smoothly keep the live typing edge visible without jumping to top/old messages!
+          feed.scrollTop = feed.scrollHeight;
+        }
+      }
+      if (typeof onPaintCb === 'function') onPaintCb(txt);
+    };
+
+    const tick = (ts) => {
+      rafId = 0;
+      if (stopped) {
+        if (resolveFinish) { const r = resolveFinish; resolveFinish = null; r(); }
+        return;
+      }
+
+      const rem = targetText.length - shownLen;
+      if (rem <= 0) {
+        if (draining && resolveFinish) {
+          const r = resolveFinish;
+          resolveFinish = null;
+          r();
+        }
+        return;
+      }
+
+      // Pace ticks at ~30ms (~33 word-steps/sec) so Android 11 WebView stays 100% lag-free
+      const minInterval = draining ? 24 : 30;
+      if (lastTickTs && (ts - lastTickTs) < minInterval) {
+        rafId = requestAnimationFrame(tick);
+        return;
+      }
+      lastTickTs = ts;
+
+      // Adaptive word-by-word reveal: silky 1 word/tick for natural Gemini feel, auto-accelerates on big bursts
+      let wordsToStep = 1;
+      if (draining) {
+        const elapsedDrain = ts - drainStartTs;
+        if (elapsedDrain > 680) {
+          // Cap total post-stream drain time so long replies never stall completion
+          shownLen = targetText.length;
+        } else if (rem > 420) {
+          wordsToStep = 8;
+        } else if (rem > 220) {
+          wordsToStep = 4;
+        } else if (rem > 90) {
+          wordsToStep = 2;
+        } else {
+          wordsToStep = 1;
+        }
+      } else {
+        if (rem > 520) wordsToStep = 6;
+        else if (rem > 240) wordsToStep = 3;
+        else if (rem > 95) wordsToStep = 2;
+        else wordsToStep = 1;
+      }
+
+      if (shownLen < targetText.length) {
+        shownLen = ChatUI._advanceWordBoundary(targetText, shownLen, wordsToStep);
+      }
+      paintNow(targetText.slice(0, shownLen));
+
+      if (shownLen < targetText.length) {
+        rafId = requestAnimationFrame(tick);
+      } else if (draining && resolveFinish) {
+        const r = resolveFinish;
+        resolveFinish = null;
+        r();
+      }
+    };
+
+    const schedule = () => {
+      if (!rafId && !stopped) {
+        rafId = requestAnimationFrame(tick);
+      }
+    };
+
+    return {
+      push(fullText) {
+        if (stopped) return;
+        const next = String(fullText || '');
+        if (next.length < targetText.length) {
+          // Stream reset (e.g. model fallback retry)
+          shownLen = 0;
+        }
+        targetText = next;
+        schedule();
+      },
+      finish(finalText) {
+        if (stopped) return Promise.resolve();
+        const cleanFinal = String(finalText || '');
+        if (cleanFinal.length < targetText.length) shownLen = 0;
+        targetText = cleanFinal;
+        if (shownLen >= targetText.length) {
+          return Promise.resolve();
+        }
+        draining = true;
+        drainStartTs = performance.now();
+        return new Promise((resolve) => {
+          resolveFinish = resolve;
+          schedule();
+        });
+      },
+      stop() {
+        stopped = true;
+        if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+        if (resolveFinish) { const r = resolveFinish; resolveFinish = null; r(); }
+      }
+    };
+  },
+
+  _finalizeChatTurnInPlace(chat, aiMsg) {
+    try {
+      if (typeof App !== 'undefined' && App.currentView !== 'chat') return false;
+      if (!chat || !aiMsg || chat.id !== (this.isTempChat ? this.tempChat?.id : Store.state.activeChatId)) return false;
+      const feed = document.getElementById('chat-feed');
+      const rowEl = document.getElementById(`msg-row-ai-${aiMsg.id}`);
+      if (!feed || !rowEl) return false;
+      const msgIdx = chat.messages.findIndex((m) => m.id === aiMsg.id);
+      if (msgIdx < 0) return false;
+
+      const prevScrollTop = feed.scrollTop;
+      const wasNearBottom = (feed.scrollHeight - feed.scrollTop - feed.clientHeight) <= 130;
+
+      const tmp = document.createElement('div');
+      tmp.innerHTML = this._renderMessage(aiMsg, msgIdx).trim();
+      const freshRow = tmp.firstElementChild;
+      if (!freshRow) return false;
+      rowEl.replaceWith(freshRow);
+
+      App.refreshIcons();
+      this._hydrateChatMedia();
+      this.syncSendButton();
+
+      // Zero scroll jump: stay cleanly where the user was reading, or keep action buttons visible at bottom
+      if (wasNearBottom && !this._userScrolledUp) {
+        feed.scrollTop = feed.scrollHeight;
+      } else {
+        feed.scrollTop = prevScrollTop;
+      }
+      return true;
+    } catch (_) {
+      return false;
+    }
   },
 
   _summaryInFlight: {},
@@ -4746,23 +4946,52 @@ USER MESSAGE: ${userText}`;
       inp.value = '';
       inp.blur();
     }
+    const hadPendingAtts = this.pendingAttachments.length > 0;
     const userMsgId = Store.uid('m');
     this._lastSentUserMsgId = userMsgId;
     this._userScrolledUp = false;
-    chat.messages.push({
+    const userMsgObj = {
       id: userMsgId,
       role: 'user',
       text,
       attachments: msgAttMeta,
       ts: Date.now()
-    });
+    };
+    chat.messages.push(userMsgObj);
     chat.updatedAt = Date.now();
     this.pendingAttachments = [];
     this.isGenerating = true;
     if (!this.isTempChat) Store.save();
     this.renderSidebarChats();
-    this.render();
-    this._applyPostRenderScroll({ anchorUserMsgId: userMsgId, force: true });
+
+    const existingFeed = document.getElementById('chat-feed');
+    const canAppendUserInPlace = Boolean(
+      existingFeed &&
+      !hadPendingAtts &&
+      this.activeToolMode !== 'images' &&
+      !existingFeed.querySelector('.gem-home, .empty-state')
+    );
+    if (canAppendUserInPlace) {
+      const userIdx = chat.messages.length - 1;
+      existingFeed.insertAdjacentHTML('beforeend', this._renderMessage(userMsgObj, userIdx) + `
+        <div class="msg-row-ai is-streaming" id="temp-gen-row">
+          <div class="gem-live-thinking is-dots-only">
+            <span class="gem-live-dots" aria-hidden="true"><span></span><span></span><span></span><span></span></span>
+            <span class="gem-live-text"></span>
+          </div>
+        </div>`);
+      App.refreshIcons();
+      this._setSendButtonGenerating(false);
+      this._lastScrollLockTs = Date.now();
+      existingFeed.scrollTop = existingFeed.scrollHeight;
+      requestAnimationFrame(() => {
+        const f = document.getElementById('chat-feed');
+        if (f && !this._userScrolledUp) f.scrollTop = f.scrollHeight;
+      });
+    } else {
+      this.render();
+      this._applyPostRenderScroll({ anchorUserMsgId: userMsgId, force: true });
+    }
 
     try {
       const isOREarly = Store.state.api.provider === 'openrouter';
@@ -5060,23 +5289,36 @@ Supported types: "bar", "line", "pie", "doughnut". Keep labels concise and numbe
         chat.messages.push(aiMsg);
         this.streamingMsgId = aiMsg.id;
         this.abortController = new AbortController();
-        this.render();
-
-        this._activeStreamRafId = null;
-        const paintStream = () => {
-          this._activeStreamRafId = null;
-          if (aiMsg.text && aiMsg.text.trim()) {
-            this._clearLiveThought(aiMsg.id);
-          }
-          const bodyEl = document.getElementById(`stream-body-${aiMsg.id}`);
-          if (!bodyEl) return;
-          this._paintStreamBlocks(bodyEl, aiMsg.text);
-          if (!this._userScrolledUp) {
-            this._scrollFeedNow(userMsgId, true);
-          }
-          if (typeof opts.onStream === 'function') opts.onStream(aiMsg.text);
-        };
         this._liveThoughtHeadline = '';
+
+        // Upgrade #temp-gen-row IN-PLACE so the 3 dancing dots keep animating seamlessly with ZERO feed wipe!
+        const tempRow = document.getElementById('temp-gen-row');
+        if (tempRow) {
+          tempRow.id = `msg-row-ai-${aiMsg.id}`;
+          const thinkEl = tempRow.querySelector('.gem-live-thinking');
+          if (thinkEl) {
+            const slotWrap = document.createElement('div');
+            slotWrap.id = `stream-thought-slot-${aiMsg.id}`;
+            thinkEl.id = `stream-thought-row-${aiMsg.id}`;
+            const txtSpan = thinkEl.querySelector('.gem-live-text');
+            if (txtSpan) txtSpan.id = `stream-thought-text-${aiMsg.id}`;
+            tempRow.insertBefore(slotWrap, thinkEl);
+            slotWrap.appendChild(thinkEl);
+          }
+          const bodyDiv = document.createElement('div');
+          bodyDiv.className = 'ai-body';
+          bodyDiv.id = `stream-body-${aiMsg.id}`;
+          tempRow.appendChild(bodyDiv);
+          this._setSendButtonGenerating(true);
+        } else {
+          this.render();
+        }
+
+        const pacer = this._createStreamPacer(aiMsg, (shownTxt) => {
+          if (typeof opts.onStream === 'function') opts.onStream(shownTxt);
+        });
+        this._activeStreamPacer = pacer;
+
         const onThought = (partialThought) => {
           this._paintLiveThought(aiMsg.id, partialThought);
         };
@@ -5085,9 +5327,7 @@ Supported types: "bar", "line", "pie", "doughnut". Keep labels concise and numbe
           aiMsg.text = (piiVault && typeof PrivacyGuard !== 'undefined')
             ? PrivacyGuard.unmaskPII(partialText, piiVault)
             : partialText;
-          if (!this._activeStreamRafId) {
-            this._activeStreamRafId = requestAnimationFrame(paintStream);
-          }
+          pacer.push(aiMsg.text);
         };
 
         const toolPlan = isLocalLlm ? { mode: 'local', declarations: [], forced: [] } : preToolPlan;
@@ -5291,6 +5531,10 @@ Supported types: "bar", "line", "pie", "doughnut". Keep labels concise and numbe
           reply = PrivacyGuard.scrubOutputSecrets(reply);
         }
         aiMsg.text = reply;
+        // Let any remaining burst words finish typing smoothly word-by-word before showing action buttons!
+        if (!isCouncilTurn && this._activeStreamPacer && reply && !this.abortController?.signal?.aborted) {
+          await this._activeStreamPacer.finish(reply);
+        }
         if (councilUsage) {
           aiMsg.usage = councilUsage;
         } else {
@@ -5366,20 +5610,25 @@ Supported types: "bar", "line", "pie", "doughnut". Keep labels concise and numbe
       }
     } finally {
       if (this._activeStreamRafId) { cancelAnimationFrame(this._activeStreamRafId); this._activeStreamRafId = null; }
+      if (this._activeStreamPacer) { this._activeStreamPacer.stop(); this._activeStreamPacer = null; }
       this._liveThoughtHeadline = '';
-      if (this.streamingMsgId) {
-        const curM = chat.messages.find((m) => m.id === this.streamingMsgId);
-        if (curM) delete curM.thoughtText;
-      }
+      const finishedMsgId = this.streamingMsgId;
+      const finishedMsg = finishedMsgId ? chat.messages.find((m) => m.id === finishedMsgId) : null;
+      if (finishedMsg) delete finishedMsg.thoughtText;
       this.isGenerating = false;
       this.streamingMsgId = null;
       this.abortController = null;
       chat.updatedAt = Date.now();
       if (!this.isTempChat) Store.save();
       this.renderSidebarChats();
-      this.render();
-      if (!this._userScrolledUp) {
-        this._applyPostRenderScroll({ anchorUserMsgId: userMsgId, preferUserTopIfTall: true, force: true });
+      const updatedInPlace = finishedMsg && !finishedMsg.councilGroup
+        ? this._finalizeChatTurnInPlace(chat, finishedMsg)
+        : false;
+      if (!updatedInPlace) {
+        this.render();
+        if (!this._userScrolledUp) {
+          this._applyPostRenderScroll({ anchorUserMsgId: userMsgId, preferUserTopIfTall: false, force: true });
+        }
       }
     }
     const out = this._lastReplyText || '';
@@ -5388,6 +5637,10 @@ Supported types: "bar", "line", "pie", "doughnut". Keep labels concise and numbe
   },
 
   stopGeneration() {
+    if (this._activeStreamPacer) {
+      try { this._activeStreamPacer.stop(); } catch (_) {}
+      this._activeStreamPacer = null;
+    }
     if (typeof LocalLLM !== 'undefined' && Store.state.api?.provider === 'local_gguf') {
       try { LocalLLM.stop(); } catch (_) {}
     }

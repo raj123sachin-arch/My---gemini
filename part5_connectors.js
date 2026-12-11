@@ -891,12 +891,33 @@ const EarthMapWidget = {
     if (this._observerStarted) return;
     this._observerStarted = true;
     this.injectStyles();
+    let scanTimer = null;
     const scan = () => {
-      document.querySelectorAll('.tc-earth-map-host[data-earth-init="0"]').forEach((el) => {
-        this.mountHost(el);
-      });
+      scanTimer = null;
+      const hosts = document.querySelectorAll('.tc-earth-map-host[data-earth-init="0"]');
+      if (!hosts.length) return;
+      hosts.forEach((el) => this.mountHost(el));
     };
-    const obs = new MutationObserver(() => scan());
+    const scheduleScan = () => {
+      if (scanTimer) return;
+      scanTimer = setTimeout(scan, 120);
+    };
+    const obs = new MutationObserver((mutations) => {
+      // Zero-cost fast path during chat text streaming: ignore mutations without map hosts!
+      for (let i = 0; i < mutations.length; i++) {
+        const added = mutations[i].addedNodes;
+        for (let j = 0; j < added.length; j++) {
+          const n = added[j];
+          if (n && n.nodeType === 1) {
+            if ((n.classList && n.classList.contains('tc-earth-map-host')) ||
+                (n.querySelector && n.querySelector('.tc-earth-map-host[data-earth-init="0"]'))) {
+              scheduleScan();
+              return;
+            }
+          }
+        }
+      }
+    });
     if (document.body) {
       obs.observe(document.body, { childList: true, subtree: true });
       scan();
