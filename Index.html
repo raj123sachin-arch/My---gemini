@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="mr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: #131314;
+      color: #e3e3e3;
+      font-family: sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 24px;
+    }
+
+    .loader-box {
+      padding: 16px 24px;
+      background: #1e1f20;
+      border-radius: 16px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .controls {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+
+    button {
+      background: #2b2d30;
+      color: #ffffff;
+      border: 1px solid #444746;
+      padding: 8px 14px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 14px;
+    }
+
+    button.active {
+      background: #ffffff;
+      color: #131314;
+      border-color: #ffffff;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="loader-box">
+    <!-- हा प्रत्यक्ष कॅनव्हास (Canvas) आहे -->
+    <canvas id="thinkingDots"></canvas>
+    <span id="statusText">टप्पा १: लाट (Wave)</span>
+  </div>
+
+  <div class="controls">
+    <button id="btnWave" class="active">टप्पा १: लाट</button>
+    <button id="btnOrbit">टप्पा २: त्रिकोण व आकुंचन</button>
+    <button id="btnAuto">ऑटो डेमो (दोन्ही टप्पे)</button>
+  </div>
+
+  <script>
+    class TwoStageDotsLoader {
+      constructor(canvas, options = {}) {
+        this.canvas = canvas;
+        this.ctx = canvas.getContext('2d');
+
+        // आकार आणि रंग (तुझ्या UI नुसार बदलता येतात)
+        this.size = options.size || 36;
+        this.color = options.color || '#ffffff';
+
+        // अंतर्गत अवस्था (Internal State)
+        this.state = 'wave';   // 'wave' किंवा 'orbit'
+        this.morph = 0;        // 0 = पूर्ण लाट, 1 = पूर्ण त्रिकोण
+        this.time = 0;         // एकूण वेळ (सेकंदांत)
+        this.orbitTime = 0;    // टप्पा २ साठी स्वतंत्र वेळ
+        this.lastFrame = 0;
+        this.rafId = null;
+
+        this.setupDPI();
+      }
+
+      // मोबाइल स्क्रीनवर डॉट्स तीक्ष्ण (Sharp) दिसण्यासाठी DPI सेटअप
+      setupDPI() {
+        const dpr = window.devicePixelRatio || 1;
+        this.canvas.width = this.size * dpr;
+        this.canvas.height = this.size * dpr;
+        this.canvas.style.width = `${this.size}px`;
+        this.canvas.style.height = `${this.size}px`;
+        this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+
+      // बाहेरून टप्पा बदलण्यासाठी फंक्शन
+      setState(newState) {
+        if (this.state !== newState) {
+          this.state = newState;
+          if (newState === 'orbit') {
+            this.orbitTime = 0; // त्रिकोणात जाताना पसरून आकुंचन पावण्याची लय नव्याने सुरू होते
+          }
+        }
+      }
+
+      start() {
+        if (this.rafId) return;
+        this.lastFrame = performance.now();
+        const loop = (now) => {
+          // फ्रेममधील अंतर (Delta Time) — 60Hz आणि 120Hz दोन्ही स्क्रीनवर सारखा वेग राहण्यासाठी
+          const dt = Math.min((now - this.lastFrame) / 1000, 0.05);
+          this.lastFrame = now;
+
+          this.update(dt);
+          this.draw();
+          this.rafId = requestAnimationFrame(loop);
+        };
+        this.rafId = requestAnimationFrame(loop);
+      }
+
+      stop() {
+        if (this.rafId) {
+          cancelAnimationFrame(this.rafId);
+          this.rafId = null;
+        }
+      }
+
+      update(dt) {
+        this.time += dt;
+
+        // टप्पा १ आणि टप्पा २ मधील मऊसूत स्थित्यंतर (Exponential Smoothing)
+        const targetMorph = this.state === 'orbit' ? 1 : 0;
+        this.morph += (targetMorph - this.morph) * (1 - Math.exp(-10 * dt));
+
+        if (this.morph > 0.01) {
+          this.orbitTime += dt;
+        }
+      }
+
+      draw() {
+        const ctx = this.ctx;
+        const s = this.size;
+        const cx = s / 2;
+        const cy = s / 2;
+        const dotRadius = s * 0.105; // प्रत्येक डॉटची त्रिज्या
+
+        ctx.clearRect(0, 0, s, s);
+        ctx.fillStyle = this.color;
+
+        // टप्पा १ (Wave) चे माप
+        const spacing = s * 0.28;
+        const waveAmplitude = s * 0.14;
+
+        // टप्पा २ (Orbit + Pinch) चे माप
+        const minR = dotRadius * 0.9; // केंद्राजवळ एकमेकांना जवळपास चिकटण्याचा बिंदू
+        const maxR = s * 0.27;        // बाहेर पसरण्याची कमाल त्रिज्या
+        const pulseWave = 0.5 + 0.5 * Math.cos(this.orbitTime * 5.2);
+        const orbitRadius = minR + (maxR - minR) * Math.pow(pulseWave, 0.85);
+        const baseRotation = this.orbitTime * 4.2;
+
+        for (let i = 0; i < 3; i++) {
+          // १) लाटेतील (Wave) स्थान
+          const waveX = cx + (i - 1) * spacing;
+          const waveY = cy + Math.sin(this.time * 5.0 - i * 1.1) * waveAmplitude;
+
+          // २) फिरणाऱ्या त्रिकोणातील (Orbit) स्थान — प्रत्येकी 120 अंशांचा कोन
+          const angle = baseRotation + i * ((Math.PI * 2) / 3);
+          const orbitX = cx + Math.cos(angle) * orbitRadius;
+          const orbitY = cy + Math.sin(angle) * orbitRadius;
+
+          // ३) दोन्ही स्थानांमधील अचूक मध्य (Linear Interpolation / Lerp)
+          const x = waveX + (orbitX - waveX) * this.morph;
+          const y = waveY + (orbitY - waveY) * this.morph;
+
+          ctx.beginPath();
+          ctx.arc(x, y, dotRadius, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+
+    // --- वापरण्याची पद्धत ---
+    const canvas = document.getElementById('thinkingDots');
+    const statusText = document.getElementById('statusText');
+    const loader = new TwoStageDotsLoader(canvas, { size: 36, color: '#ffffff' });
+    loader.start();
+
+    let autoTimer = null;
+    const buttons = document.querySelectorAll('button');
+
+    function setActiveButton(id) {
+      buttons.forEach(b => b.classList.remove('active'));
+      document.getElementById(id).classList.add('active');
+    }
+
+    function stopAuto() {
+      if (autoTimer) {
+        clearInterval(autoTimer);
+        autoTimer = null;
+      }
+    }
+
+    document.getElementById('btnWave').onclick = () => {
+      stopAuto();
+      setActiveButton('btnWave');
+      loader.setState('wave');
+      statusText.textContent = 'टप्पा १: लाट (Wave)';
+    };
+
+    document.getElementById('btnOrbit').onclick = () => {
+      stopAuto();
+      setActiveButton('btnOrbit');
+      loader.setState('orbit');
+      statusText.textContent = 'टप्पा २: त्रिकोण व आकुंचन (Orbit + Pinch)';
+    };
+
+    document.getElementById('btnAuto').onclick = () => {
+      stopAuto();
+      setActiveButton('btnAuto');
+      let current = 'wave';
+      loader.setState(current);
+      statusText.textContent = 'ऑटो: लाट सुरू आहे...';
+
+      // दर ३ सेकंदांनी टप्पा बदलून दाखवतो
+      autoTimer = setInterval(() => {
+        current = current === 'wave' ? 'orbit' : 'wave';
+        loader.setState(current);
+        statusText.textContent = current === 'wave'
+          ? 'ऑटो: लाट (Wave)'
+          : 'ऑटो: त्रिकोण व आकुंचन (Orbit + Pinch)';
+      }, 3000);
+    };
+  </script>
+</body>
+  </html>
