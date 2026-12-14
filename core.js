@@ -1922,7 +1922,9 @@ const GeminiAPI = {
   getFallbackModelChain(presetOverride = null) {
     const primary = this.resolvePreset(presetOverride);
     const hydrogenBackups = [
-      { id: 'hydrogen-b1', shortLabel: '3.5 Flash-Lite', model: 'gemini-3.5-flash-lite' }
+      { id: 'hydrogen-b1', shortLabel: '3.5 Flash-Lite', model: 'gemini-3.5-flash-lite' },
+      { id: 'hydrogen-b2', shortLabel: '2.5 Flash', model: 'gemini-2.5-flash' },
+      { id: 'hydrogen-b3', shortLabel: '2.5 Flash-Lite', model: 'gemini-2.5-flash-lite' }
     ];
     if (Store.state.api.modelAutoFallback === false) return [primary];
     if (primary.id === 'hydrogen') {
@@ -2354,12 +2356,21 @@ ${savedSummary}`
         const { slot, key } = keys[i];
         const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`;
         try {
-          const res = await fetch(url, {
+          let res = await fetch(url, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(payload)
           });
-          const data = await res.json();
+          let data = await res.json().catch(() => ({}));
+          if (!res.ok && (res.status === 503 || /high demand|overloaded/i.test(String(data?.error?.message || '')))) {
+            await new Promise((r) => setTimeout(r, 1400));
+            res = await fetch(url, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(payload)
+            });
+            data = await res.json().catch(() => ({}));
+          }
 
           if (!res.ok) {
             const msg = data?.error?.message || `HTTP ${res.status}`;
@@ -2608,6 +2619,17 @@ ${savedSummary}`
             body: JSON.stringify(payload),
             signal
           });
+
+          if (!res.ok && res.status === 503 && !(signal && signal.aborted)) {
+            await new Promise((r) => setTimeout(r, 1400));
+            if (signal && signal.aborted) throw new DOMException('Aborted', 'AbortError');
+            res = await fetch(url, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(payload),
+              signal
+            });
+          }
 
           if (!res.ok) {
             let msg = `HTTP ${res.status}`;
@@ -3686,17 +3708,30 @@ ${savedSummary}`
   async testKey(key) {
     const cleanKey = (key || '').trim();
     if (!cleanKey) throw new Error('Key is empty');
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen:generateContent?key=${encodeURIComponent(cleanKey)}`;
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ role: 'user', parts: [{ text: 'OK' }] }],
-        generationConfig: { maxOutputTokens: 4 }
-      })
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data?.error?.message || `HTTP ${res.status}`);
+    const probeModels = ['gemini-4-hydrogen', 'gemini-2.5-flash', 'gemini-2.5-flash-lite'];
+    let lastTestErr = 'Connection failed';
+    let probeOk = false;
+    for (const pm of probeModels) {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${pm}:generateContent?key=${encodeURIComponent(cleanKey)}`;
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: 'OK' }] }],
+          generationConfig: { maxOutputTokens: 4 }
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        probeOk = true;
+        break;
+      }
+      lastTestErr = data?.error?.message || `HTTP ${res.status}`;
+      if (res.status === 400 || res.status === 401 || /api.?key.?invalid|not valid/i.test(lastTestErr)) {
+        break;
+      }
+    }
+    if (!probeOk) throw new Error(lastTestErr);
 
     let detectedTier = 'free';
     try {

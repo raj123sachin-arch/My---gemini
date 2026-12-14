@@ -2505,6 +2505,7 @@ const ChatUI = {
       const feed = document.getElementById('chat-feed');
       const rowEl = document.getElementById(`msg-row-ai-${aiMsg.id}`);
       if (!feed || !rowEl) return false;
+      if (document.getElementById('view-chat')?.classList.contains('is-home') || feed.querySelector('.gem-home-wrap, .user-edit-card')) return false;
       const msgIdx = chat.messages.findIndex((m) => m.id === aiMsg.id);
       if (msgIdx < 0) return false;
 
@@ -2914,7 +2915,7 @@ ${prevText}` }] }],
     chat.messages = chat.messages.slice(0, userIdx);
     this.editingMsgIdx = null;
     Store.save();
-    await this.sendMessage(promptText, { existingDrafts: prevDrafts });
+    await this.sendMessage(promptText, { existingDrafts: prevDrafts, forceRender: true });
   },
 
   openAiMsgMoreMenu(idx) {
@@ -3148,7 +3149,7 @@ ${prevText}` }] }],
     this.editingMsgIdx = null;
     Store.save();
     this.renderSidebarChats();
-    await this.sendMessage(newText);
+    await this.sendMessage(newText, { forceRender: true });
   },
 
   clearMode() {
@@ -4967,9 +4968,12 @@ USER MESSAGE: ${userText}`;
     const existingFeed = document.getElementById('chat-feed');
     const canAppendUserInPlace = Boolean(
       existingFeed &&
+      !opts.forceRender &&
       !hadPendingAtts &&
       this.activeToolMode !== 'images' &&
-      !existingFeed.querySelector('.gem-home, .empty-state')
+      chat.messages.length > 1 &&
+      !document.getElementById('view-chat')?.classList.contains('is-home') &&
+      !existingFeed.querySelector('.gem-home, .gem-home-wrap, .empty-state, .user-edit-card')
     );
     if (canAppendUserInPlace) {
       const userIdx = chat.messages.length - 1;

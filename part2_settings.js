@@ -979,16 +979,35 @@ const SettingsUI = {
 
   async testApiKey(inputId) {
     const typed = (document.getElementById(inputId)?.value || '').trim();
-    const fallbackSaved = inputId === 'acc-key2' ? (Store.state.api.secondaryKey || '') : (Store.state.api.primaryKey || '');
+    const isSecondary = inputId === 'acc-key2';
+    const fallbackSaved = isSecondary ? (Store.state.api.secondaryKey || '') : (Store.state.api.primaryKey || '');
     const key = typed || fallbackSaved.trim();
     if (!key) return App.toast('Paste an API key first.');
     App.toast('Testing connection...');
     try {
       const info = await GeminiAPI.testKey(key);
+      let autoSavedNote = '';
+      if (typed) {
+        if (typeof SecureVault !== 'undefined' && !SecureVault.canStoreSecretsSafely()) {
+          autoSavedNote = ' (Keystore उपलब्ध नाही)';
+        } else {
+          if (isSecondary) {
+            Store.state.api.secondaryKey = typed;
+            if (!Store.state.api.primaryKey) Store.state.api.activeSlot = 'secondary';
+          } else {
+            Store.state.api.primaryKey = typed;
+            Store.state.api.activeSlot = 'primary';
+          }
+          Store.state.api.provider = 'gemini';
+          Store.save();
+          if (typeof App !== 'undefined' && App.renderProfileBadge) App.renderProfileBadge();
+          autoSavedNote = ' आणि सेव्ह झाली';
+        }
+      }
       if (info && info.tier === 'free') {
-        App.toast('✓ Free API Key वैध आहे! 4 Hydrogen (Free) सक्रिय केले.', 3800);
+        App.toast(`✓ Free API Key वैध आहे${autoSavedNote}! 4 Hydrogen सक्रिय केले.`, 3800);
       } else {
-        App.toast('✓ Paid API Key वैध आहे! सर्व Gemini 4 मॉडेल्स अनलॉक आहेत.', 3800);
+        App.toast(`✓ Paid API Key वैध आहे${autoSavedNote}! सर्व मॉडेल्स अनलॉक आहेत.`, 3800);
       }
       if (App.currentView === 'settings') this.render(this.subView);
     } catch (err) {
