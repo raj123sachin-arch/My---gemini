@@ -158,13 +158,28 @@ const SettingsUI = {
 
   _getTierInfo() {
     const api = Store.state.api || {};
-    const isOR = api.provider === 'openrouter';
-    const hasGemKey = Boolean((api.primaryKey || '').trim() || (api.secondaryKey || '').trim());
-    if (isOR && (api.openRouterKey || '').trim()) {
+    const prov = api.provider || 'gemini';
+    if (prov === 'sarvam' && (api.sarvamKey || '').trim()) {
+      return { badge: 'SARVAM', label: 'Sarvam AI Active', sub: api.sarvamModel || 'sarvam-105b', cls: 'pro' };
+    }
+    if (prov === 'custom' && (api.customKey || '').trim()) {
+      return { badge: 'CUSTOM', label: api.customName || 'Custom API Active', sub: api.customModel || 'Custom endpoint', cls: 'pro' };
+    }
+    if (prov === 'openai' && (api.openaiKey || '').trim()) {
+      return { badge: 'OPENAI', label: 'OpenAI Active', sub: api.openaiModel || 'gpt-4o-mini', cls: 'pro' };
+    }
+    if (prov === 'anthropic' && (api.anthropicKey || '').trim()) {
+      return { badge: 'CLAUDE', label: 'Anthropic Claude Active', sub: api.anthropicModel || 'claude-3-5-sonnet', cls: 'pro' };
+    }
+    if (prov === 'openrouter' && (api.openRouterKey || '').trim()) {
       return { badge: 'OR', label: 'OpenRouter', sub: api.openRouterModel || 'openrouter/free', cls: 'pro' };
     }
+    if (prov === 'local_gguf') {
+      return { badge: 'LOCAL', label: 'Offline Local AI', sub: typeof LocalLLM !== 'undefined' ? LocalLLM.getShortLabel() : 'Offline', cls: 'free' };
+    }
+    const hasGemKey = Boolean((api.primaryKey || '').trim() || (api.secondaryKey || '').trim());
     if (!hasGemKey) {
-      return { badge: 'NO KEY', label: 'API Key Not Set', sub: 'Add a free Gemini API key', cls: 'warn' };
+      return { badge: 'NO KEY', label: 'API Key Not Set', sub: 'Add Gemini, Sarvam, or any API key', cls: 'warn' };
     }
     if (api.keyTier === 'paid') {
       return { badge: 'PAID', label: 'Gemini Paid API', sub: '4 Neon, 4 Argon, 4 Carbon, 4 Hydrogen', cls: 'pro' };
@@ -510,9 +525,17 @@ const SettingsUI = {
     const monthSpent = Number(u.monthCostInr) || 0;
     const monthBudget = Math.max(0, Number(u.monthlyBudgetInr) || 0);
     const hasKeyLock = Boolean(api.keyVaultLock?.enabled && api.keyVaultLock?.hash);
-    const activeKeyStr = api.provider === 'openrouter'
-      ? (api.openRouterKey || '')
-      : (api.activeSlot === 'secondary' ? (api.secondaryKey || '') : (api.primaryKey || ''));
+    const activeKeyStr = api.provider === 'sarvam'
+      ? (api.sarvamKey || '')
+      : api.provider === 'custom'
+        ? (api.customKey || '')
+        : api.provider === 'openai'
+          ? (api.openaiKey || '')
+          : api.provider === 'anthropic'
+            ? (api.anthropicKey || '')
+            : api.provider === 'openrouter'
+              ? (api.openRouterKey || '')
+              : (api.activeSlot === 'secondary' ? (api.secondaryKey || '') : (api.primaryKey || ''));
     const maskedLast4 = activeKeyStr ? `••••${activeKeyStr.slice(-4)}` : 'Not configured';
     const detectedList = Array.isArray(api.detectedModels) && api.detectedModels.length
       ? api.detectedModels.slice(0, 3).join(', ')
@@ -722,7 +745,13 @@ const SettingsUI = {
 
   _renderApiKeyManager() {
     const api = Store.state.api || {};
-    const { primaryKey, secondaryKey, activeSlot, autoFallback, modelAutoFallback, modelPreset, liveModel, thinkingLevel, openaiKey, openaiModel, anthropicKey, anthropicModel, openRouterKey, openRouterModel } = api;
+    const {
+      primaryKey, secondaryKey, activeSlot, autoFallback, modelAutoFallback, modelPreset, liveModel, thinkingLevel,
+      openaiKey, openaiModel, anthropicKey, anthropicModel, openRouterKey, openRouterModel,
+      sarvamKey, sarvamModel, sarvamEndpoint, sarvamAuthHeader,
+      customName, customKey, customModel, customEndpoint, customAuthHeader
+    } = api;
+    const activeProv = api.provider || 'gemini';
     const activeChatPreset = GeminiAPI.resolvePreset(modelPreset).id;
     const activeLiveId = liveModel || 'gemini-3.8-live';
     const activeThink = thinkingLevel || 'auto';
@@ -740,17 +769,25 @@ const SettingsUI = {
             <span class="gem-usage-badge ${tier.cls}">${MD.escapeHtml(tier.badge)}</span>
           </div>
           <div style="font-size:12.5px;color:var(--text-secondary);margin-bottom:12px;line-height:1.5">
-            कोणतीही API Key (Gemini <code>AIza...</code>, OpenRouter <code>sk-or-...</code>, Claude किंवा OpenAI) इथे पेस्ट करा — ॲप प्रोव्हायडर आणि उपलब्ध मॉडेल्स आपोआप ओळखून नोंद करेल.
+            कोणतीही API Key पेस्ट करा व प्रोव्हायडर निवडा — की सेव्ह होताच वरच्या बारवर जुनं नाव जाऊन लगेच तुमचं नवीन मॉडेल सक्रिय होईल!
           </div>
           <div class="field" style="margin-bottom:10px">
-            <input id="smart-key-input" type="password" class="input" autocomplete="off" placeholder="AIzaSy... / sk-or-... / sk-..." />
+            <input id="smart-key-input" type="password" class="input" autocomplete="off" placeholder="AIzaSy... / Sarvam Key / sk-or-... / sk-..." />
           </div>
-          <div style="display:flex;gap:8px;align-items:center">
-            <select id="smart-key-slot" class="select" style="width:auto;flex:0 0 auto">
-              <option value="primary">Primary Slot</option>
-              <option value="secondary">Backup Slot</option>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <select id="smart-key-provider" class="select" style="width:auto;flex:1 1 130px">
+              <option value="auto">Auto Detect</option>
+              <option value="sarvam">🇮🇳 Sarvam AI</option>
+              <option value="gemini">✨ Gemini</option>
+              <option value="openrouter">⚡ OpenRouter</option>
+              <option value="openai">🤖 OpenAI</option>
+              <option value="anthropic">🧠 Claude</option>
             </select>
-            <button type="button" class="btn btn-primary" style="flex:1" onclick="SettingsUI.runSmartKeyDetect()">Detect &amp; Save Key</button>
+            <select id="smart-key-slot" class="select" style="width:auto;flex:0 0 auto">
+              <option value="primary">Primary</option>
+              <option value="secondary">Backup</option>
+            </select>
+            <button type="button" class="btn btn-primary" style="flex:1 1 140px" onclick="SettingsUI.runSmartKeyDetect()">Detect &amp; Activate</button>
           </div>
           <div style="margin-top:12px;display:flex;flex-wrap:wrap;gap:6px">
             ${detected.map((m) => `<span class="gem-model-tag">✓ ${MD.escapeHtml(m)}</span>`).join('')}
@@ -758,7 +795,99 @@ const SettingsUI = {
         </div>
 
         <div class="card">
-          <div style="font-size:15px;font-weight:600;margin-bottom:10px">Saved Gemini API Slots</div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px">
+            <div style="font-size:15px;font-weight:600">🇮🇳 Sarvam AI (मराठी व भारतीय भाषांसाठी)</div>
+            ${activeProv === 'sarvam' ? '<span class="gem-usage-badge pro">ACTIVE</span>' : (sarvamKey ? '<span style="font-size:11.5px;color:#81c995;font-weight:600">✓ Saved</span>' : '<span style="font-size:11.5px;color:var(--text-muted)">Not set</span>')}
+          </div>
+          <div style="font-size:12px;color:var(--text-secondary);margin-bottom:10px;line-height:1.45">
+            <code>dashboard.sarvam.ai</code> वरची तुमची Sarvam API Key इथे पेस्ट करा व <strong>Test &amp; Activate</strong> दाबा — वरच्या बारवर लगेच Sarvam मॉडेल दिसेल.
+          </div>
+          <div class="field">
+            <label style="display:flex;justify-content:space-between;align-items:center">
+              <span>Sarvam API Key</span>
+              ${sarvamKey ? `<span style="font-size:11.5px;color:#81c995;font-weight:600">✓ ${MD.escapeHtml(SecureVault.maskLast4(sarvamKey))}</span>` : '<span style="font-size:11.5px;color:var(--text-muted)">Empty</span>'}
+            </label>
+            <div style="display:flex;gap:6px">
+              <input id="acc-sarvam-key" type="password" class="input" value="" autocomplete="off" placeholder="${sarvamKey ? `Saved (${MD.escapeHtml(SecureVault.maskLast4(sarvamKey))})` : 'Sarvam API Key पेस्ट करा...'}" />
+              <button type="button" class="btn btn-primary btn-sm" onclick="SettingsUI.testProviderKey('sarvam')">Test &amp; Activate</button>
+              ${sarvamKey ? `<button type="button" class="btn btn-danger btn-sm" title="Clear" onclick="SettingsUI.clearApiKeySlot('sarvamKey')">✕</button>` : ''}
+            </div>
+          </div>
+          <div class="field" style="margin-bottom:8px">
+            <label>Sarvam Model ID (डॅशबोर्डवरील अचूक नाव)</label>
+            <input id="acc-sarvam-model" type="text" class="input" value="${MD.escapeHtml(sarvamModel || 'sarvam-105b')}" placeholder="sarvam-105b / sarvam-30b / sarvam-m" />
+            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
+              <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 10px;font-size:11.5px" onclick="document.getElementById('acc-sarvam-model').value='sarvam-105b'">sarvam-105b</button>
+              <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 10px;font-size:11.5px" onclick="document.getElementById('acc-sarvam-model').value='sarvam-30b'">sarvam-30b</button>
+              <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 10px;font-size:11.5px" onclick="document.getElementById('acc-sarvam-model').value='sarvam-m'">sarvam-m</button>
+            </div>
+          </div>
+          <details class="gem-adv-details" style="margin:8px 0 10px">
+            <summary>Advanced Sarvam Endpoint &amp; Header</summary>
+            <div style="margin-top:10px">
+              <div class="field">
+                <label>Endpoint URL</label>
+                <input id="acc-sarvam-url" type="text" class="input" value="${MD.escapeHtml(sarvamEndpoint || 'https://api.sarvam.ai/v1/chat/completions')}" />
+              </div>
+              <div class="field" style="margin-bottom:0">
+                <label>Auth Header Type</label>
+                <select id="acc-sarvam-auth" class="select">
+                  <option value="api-subscription-key" ${(sarvamAuthHeader || 'api-subscription-key') === 'api-subscription-key' ? 'selected' : ''}>api-subscription-key (Sarvam Default)</option>
+                  <option value="bearer" ${sarvamAuthHeader === 'bearer' ? 'selected' : ''}>Authorization: Bearer</option>
+                </select>
+              </div>
+            </div>
+          </details>
+          ${sarvamKey && activeProv !== 'sarvam' ? `<button type="button" class="btn btn-secondary btn-block" onclick="SettingsUI.activateProvider('sarvam')">🇮🇳 Switch Active Model to Sarvam AI</button>` : ''}
+        </div>
+
+        <div class="card">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px">
+            <div style="font-size:15px;font-weight:600">🔌 Universal Custom API (कोणतेही मॉडेल)</div>
+            ${activeProv === 'custom' ? '<span class="gem-usage-badge pro">ACTIVE</span>' : (customKey ? '<span style="font-size:11.5px;color:#81c995;font-weight:600">✓ Saved</span>' : '<span style="font-size:11.5px;color:var(--text-muted)">Optional</span>')}
+          </div>
+          <div style="font-size:12px;color:var(--text-secondary);margin-bottom:10px;line-height:1.45">
+            Groq, DeepSeek, Mistral, Together, xAI, किंवा कोणताही OpenAI-Compatible API इथे जोडा — वरच्या बारवर तुमचं निवडलेलं नाव दिसेल.
+          </div>
+          <div class="field">
+            <label>Display Name (वरच्या बारवर दिसणारे नाव)</label>
+            <input id="acc-custom-name" type="text" class="input" value="${MD.escapeHtml(customName || '')}" placeholder="उदा. DeepSeek V4 / Groq Llama" />
+          </div>
+          <div class="field">
+            <label>Endpoint URL (Chat Completions)</label>
+            <input id="acc-custom-url" type="text" class="input" value="${MD.escapeHtml(customEndpoint || '')}" placeholder="https://api.example.com/v1/chat/completions" />
+          </div>
+          <div class="field">
+            <label>Model ID</label>
+            <input id="acc-custom-model" type="text" class="input" value="${MD.escapeHtml(customModel || '')}" placeholder="उदा. deepseek-chat / llama-3.3-70b-versatile" />
+          </div>
+          <div class="field">
+            <label>Auth Header</label>
+            <select id="acc-custom-auth" class="select">
+              <option value="bearer" ${(customAuthHeader || 'bearer') === 'bearer' ? 'selected' : ''}>Authorization: Bearer (Standard)</option>
+              <option value="api-subscription-key" ${customAuthHeader === 'api-subscription-key' ? 'selected' : ''}>api-subscription-key</option>
+              <option value="x-api-key" ${customAuthHeader === 'x-api-key' ? 'selected' : ''}>x-api-key</option>
+            </select>
+          </div>
+          <div class="field" style="margin-bottom:8px">
+            <label style="display:flex;justify-content:space-between;align-items:center">
+              <span>Custom API Key</span>
+              ${customKey ? `<span style="font-size:11.5px;color:#81c995;font-weight:600">✓ ${MD.escapeHtml(SecureVault.maskLast4(customKey))}</span>` : '<span style="font-size:11.5px;color:var(--text-muted)">Empty</span>'}
+            </label>
+            <div style="display:flex;gap:6px">
+              <input id="acc-custom-key" type="password" class="input" value="" autocomplete="off" placeholder="${customKey ? `Saved (${MD.escapeHtml(SecureVault.maskLast4(customKey))})` : 'Paste API Key...'}" />
+              <button type="button" class="btn btn-primary btn-sm" onclick="SettingsUI.testProviderKey('custom')">Test &amp; Activate</button>
+              ${customKey ? `<button type="button" class="btn btn-danger btn-sm" title="Clear" onclick="SettingsUI.clearApiKeySlot('customKey')">✕</button>` : ''}
+            </div>
+          </div>
+          ${customKey && customEndpoint && customModel && activeProv !== 'custom' ? `<button type="button" class="btn btn-secondary btn-block" onclick="SettingsUI.activateProvider('custom')">🔌 Switch Active Model to ${MD.escapeHtml(customName || customModel)}</button>` : ''}
+        </div>
+
+        <div class="card">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px">
+            <div style="font-size:15px;font-weight:600">Saved Gemini API Slots</div>
+            ${activeProv === 'gemini' ? '<span class="gem-usage-badge free">ACTIVE</span>' : (primaryKey || secondaryKey ? `<button type="button" class="btn btn-secondary btn-sm" style="padding:4px 10px;font-size:11.5px" onclick="SettingsUI.activateProvider('gemini')">Use Gemini</button>` : '')}
+          </div>
           <div class="field">
             <label style="display:flex;justify-content:space-between;align-items:center">
               <span>Primary Key</span>
@@ -878,11 +1007,12 @@ const SettingsUI = {
   async runSmartKeyDetect() {
     const inp = document.getElementById('smart-key-input');
     const slot = document.getElementById('smart-key-slot')?.value || 'primary';
+    const forcedProv = document.getElementById('smart-key-provider')?.value || 'auto';
     const raw = (inp?.value || '').trim();
     if (!raw) return App.toast('आधी API Key पेस्ट करा.');
     App.toast('की आणि मॉडेल तपासत आहे...');
     try {
-      const res = await GeminiAPI.detectAndSaveApiKey(raw, slot);
+      const res = await GeminiAPI.detectAndSaveApiKey(raw, slot, forcedProv);
       if (inp) inp.value = '';
       App.renderProfileBadge();
       this.render('api_keys');
@@ -893,8 +1023,17 @@ const SettingsUI = {
     }
   },
 
+  activateProvider(prov) {
+    Store.state.api.provider = prov;
+    Store.save();
+    App.renderProfileBadge();
+    this.render('api_keys');
+    const pd = GeminiAPI.getActiveProviderDisplay();
+    App.toast(`✓ सक्रिय मॉडेल बदलले: ${pd.title}`, 2600);
+  },
+
   clearApiKeySlot(field) {
-    const allowed = ['primaryKey', 'secondaryKey', 'openaiKey', 'anthropicKey', 'openRouterKey'];
+    const allowed = ['primaryKey', 'secondaryKey', 'openaiKey', 'anthropicKey', 'openRouterKey', 'sarvamKey', 'customKey'];
     if (!allowed.includes(field)) return;
     if (!confirm('ही सेव्ह केलेली API Key सुरक्षितरीत्या काढून टाकायची का?')) return;
     Store.state.api[field] = '';
@@ -902,7 +1041,12 @@ const SettingsUI = {
       Store.state.api.keyTier = 'unknown';
       Store.state.api.detectedModels = [];
     }
+    const provMap = { sarvamKey: 'sarvam', customKey: 'custom', openaiKey: 'openai', anthropicKey: 'anthropic', openRouterKey: 'openrouter' };
+    if (provMap[field] && Store.state.api.provider === provMap[field]) {
+      Store.state.api.provider = 'gemini';
+    }
     Store.save();
+    App.renderProfileBadge();
     this.render('api_keys');
     App.toast('✓ API Key काढून टाकली.');
   },
@@ -913,7 +1057,9 @@ const SettingsUI = {
     const kOai = (document.getElementById('acc-openai-key')?.value || '').trim();
     const kAnt = (document.getElementById('acc-anthropic-key')?.value || '').trim();
     const kOr = (document.getElementById('acc-openrouter-key')?.value || '').trim();
-    const tryingNewSecret = Boolean(k1 || k2 || kOai || kAnt || kOr);
+    const kSarv = (document.getElementById('acc-sarvam-key')?.value || '').trim();
+    const kCust = (document.getElementById('acc-custom-key')?.value || '').trim();
+    const tryingNewSecret = Boolean(k1 || k2 || kOai || kAnt || kOr || kSarv || kCust);
 
     if (tryingNewSecret && typeof SecureVault !== 'undefined' && !SecureVault.canStoreSecretsSafely()) {
       return App.toast('⚠️ Android Keystore उपलब्ध नाही — सुरक्षेसाठी API Key सेव्ह केली नाही.', 4500);
@@ -924,6 +1070,24 @@ const SettingsUI = {
     if (kOai) Store.state.api.openaiKey = kOai;
     if (kAnt) Store.state.api.anthropicKey = kAnt;
     if (kOr) Store.state.api.openRouterKey = kOr;
+    if (kSarv) { Store.state.api.sarvamKey = kSarv; Store.state.api.provider = 'sarvam'; }
+    if (kCust) { Store.state.api.customKey = kCust; Store.state.api.provider = 'custom'; }
+
+    const sMod = (document.getElementById('acc-sarvam-model')?.value || '').trim();
+    if (sMod) Store.state.api.sarvamModel = sMod;
+    const sUrl = (document.getElementById('acc-sarvam-url')?.value || '').trim();
+    if (sUrl) Store.state.api.sarvamEndpoint = sUrl;
+    const sAuth = (document.getElementById('acc-sarvam-auth')?.value || '').trim();
+    if (sAuth) Store.state.api.sarvamAuthHeader = sAuth;
+
+    const cName = (document.getElementById('acc-custom-name')?.value || '').trim();
+    Store.state.api.customName = cName;
+    const cUrl = (document.getElementById('acc-custom-url')?.value || '').trim();
+    Store.state.api.customEndpoint = cUrl;
+    const cMod = (document.getElementById('acc-custom-model')?.value || '').trim();
+    Store.state.api.customModel = cMod;
+    const cAuth = (document.getElementById('acc-custom-auth')?.value || '').trim();
+    if (cAuth) Store.state.api.customAuthHeader = cAuth;
 
     Store.state.api.activeSlot = document.getElementById('acc-slot')?.value || 'primary';
     Store.state.api.autoFallback = document.getElementById('acc-fallback')?.classList.contains('on') || false;
@@ -955,25 +1119,93 @@ const SettingsUI = {
 
   async testProviderKey(provider) {
     try {
-      if (provider === 'openai') {
-        const k = (document.getElementById('acc-openai-key')?.value || '').trim() || (Store.state.api.openaiKey || '').trim();
+      const canStore = typeof SecureVault === 'undefined' || SecureVault.canStoreSecretsSafely();
+      if (provider === 'sarvam') {
+        const typed = (document.getElementById('acc-sarvam-key')?.value || '').trim();
+        const k = typed || (Store.state.api.sarvamKey || '').trim();
+        const mod = (document.getElementById('acc-sarvam-model')?.value || Store.state.api.sarvamModel || 'sarvam-105b').trim();
+        const ep = (document.getElementById('acc-sarvam-url')?.value || Store.state.api.sarvamEndpoint || 'https://api.sarvam.ai/v1/chat/completions').trim();
+        const auth = (document.getElementById('acc-sarvam-auth')?.value || Store.state.api.sarvamAuthHeader || 'api-subscription-key').trim();
+        App.toast('🇮🇳 Sarvam AI तपासत आहे...');
+        await GeminiAPI.testSarvamKey(k, mod, ep, auth);
+        if (!canStore && typed) throw new Error('Android Keystore उपलब्ध नाही.');
+        if (typed) Store.state.api.sarvamKey = typed;
+        Store.state.api.sarvamModel = mod;
+        Store.state.api.sarvamEndpoint = ep;
+        Store.state.api.sarvamAuthHeader = auth;
+        Store.state.api.provider = 'sarvam';
+        Store.state.api.detectedModels = [mod];
+        Store.save();
+        App.renderProfileBadge();
+        this.render('api_keys');
+        App.toast(`✓ Sarvam AI (${mod}) सेव्ह व सक्रिय झाले!`, 3800);
+      } else if (provider === 'custom') {
+        const typed = (document.getElementById('acc-custom-key')?.value || '').trim();
+        const k = typed || (Store.state.api.customKey || '').trim();
+        const name = (document.getElementById('acc-custom-name')?.value || Store.state.api.customName || '').trim();
+        const ep = (document.getElementById('acc-custom-url')?.value || Store.state.api.customEndpoint || '').trim();
+        const mod = (document.getElementById('acc-custom-model')?.value || Store.state.api.customModel || '').trim();
+        const auth = (document.getElementById('acc-custom-auth')?.value || Store.state.api.customAuthHeader || 'bearer').trim();
+        App.toast('🔌 Custom API तपासत आहे...');
+        await GeminiAPI.testCustomApiKey({ key: k, model: mod, endpoint: ep, authHeader: auth });
+        if (!canStore && typed) throw new Error('Android Keystore उपलब्ध नाही.');
+        if (typed) Store.state.api.customKey = typed;
+        Store.state.api.customName = name || mod;
+        Store.state.api.customEndpoint = ep;
+        Store.state.api.customModel = mod;
+        Store.state.api.customAuthHeader = auth;
+        Store.state.api.provider = 'custom';
+        Store.state.api.detectedModels = [name || mod];
+        Store.save();
+        App.renderProfileBadge();
+        this.render('api_keys');
+        App.toast(`✓ ${name || mod} सेव्ह व सक्रिय झाले!`, 3800);
+      } else if (provider === 'openai') {
+        const typed = (document.getElementById('acc-openai-key')?.value || '').trim();
+        const k = typed || (Store.state.api.openaiKey || '').trim();
+        const mod = (document.getElementById('acc-openai-model')?.value || Store.state.api.openaiModel || 'gpt-4o-mini').trim();
         App.toast('OpenAI Key तपासत आहे...');
         await GeminiAPI.testOpenAIKey(k);
-        App.toast('✓ OpenAI Key वैध आहे!');
+        if (!canStore && typed) throw new Error('Android Keystore उपलब्ध नाही.');
+        if (typed) Store.state.api.openaiKey = typed;
+        Store.state.api.openaiModel = mod;
+        Store.state.api.provider = 'openai';
+        Store.save();
+        App.renderProfileBadge();
+        this.render('api_keys');
+        App.toast(`✓ OpenAI (${mod}) सेव्ह व सक्रिय झाले!`, 3800);
       } else if (provider === 'anthropic') {
-        const k = (document.getElementById('acc-anthropic-key')?.value || '').trim() || (Store.state.api.anthropicKey || '').trim();
+        const typed = (document.getElementById('acc-anthropic-key')?.value || '').trim();
+        const k = typed || (Store.state.api.anthropicKey || '').trim();
+        const mod = (document.getElementById('acc-anthropic-model')?.value || Store.state.api.anthropicModel || 'claude-3-5-sonnet-latest').trim();
         App.toast('Claude Key तपासत आहे...');
         await GeminiAPI.testAnthropicKey(k);
-        App.toast('✓ Anthropic Claude Key वैध आहे!');
+        if (!canStore && typed) throw new Error('Android Keystore उपलब्ध नाही.');
+        if (typed) Store.state.api.anthropicKey = typed;
+        Store.state.api.anthropicModel = mod;
+        Store.state.api.provider = 'anthropic';
+        Store.save();
+        App.renderProfileBadge();
+        this.render('api_keys');
+        App.toast(`✓ Claude (${mod}) सेव्ह व सक्रिय झाले!`, 3800);
       } else if (provider === 'openrouter') {
-        const k = (document.getElementById('acc-openrouter-key')?.value || '').trim() || (Store.state.api.openRouterKey || '').trim();
+        const typed = (document.getElementById('acc-openrouter-key')?.value || '').trim();
+        const k = typed || (Store.state.api.openRouterKey || '').trim();
+        const mod = (document.getElementById('acc-openrouter-model')?.value || Store.state.api.openRouterModel || 'openrouter/free').trim();
         App.toast('OpenRouter Key तपासत आहे...');
         await GeminiAPI.testOpenRouterKey(k);
-        App.toast('✓ OpenRouter Key वैध आहे!');
+        if (!canStore && typed) throw new Error('Android Keystore उपलब्ध नाही.');
+        if (typed) Store.state.api.openRouterKey = typed;
+        Store.state.api.openRouterModel = mod;
+        Store.state.api.provider = 'openrouter';
+        Store.save();
+        App.renderProfileBadge();
+        this.render('api_keys');
+        App.toast(`✓ OpenRouter (${mod}) सेव्ह व सक्रिय झाले!`, 3800);
       }
     } catch (err) {
       const safeMsg = typeof SecureVault !== 'undefined' ? SecureVault.redactSecrets(err.message) : err.message;
-      App.toast(`❌ Key एरर: ${safeMsg}`, 4500);
+      App.toast(`❌ Key एरर: ${safeMsg}`, 4800);
     }
   },
 

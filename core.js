@@ -129,7 +129,16 @@ function createDefaultState() {
       openaiKey: '',
       openaiModel: 'gpt-4o-mini',
       anthropicKey: '',
-      anthropicModel: 'claude-3-5-sonnet-latest'
+      anthropicModel: 'claude-3-5-sonnet-latest',
+      sarvamKey: '',
+      sarvamModel: 'sarvam-105b',
+      sarvamEndpoint: 'https://api.sarvam.ai/v1/chat/completions',
+      sarvamAuthHeader: 'api-subscription-key',
+      customName: '',
+      customKey: '',
+      customModel: '',
+      customEndpoint: '',
+      customAuthHeader: 'bearer'
     },
     localLlm: {
       activeFile: '',
@@ -406,6 +415,8 @@ const SecureVault = {
       openRouterKey: String(api.openRouterKey || '').trim(),
       openaiKey: String(api.openaiKey || '').trim(),
       anthropicKey: String(api.anthropicKey || '').trim(),
+      sarvamKey: String(api.sarvamKey || '').trim(),
+      customKey: String(api.customKey || '').trim(),
       cloudSyncToken: String(cs.token || cs.githubToken || '').trim(),
       connectorKeys: cleanConn
     };
@@ -430,6 +441,8 @@ const SecureVault = {
     state.api.openRouterKey = pick(state.api.openRouterKey, sec.openRouterKey);
     state.api.openaiKey = pick(state.api.openaiKey, sec.openaiKey);
     state.api.anthropicKey = pick(state.api.anthropicKey, sec.anthropicKey);
+    state.api.sarvamKey = pick(state.api.sarvamKey, sec.sarvamKey);
+    state.api.customKey = pick(state.api.customKey, sec.customKey);
 
     const mergedGh = pick(state.settings.cloudSync.token || state.settings.cloudSync.githubToken, sec.cloudSyncToken || sec.githubToken);
     state.settings.cloudSync.token = mergedGh;
@@ -448,7 +461,7 @@ const SecureVault = {
 
   hasAnySecret(sec) {
     if (!sec) return false;
-    if (sec.primaryKey || sec.secondaryKey || sec.openRouterKey || sec.openaiKey || sec.anthropicKey || sec.cloudSyncToken || sec.githubToken) {
+    if (sec.primaryKey || sec.secondaryKey || sec.openRouterKey || sec.openaiKey || sec.anthropicKey || sec.sarvamKey || sec.customKey || sec.cloudSyncToken || sec.githubToken) {
       return true;
     }
     if (sec.connectorKeys && typeof sec.connectorKeys === 'object') {
@@ -466,7 +479,9 @@ const SecureVault = {
         secondaryKey: '',
         openRouterKey: '',
         openaiKey: '',
-        anthropicKey: ''
+        anthropicKey: '',
+        sarvamKey: '',
+        customKey: ''
       },
       settings: {
         ...(state.settings || {}),
@@ -523,6 +538,8 @@ const SecureVault = {
         openRouterKey: vaulted.openRouterKey || legacySecrets.openRouterKey,
         openaiKey: vaulted.openaiKey || legacySecrets.openaiKey,
         anthropicKey: vaulted.anthropicKey || legacySecrets.anthropicKey,
+        sarvamKey: vaulted.sarvamKey || legacySecrets.sarvamKey,
+        customKey: vaulted.customKey || legacySecrets.customKey,
         cloudSyncToken: vaulted.cloudSyncToken || vaulted.githubToken || legacySecrets.cloudSyncToken,
         connectorKeys: { ...(legacySecrets.connectorKeys || {}), ...(vaulted.connectorKeys || {}) }
       }, false);
@@ -690,6 +707,15 @@ const Store = {
     if (!this.state.api.openaiModel) this.state.api.openaiModel = 'gpt-4o-mini';
     if (typeof this.state.api.anthropicKey !== 'string') this.state.api.anthropicKey = '';
     if (!this.state.api.anthropicModel) this.state.api.anthropicModel = 'claude-3-5-sonnet-latest';
+    if (typeof this.state.api.sarvamKey !== 'string') this.state.api.sarvamKey = '';
+    if (!this.state.api.sarvamModel) this.state.api.sarvamModel = 'sarvam-105b';
+    if (!this.state.api.sarvamEndpoint) this.state.api.sarvamEndpoint = 'https://api.sarvam.ai/v1/chat/completions';
+    if (!this.state.api.sarvamAuthHeader) this.state.api.sarvamAuthHeader = 'api-subscription-key';
+    if (typeof this.state.api.customName !== 'string') this.state.api.customName = '';
+    if (typeof this.state.api.customKey !== 'string') this.state.api.customKey = '';
+    if (typeof this.state.api.customModel !== 'string') this.state.api.customModel = '';
+    if (typeof this.state.api.customEndpoint !== 'string') this.state.api.customEndpoint = '';
+    if (!this.state.api.customAuthHeader) this.state.api.customAuthHeader = 'bearer';
     if (!this.state.usage.ratesInr) {
       this.state.usage.ratesInr = {
         carbon: { in: 215, out: 1280 },
@@ -1073,11 +1099,20 @@ const CloudSync = {
       openRouterModelName: scrubbed.api?.openRouterModelName || 'Auto Free Router',
       openaiModel: scrubbed.api?.openaiModel || 'gpt-4o-mini',
       anthropicModel: scrubbed.api?.anthropicModel || 'claude-3-5-sonnet-latest',
+      sarvamModel: scrubbed.api?.sarvamModel || 'sarvam-105b',
+      sarvamEndpoint: scrubbed.api?.sarvamEndpoint || 'https://api.sarvam.ai/v1/chat/completions',
+      sarvamAuthHeader: scrubbed.api?.sarvamAuthHeader || 'api-subscription-key',
+      customName: scrubbed.api?.customName || '',
+      customModel: scrubbed.api?.customModel || '',
+      customEndpoint: scrubbed.api?.customEndpoint || '',
+      customAuthHeader: scrubbed.api?.customAuthHeader || 'bearer',
       primaryKey: '',
       secondaryKey: '',
       openRouterKey: '',
       openaiKey: '',
-      anthropicKey: ''
+      anthropicKey: '',
+      sarvamKey: '',
+      customKey: ''
     };
 
     const settingsCopy = {
@@ -1133,7 +1168,9 @@ const CloudSync = {
         secondaryKey: '',
         openRouterKey: '',
         openaiKey: '',
-        anthropicKey: ''
+        anthropicKey: '',
+        sarvamKey: '',
+        customKey: ''
       },
       settings: {
         ...def.settings,
@@ -2299,12 +2336,464 @@ ${savedSummary}`
     return reply;
   },
 
+
+  getActiveProviderDisplay() {
+    const api = Store.state.api || {};
+    const prov = api.provider || 'gemini';
+    const thinkLvl = (typeof this.getEffectiveThinkingSetting === 'function')
+      ? this.getEffectiveThinkingSetting()
+      : (api.thinkingLevel || 'auto');
+    const thinkCap = thinkLvl.charAt(0).toUpperCase() + thinkLvl.slice(1);
+
+    if (prov === 'local_gguf') {
+      const lbl = (typeof LocalLLM !== 'undefined' && LocalLLM.getShortLabel) ? LocalLLM.getShortLabel() : 'Local AI';
+      const loaded = Boolean(typeof LocalLLM !== 'undefined' && LocalLLM.getLoadedModelName && LocalLLM.getLoadedModelName());
+      return { provider: 'local_gguf', title: `🦙 ${lbl}`, sub: 'Offline', badge: 'LOCAL', hasKey: loaded, isGemini: false, isLocal: true };
+    }
+    if (prov === 'sarvam') {
+      const rawMod = (api.sarvamModel || 'sarvam-105b').trim();
+      const niceMod = rawMod.replace(/^sarvam[-_\s]*/i, 'Sarvam ').replace(/\s+/g, ' ').trim() || rawMod;
+      const hasKey = Boolean((api.sarvamKey || '').trim());
+      return { provider: 'sarvam', title: `🇮🇳 ${niceMod}`, sub: 'Sarvam', badge: 'SARVAM', hasKey, isGemini: false, isLocal: false };
+    }
+    if (prov === 'custom') {
+      const rawName = (api.customName || '').trim();
+      const shortMod = (api.customModel || 'Custom AI').split('/').pop().trim();
+      const title = rawName || shortMod || 'Custom AI';
+      const hasKey = Boolean((api.customKey || '').trim() && (api.customEndpoint || '').trim() && (api.customModel || '').trim());
+      return { provider: 'custom', title: `🔌 ${title}`, sub: 'Custom', badge: 'CUSTOM', hasKey, isGemini: false, isLocal: false };
+    }
+    if (prov === 'openai') {
+      const mod = (api.openaiModel || 'gpt-4o-mini').trim();
+      const hasKey = Boolean((api.openaiKey || '').trim());
+      return { provider: 'openai', title: `🤖 ${mod}`, sub: 'OpenAI', badge: 'OPENAI', hasKey, isGemini: false, isLocal: false };
+    }
+    if (prov === 'anthropic') {
+      const mod = (api.anthropicModel || 'claude-3-5-sonnet-latest').trim().replace(/-latest$/i, '');
+      const hasKey = Boolean((api.anthropicKey || '').trim());
+      return { provider: 'anthropic', title: `🧠 ${mod}`, sub: 'Claude', badge: 'CLAUDE', hasKey, isGemini: false, isLocal: false };
+    }
+    if (prov === 'openrouter') {
+      const shortMod = (api.openRouterModel || 'openrouter/free').split('/').pop().replace(':free', '');
+      const hasKey = Boolean((api.openRouterKey || '').trim());
+      return { provider: 'openrouter', title: `⚡ ${shortMod}`, sub: 'OR', badge: 'OR', hasKey, isGemini: false, isLocal: false };
+    }
+    const preset = this.resolvePreset();
+    const hasKey = this.getOrderedKeys().length > 0;
+    const badge = !hasKey ? 'NO KEY' : (api.keyTier === 'paid' ? 'PAID' : 'FREE');
+    return { provider: 'gemini', title: preset.shortLabel, sub: thinkCap, badge, hasKey, isGemini: true, isLocal: false };
+  },
+
+  _buildOpenAIMessages(contents, systemInstruction = '', opts = {}) {
+    const fullSystem = this.buildSystemPrompt(systemInstruction);
+    const messages = [];
+    if (fullSystem) {
+      messages.push({ role: 'system', content: fullSystem });
+    }
+    const rawTurns = Array.isArray(contents) ? contents : [];
+    const trimmedTurns = opts.maxTurns ? rawTurns.slice(-opts.maxTurns) : rawTurns;
+
+    for (const turn of trimmedTurns) {
+      const role = turn.role === 'model' ? 'assistant' : 'user';
+      const parts = Array.isArray(turn.parts) ? turn.parts : [];
+      const hasImage = !opts.textOnly && parts.some((p) => p?.inlineData?.mimeType && p.inlineData.mimeType.startsWith('image/'));
+      if (hasImage) {
+        const contentArr = [];
+        for (const p of parts) {
+          if (typeof p?.text === 'string' && p.text.trim()) {
+            contentArr.push({ type: 'text', text: p.text });
+          } else if (p?.inlineData?.data) {
+            const mime = p.inlineData.mimeType || 'image/jpeg';
+            if (mime.startsWith('image/')) {
+              contentArr.push({ type: 'image_url', image_url: { url: `data:${mime};base64,${p.inlineData.data}` } });
+            } else {
+              contentArr.push({ type: 'text', text: `[Attached file: ${mime}]` });
+            }
+          }
+        }
+        if (contentArr.length > 0) messages.push({ role, content: contentArr });
+      } else {
+        const text = parts
+          .map((p) => {
+            if (typeof p?.text === 'string') return p.text;
+            if (p?.inlineData) return `[Attached ${p.inlineData.mimeType?.startsWith('image/') ? 'image (switch to Gemini for vision)' : (p.inlineData.mimeType || 'file')}]`;
+            if (p?.fileData) return `[Attached file: ${p.fileData.mimeType || 'file'}]`;
+            return '';
+          })
+          .filter(Boolean)
+          .join('\n')
+          .trim();
+        if (text) messages.push({ role, content: text });
+      }
+    }
+
+    if (opts.enforceAlternation) {
+      const out = [];
+      for (const m of messages) {
+        if (m.role === 'system') {
+          out.push(m);
+          continue;
+        }
+        const nonSys = out.filter((x) => x.role !== 'system');
+        if (nonSys.length === 0 && m.role === 'assistant') continue;
+        const prev = out[out.length - 1];
+        if (prev && prev.role === m.role && typeof prev.content === 'string' && typeof m.content === 'string') {
+          prev.content = `${prev.content}\n\n${m.content}`;
+        } else {
+          out.push(m);
+        }
+      }
+      return out;
+    }
+    return messages;
+  },
+
+  _buildAuthHeaders(key, authHeader = 'bearer', extraHeaders = {}) {
+    const h = { 'Content-Type': 'application/json', ...(extraHeaders || {}) };
+    const cleanKey = String(key || '').trim();
+    const mode = String(authHeader || 'bearer').toLowerCase();
+    if (mode === 'api-subscription-key') {
+      h['api-subscription-key'] = cleanKey;
+    } else if (mode === 'x-api-key') {
+      h['x-api-key'] = cleanKey;
+    } else {
+      h['Authorization'] = `Bearer ${cleanKey}`;
+    }
+    return h;
+  },
+
+  _resolveCompatConfig(provider) {
+    const api = Store.state.api || {};
+    if (provider === 'sarvam') {
+      return {
+        providerLabel: 'Sarvam AI',
+        url: (api.sarvamEndpoint || 'https://api.sarvam.ai/v1/chat/completions').trim(),
+        key: (api.sarvamKey || '').trim(),
+        model: (api.sarvamModel || 'sarvam-105b').trim(),
+        authHeader: (api.sarvamAuthHeader || 'api-subscription-key').trim(),
+        enforceAlternation: true,
+        textOnly: true,
+        maxTurns: 12,
+        maxTokens: 2048
+      };
+    }
+    if (provider === 'openai') {
+      return {
+        providerLabel: 'OpenAI',
+        url: 'https://api.openai.com/v1/chat/completions',
+        key: (api.openaiKey || '').trim(),
+        model: (api.openaiModel || 'gpt-4o-mini').trim(),
+        authHeader: 'bearer',
+        enforceAlternation: false,
+        textOnly: false,
+        maxTurns: 16
+      };
+    }
+    return {
+      providerLabel: (api.customName || 'Custom AI').trim(),
+      url: (api.customEndpoint || '').trim(),
+      key: (api.customKey || '').trim(),
+      model: (api.customModel || '').trim(),
+      authHeader: (api.customAuthHeader || 'bearer').trim(),
+      enforceAlternation: true,
+      textOnly: false,
+      maxTurns: 14
+    };
+  },
+
+  async generateViaOpenAICompat({ provider = 'custom', contents, systemInstruction = '', temperature = 0.7 }) {
+    const cfg = this._resolveCompatConfig(provider);
+    if (!cfg.key) throw new Error(`${cfg.providerLabel} API Key सेट नाही — Settings → API Keys मध्ये की जोडा.`);
+    if (!cfg.url) throw new Error(`${cfg.providerLabel} Endpoint URL सेट नाही.`);
+    if (!cfg.model) throw new Error(`${cfg.providerLabel} Model ID सेट नाही.`);
+
+    const messages = this._buildOpenAIMessages(contents, systemInstruction, {
+      enforceAlternation: cfg.enforceAlternation,
+      textOnly: cfg.textOnly,
+      maxTurns: cfg.maxTurns
+    });
+    const bodyObj = { model: cfg.model, messages, temperature };
+    if (cfg.maxTokens) bodyObj.max_tokens = cfg.maxTokens;
+
+    const res = await fetch(cfg.url, {
+      method: 'POST',
+      headers: this._buildAuthHeaders(cfg.key, cfg.authHeader),
+      body: JSON.stringify(bodyObj)
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const msg = data?.error?.message || data?.detail || data?.message || `${cfg.providerLabel} HTTP ${res.status}`;
+      throw new Error(`${cfg.providerLabel} (${cfg.model}): ${msg}`);
+    }
+    const msgContent = data?.choices?.[0]?.message?.content;
+    let reply = '';
+    if (typeof msgContent === 'string') reply = msgContent.trim();
+    else if (Array.isArray(msgContent)) reply = msgContent.map((c) => c?.text || '').join('\n').trim();
+    if (!reply) throw new Error(`${cfg.providerLabel} कडून रिकामा प्रतिसाद आला.`);
+    this.lastModelLabel = this.getActiveProviderDisplay().title;
+    this.lastWasFallback = false;
+    Store.trackUsage();
+    return reply;
+  },
+
+  async streamViaOpenAICompat({ provider = 'custom', contents, systemInstruction = '', temperature = 0.7, onChunk = null, onThought = null, signal = null }) {
+    const cfg = this._resolveCompatConfig(provider);
+    if (!cfg.key) throw new Error(`${cfg.providerLabel} API Key सेट नाही — Settings → API Keys मध्ये की जोडा.`);
+    if (!cfg.url) throw new Error(`${cfg.providerLabel} Endpoint URL सेट नाही.`);
+    if (!cfg.model) throw new Error(`${cfg.providerLabel} Model ID सेट नाही.`);
+
+    const messages = this._buildOpenAIMessages(contents, systemInstruction, {
+      enforceAlternation: cfg.enforceAlternation,
+      textOnly: cfg.textOnly,
+      maxTurns: cfg.maxTurns
+    });
+    const bodyObj = { model: cfg.model, messages, temperature, stream: true };
+    if (cfg.maxTokens) bodyObj.max_tokens = cfg.maxTokens;
+
+    const res = await fetch(cfg.url, {
+      method: 'POST',
+      headers: this._buildAuthHeaders(cfg.key, cfg.authHeader),
+      body: JSON.stringify(bodyObj),
+      signal
+    });
+
+    if (!res.ok) {
+      let errMsg = `${cfg.providerLabel} HTTP ${res.status}`;
+      try {
+        const d = await res.json();
+        errMsg = d?.error?.message || d?.detail || d?.message || errMsg;
+      } catch (_) {}
+      throw new Error(`${cfg.providerLabel} (${cfg.model}): ${errMsg}`);
+    }
+
+    const ct = String(res.headers?.get?.('content-type') || '').toLowerCase();
+    if (!res.body || (ct.includes('application/json') && !ct.includes('event-stream'))) {
+      const data = await res.json().catch(() => null);
+      const direct = data?.choices?.[0]?.message?.content;
+      const reply = (typeof direct === 'string' && direct.trim())
+        ? direct.trim()
+        : await this.generateViaOpenAICompat({ provider, contents, systemInstruction, temperature });
+      if (onChunk) onChunk(reply);
+      this.lastModelLabel = this.getActiveProviderDisplay().title;
+      Store.trackUsage();
+      return reply;
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder('utf-8');
+    let buffer = '';
+    let fullText = '';
+    let fullThought = '';
+
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split(/\r?\n/);
+        buffer = lines.pop() || '';
+        for (const rawLine of lines) {
+          const line = rawLine.trim();
+          if (!line.startsWith('data:')) continue;
+          const payloadStr = line.slice(5).trim();
+          if (!payloadStr || payloadStr === '[DONE]') continue;
+          try {
+            const parsed = JSON.parse(payloadStr);
+            const deltaObj = parsed?.choices?.[0]?.delta || {};
+            const rDelta = deltaObj.reasoning || deltaObj.reasoning_content || '';
+            if (typeof rDelta === 'string' && rDelta.length > 0) {
+              fullThought += rDelta;
+              if (onThought) onThought(fullThought);
+            }
+            const delta = deltaObj.content;
+            if (typeof delta === 'string' && delta.length > 0) {
+              fullText += delta;
+              if (onChunk) onChunk(fullText);
+            }
+          } catch (_) {}
+        }
+      }
+    } catch (err) {
+      if (err?.name === 'AbortError') {
+        if (fullText.trim()) {
+          Store.trackUsage();
+          return fullText.trim();
+        }
+        throw err;
+      }
+      throw err;
+    }
+
+    if (!fullText.trim()) {
+      const fb = await this.generateViaOpenAICompat({ provider, contents, systemInstruction, temperature });
+      if (onChunk) onChunk(fb);
+      return fb;
+    }
+    this.lastModelLabel = this.getActiveProviderDisplay().title;
+    this.lastWasFallback = false;
+    Store.trackUsage();
+    return fullText.trim();
+  },
+
+  async generateViaAnthropic({ contents, systemInstruction = '', temperature = 0.7 }) {
+    const key = (Store.state.api.anthropicKey || '').trim();
+    if (!key) throw new Error('Anthropic Claude API Key सेट नाही — Settings → API Keys मध्ये की जोडा.');
+    const model = (Store.state.api.anthropicModel || 'claude-3-5-sonnet-latest').trim();
+    const fullSystem = this.buildSystemPrompt(systemInstruction);
+    const msgs = this._buildOpenAIMessages(contents, '', { enforceAlternation: true, textOnly: true, maxTurns: 14 })
+      .filter((m) => m.role !== 'system');
+
+    const body = { model, max_tokens: 2048, temperature, messages: msgs };
+    if (fullSystem) body.system = fullSystem;
+
+    const res = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-api-key': key,
+        'anthropic-version': '2023-06-01',
+        'anthropic-dangerous-direct-browser-access': 'true'
+      },
+      body: JSON.stringify(body)
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(`Claude (${model}): ${data?.error?.message || `HTTP ${res.status}`}`);
+    const txt = (data?.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('\n').trim();
+    if (!txt) throw new Error('Claude कडून रिकामा प्रतिसाद आला.');
+    this.lastModelLabel = this.getActiveProviderDisplay().title;
+    Store.trackUsage();
+    return txt;
+  },
+
+  async streamViaAnthropic({ contents, systemInstruction = '', temperature = 0.7, onChunk = null, signal = null }) {
+    const key = (Store.state.api.anthropicKey || '').trim();
+    if (!key) throw new Error('Anthropic Claude API Key सेट नाही — Settings → API Keys मध्ये की जोडा.');
+    const model = (Store.state.api.anthropicModel || 'claude-3-5-sonnet-latest').trim();
+    const fullSystem = this.buildSystemPrompt(systemInstruction);
+    const msgs = this._buildOpenAIMessages(contents, '', { enforceAlternation: true, textOnly: true, maxTurns: 14 })
+      .filter((m) => m.role !== 'system');
+
+    const body = { model, max_tokens: 2048, temperature, stream: true, messages: msgs };
+    if (fullSystem) body.system = fullSystem;
+
+    const res = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-api-key': key,
+        'anthropic-version': '2023-06-01',
+        'anthropic-dangerous-direct-browser-access': 'true'
+      },
+      body: JSON.stringify(body),
+      signal
+    });
+    if (!res.ok) {
+      const d = await res.json().catch(() => ({}));
+      throw new Error(`Claude (${model}): ${d?.error?.message || `HTTP ${res.status}`}`);
+    }
+    if (!res.body) {
+      const reply = await this.generateViaAnthropic({ contents, systemInstruction, temperature });
+      if (onChunk) onChunk(reply);
+      return reply;
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder('utf-8');
+    let buffer = '';
+    let fullText = '';
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split(/\r?\n/);
+        buffer = lines.pop() || '';
+        for (const rawLine of lines) {
+          const line = rawLine.trim();
+          if (!line.startsWith('data:')) continue;
+          const payloadStr = line.slice(5).trim();
+          if (!payloadStr || payloadStr === '[DONE]') continue;
+          try {
+            const parsed = JSON.parse(payloadStr);
+            if (parsed.type === 'content_block_delta' && parsed.delta?.type === 'text_delta' && parsed.delta.text) {
+              fullText += parsed.delta.text;
+              if (onChunk) onChunk(fullText);
+            }
+          } catch (_) {}
+        }
+      }
+    } catch (err) {
+      if (err?.name === 'AbortError' && fullText.trim()) {
+        Store.trackUsage();
+        return fullText.trim();
+      }
+      throw err;
+    }
+    this.lastModelLabel = this.getActiveProviderDisplay().title;
+    Store.trackUsage();
+    return fullText.trim() || 'Claude कडून रिकामा प्रतिसाद आला.';
+  },
+
+  async testSarvamKey(key, model = '', endpoint = '', authHeader = '') {
+    const k = String(key || '').trim();
+    if (!k) throw new Error('Sarvam API Key रिकामी आहे.');
+    const ep = String(endpoint || Store.state.api.sarvamEndpoint || 'https://api.sarvam.ai/v1/chat/completions').trim();
+    const mod = String(model || Store.state.api.sarvamModel || 'sarvam-105b').trim();
+    const auth = String(authHeader || Store.state.api.sarvamAuthHeader || 'api-subscription-key').trim();
+    const res = await fetch(ep, {
+      method: 'POST',
+      headers: this._buildAuthHeaders(k, auth),
+      body: JSON.stringify({
+        model: mod,
+        messages: [{ role: 'user', content: 'Hi' }],
+        max_tokens: 16
+      })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const msg = data?.error?.message || data?.detail || data?.message || `Sarvam HTTP ${res.status}`;
+      throw new Error(`${msg} (Model: ${mod})`);
+    }
+    return { ok: true, model: mod, endpoint: ep, authHeader: auth };
+  },
+
+  async testCustomApiKey({ key, model, endpoint, authHeader = 'bearer' }) {
+    const k = String(key || '').trim();
+    const ep = String(endpoint || '').trim();
+    const mod = String(model || '').trim();
+    if (!ep) throw new Error('Endpoint URL रिकामी आहे (उदा. https://.../v1/chat/completions).');
+    if (!mod) throw new Error('Model ID रिकामा आहे.');
+    if (!k) throw new Error('API Key रिकामी आहे.');
+    const res = await fetch(ep, {
+      method: 'POST',
+      headers: this._buildAuthHeaders(k, authHeader),
+      body: JSON.stringify({
+        model: mod,
+        messages: [{ role: 'user', content: 'Hi' }],
+        max_tokens: 16
+      })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const msg = data?.error?.message || data?.detail || data?.message || `HTTP ${res.status}`;
+      throw new Error(`${msg} (Model: ${mod})`);
+    }
+    return { ok: true, model: mod };
+  },
+
   async generateContent({ contents, systemInstruction = '', presetOverride = null, temperature = 0.7, useSearch = null, builtInTools = null, onThought = null }) {
-    if (Store.state.api.provider === 'local_gguf' && !presetOverride) {
+    const activeProv = Store.state.api.provider || 'gemini';
+    if (activeProv === 'local_gguf' && !presetOverride) {
       return LocalLLM.generateStream({ contents, systemInstruction, temperature });
     }
-    if (Store.state.api.provider === 'openrouter') {
+    if (activeProv === 'openrouter' && !presetOverride) {
       return this.generateViaOpenRouter({ contents, systemInstruction, temperature });
+    }
+    if ((activeProv === 'sarvam' || activeProv === 'openai' || activeProv === 'custom') && !presetOverride) {
+      return this.generateViaOpenAICompat({ provider: activeProv, contents, systemInstruction, temperature });
+    }
+    if (activeProv === 'anthropic' && !presetOverride) {
+      return this.generateViaAnthropic({ contents, systemInstruction, temperature });
     }
     const keys = this.getOrderedKeys();
     if (keys.length === 0) {
@@ -2552,11 +3041,18 @@ ${savedSummary}`
   },
 
   async streamGenerateContent({ contents, systemInstruction = '', presetOverride = null, temperature = 0.7, useSearch = null, builtInTools = null, onChunk = null, onThought = null, onInlineImage = null, signal = null }) {
-    if (Store.state.api.provider === 'local_gguf' && !presetOverride) {
+    const activeProv = Store.state.api.provider || 'gemini';
+    if (activeProv === 'local_gguf' && !presetOverride) {
       return LocalLLM.generateStream({ contents, systemInstruction, temperature, onChunk, signal });
     }
-    if (Store.state.api.provider === 'openrouter') {
+    if (activeProv === 'openrouter' && !presetOverride) {
       return this.streamViaOpenRouter({ contents, systemInstruction, temperature, onChunk, onThought, signal });
+    }
+    if ((activeProv === 'sarvam' || activeProv === 'openai' || activeProv === 'custom') && !presetOverride) {
+      return this.streamViaOpenAICompat({ provider: activeProv, contents, systemInstruction, temperature, onChunk, onThought, signal });
+    }
+    if (activeProv === 'anthropic' && !presetOverride) {
+      return this.streamViaAnthropic({ contents, systemInstruction, temperature, onChunk, signal });
     }
 
     const keys = this.getOrderedKeys();
@@ -2937,8 +3433,8 @@ ${savedSummary}`
 
   async uploadFile(file, onProgress = null) {
     if (!file) throw new Error('No file selected');
-    if (Store.state.api.provider === 'openrouter') {
-      throw new Error('मोठ्या फाईल्स (Gemini Files API) फक्त Gemini API मोडवर चालतात. वरच्या ⚡ बटणावरून Gemini API निवडा.');
+    if (Store.state.api.provider && Store.state.api.provider !== 'gemini') {
+      throw new Error('मोठ्या फाईल्स (Gemini Files API) फक्त Gemini API मोडवर चालतात. वरच्या मॉडेल बारवरून Gemini निवडा.');
     }
     const keys = this.getOrderedKeys();
     if (keys.length === 0) throw new Error('NO_API_KEY');
@@ -3757,14 +4253,25 @@ ${savedSummary}`
     return { ok: true, tier: detectedTier, models: Store.state.api.detectedModels };
   },
 
-  async detectAndSaveApiKey(rawKey, slot = 'primary') {
+  async detectAndSaveApiKey(rawKey, slot = 'primary', forcedProvider = 'auto') {
     const k = String(rawKey || '').trim();
     if (!k) throw new Error('कृपया वैध API Key पेस्ट करा.');
     if (typeof SecureVault !== 'undefined' && !SecureVault.canStoreSecretsSafely()) {
       throw new Error('Android Keystore उपलब्ध नाही — सुरक्षेसाठी की सेव्ह केली नाही.');
     }
 
-    if (/^sk-or-/i.test(k)) {
+    const fp = String(forcedProvider || 'auto').toLowerCase();
+
+    if (fp === 'sarvam') {
+      const info = await this.testSarvamKey(k);
+      Store.state.api.sarvamKey = k;
+      Store.state.api.provider = 'sarvam';
+      Store.state.api.detectedModels = [info.model || Store.state.api.sarvamModel || 'sarvam-105b'];
+      Store.save();
+      return { provider: 'sarvam', tier: 'sarvam', label: `Sarvam AI (${info.model})`, models: Store.state.api.detectedModels };
+    }
+
+    if (fp === 'openrouter' || (fp === 'auto' && /^sk-or-/i.test(k))) {
       await this.testOpenRouterKey(k);
       Store.state.api.openRouterKey = k;
       Store.state.api.provider = 'openrouter';
@@ -3773,37 +4280,43 @@ ${savedSummary}`
       return { provider: 'openrouter', tier: 'openrouter', label: 'OpenRouter API', models: Store.state.api.detectedModels };
     }
 
-    if (/^sk-ant-/i.test(k)) {
+    if (fp === 'anthropic' || (fp === 'auto' && /^sk-ant-/i.test(k))) {
       await this.testAnthropicKey(k);
       Store.state.api.anthropicKey = k;
+      Store.state.api.provider = 'anthropic';
       Store.state.api.detectedModels = [Store.state.api.anthropicModel || 'claude-3-5-sonnet-latest'];
       Store.save();
       return { provider: 'anthropic', tier: 'paid', label: 'Anthropic Claude', models: Store.state.api.detectedModels };
     }
 
-    if (/^sk-/i.test(k)) {
+    if (fp === 'openai' || (fp === 'auto' && /^sk-/i.test(k))) {
       await this.testOpenAIKey(k);
       Store.state.api.openaiKey = k;
+      Store.state.api.provider = 'openai';
       Store.state.api.detectedModels = [Store.state.api.openaiModel || 'gpt-4o-mini'];
       Store.save();
       return { provider: 'openai', tier: 'paid', label: 'OpenAI (ChatGPT)', models: Store.state.api.detectedModels };
     }
 
-    const info = await this.testKey(k);
-    if (slot === 'secondary') {
-      Store.state.api.secondaryKey = k;
-    } else {
-      Store.state.api.primaryKey = k;
-      Store.state.api.activeSlot = 'primary';
+    if (fp === 'gemini' || (fp === 'auto' && /^AIza/i.test(k))) {
+      const info = await this.testKey(k);
+      if (slot === 'secondary') {
+        Store.state.api.secondaryKey = k;
+      } else {
+        Store.state.api.primaryKey = k;
+        Store.state.api.activeSlot = 'primary';
+      }
+      Store.state.api.provider = 'gemini';
+      Store.save();
+      return {
+        provider: 'gemini',
+        tier: info.tier || 'free',
+        label: info.tier === 'paid' ? 'Gemini API (Paid)' : 'Gemini API (Free)',
+        models: info.models || Store.state.api.detectedModels
+      };
     }
-    Store.state.api.provider = 'gemini';
-    Store.save();
-    return {
-      provider: 'gemini',
-      tier: info.tier || 'free',
-      label: info.tier === 'paid' ? 'Gemini API (Paid)' : 'Gemini API (Free)',
-      models: info.models || Store.state.api.detectedModels
-    };
+
+    throw new Error('अनोळखी की फॉरमॅट — सुरक्षेसाठी ही की Google कडे पाठवली नाही. ही Sarvam AI ची की असेल तर वर "🇮🇳 Sarvam AI" निवडा किंवा खालील Sarvam / Universal Custom API कार्डमध्ये पेस्ट करा.');
   }
 };
 
@@ -5552,9 +6065,9 @@ const App = {
     }
     if (nm) nm.textContent = name || 'Personal Workspace';
     if (st) {
-      const { provider, openRouterKey } = Store.state.api;
-      if (provider === 'openrouter') {
-        st.textContent = openRouterKey.trim() ? '⚡ OpenRouter Connected' : '⚡ Tap OpenRouter to add Key';
+      const pd = typeof GeminiAPI !== 'undefined' && GeminiAPI.getActiveProviderDisplay ? GeminiAPI.getActiveProviderDisplay() : null;
+      if (pd && !pd.isGemini) {
+        st.textContent = pd.hasKey ? `${pd.title} Active` : `Tap to configure ${pd.sub}`;
       } else {
         const has1 = !!primaryKey.trim();
         const has2 = !!secondaryKey.trim();
@@ -6490,7 +7003,7 @@ const App = {
     }
 
     if (searchPill) {
-      if (isOR) {
+      if (Store.state.api.provider && Store.state.api.provider !== 'gemini') {
         searchPill.style.display = 'none';
       } else {
         searchPill.style.display = 'inline-flex';

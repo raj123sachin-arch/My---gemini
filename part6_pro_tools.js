@@ -808,8 +808,8 @@ RULES:
   },
 
   async startVoiceMemo() {
-    if (Store.state.api.provider === 'openrouter') {
-      return App.toast('ऑडिओ समरायझरसाठी वरच्या ⚡ बटणावरून Gemini API निवडा.');
+    if ((Store.state.api.provider || 'gemini') !== 'gemini') {
+      return App.toast('ऑडिओ समरायझरसाठी वरच्या मॉडेल बारवरून Gemini API निवडा.');
     }
     const ok = await ChatUI.ensureMicPermission();
     if (!ok) return;
@@ -911,7 +911,7 @@ RULES:
   },
 
   async _dispatchAudioSummaryToChat(file, displayTitle) {
-    if (Store.state.api.provider === 'openrouter') {
+    if ((Store.state.api.provider || 'gemini') !== 'gemini') {
       return App.toast('ऑडिओ समरायझरसाठी Gemini API आवश्यक आहे.');
     }
     const mode = this._vmMode || 'marathi_notes';

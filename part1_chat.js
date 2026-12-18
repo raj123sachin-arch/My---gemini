@@ -1253,14 +1253,9 @@ const ChatUI = {
     const pane = document.getElementById('view-images');
     if (!pane) return;
 
-    const preset = GeminiAPI.resolvePreset();
-    const thinkLvl = (typeof GeminiAPI !== 'undefined' && GeminiAPI.getEffectiveThinkingSetting) ? GeminiAPI.getEffectiveThinkingSetting() : (Store.state.api.thinkingLevel || 'auto');
-    const thinkCap = thinkLvl.charAt(0).toUpperCase() + thinkLvl.slice(1);
-    const isOR = Store.state.api.provider === 'openrouter';
-    const pillTitle = isOR
-      ? `⚡ ${(Store.state.api.openRouterModel || 'openrouter/free').split('/').pop().replace(':free', '')}`
-      : preset.shortLabel;
-    const pillSub = isOR ? 'OR' : thinkCap;
+    const pDisp = GeminiAPI.getActiveProviderDisplay();
+    const pillTitle = pDisp.title;
+    const pillSub = pDisp.sub;
 
     const selTpl = (this.SIDEBAR_IMAGE_TEMPLATES || []).find((t) => t.id === this._sidebarImgTemplateId) || null;
     const hasPending = Boolean(selTpl) || this.pendingAttachments.length > 0;
@@ -1303,7 +1298,7 @@ const ChatUI = {
           <button type="button" class="icon-btn" title="Menu" onclick="App.openSidebar()">
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="9.5" x2="20" y2="9.5"/><line x1="4" y1="14.5" x2="20" y2="14.5"/></svg>
           </button>
-          <button type="button" class="model-pill" onclick="${isOR ? 'App.openOpenRouterModal()' : 'ChatUI.openModelSelector(event)'}">
+          <button type="button" class="model-pill" onclick="ChatUI.openModelSelector(event)">
             <span>${MD.escapeHtml(pillTitle)}</span>
             <span class="model-sub">${MD.escapeHtml(pillSub)}</span>
             <i data-lucide="chevron-down"></i>
@@ -1660,26 +1655,14 @@ const ChatUI = {
     pane.classList.toggle('is-home', isHome);
     pane.classList.toggle('is-temp-chat', Boolean(this.isTempChat));
 
-    const preset = GeminiAPI.resolvePreset();
-    const thinkLvl = (typeof GeminiAPI !== 'undefined' && GeminiAPI.getEffectiveThinkingSetting) ? GeminiAPI.getEffectiveThinkingSetting() : (Store.state.api.thinkingLevel || 'auto');
-    const thinkCap = thinkLvl.charAt(0).toUpperCase() + thinkLvl.slice(1);
-    const isOR = Store.state.api.provider === 'openrouter';
-    const isLocal = Store.state.api.provider === 'local_gguf';
-    const pillTitle = isLocal
-      ? `🦙 ${typeof LocalLLM !== 'undefined' ? LocalLLM.getShortLabel() : 'Local AI'}`
-      : (isOR
-          ? `⚡ ${(Store.state.api.openRouterModel || 'openrouter/free').split('/').pop().replace(':free', '')}`
-          : preset.shortLabel);
-    const pillSub = isLocal ? 'Offline' : (isOR ? 'OR' : thinkCap);
+    const pDisp = GeminiAPI.getActiveProviderDisplay();
+    const pillTitle = pDisp.title;
+    const pillSub = pDisp.sub;
 
     const prof = Store.state.profile || {};
     const avatarInitial = (prof.initial || prof.name?.[0] || 'S').toUpperCase();
     const avatarBg = prof.avatarColor || '#1a73e8';
-    const hasActiveKey = isLocal
-      ? Boolean(typeof LocalLLM !== 'undefined' && LocalLLM.getLoadedModelName())
-      : (isOR
-          ? !!(Store.state.api.openRouterKey || '').trim()
-          : GeminiAPI.getOrderedKeys().length > 0);
+    const hasActiveKey = pDisp.hasKey;
 
     const activeGemId = chat?.gemId || this._pendingGemId;
     const activeGem = activeGemId ? Store.state.gems.find((g) => g.id === activeGemId) : null;
@@ -1847,7 +1830,7 @@ const ChatUI = {
       <header class="top-bar">
         <div class="top-bar-left">
           <button class="icon-btn" title="Menu" onclick="App.openSidebar()"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="9.5" x2="20" y2="9.5"/><line x1="4" y1="14.5" x2="20" y2="14.5"/></svg></button>
-          <button class="model-pill" onclick="${isOR ? 'App.openOpenRouterModal()' : 'ChatUI.openModelSelector(event)'}">
+          <button class="model-pill" onclick="ChatUI.openModelSelector(event)">
             <span>${MD.escapeHtml(pillTitle)}</span>
             <span class="model-sub">${MD.escapeHtml(pillSub)}</span>
             <i data-lucide="chevron-down"></i>
@@ -3218,7 +3201,7 @@ ${prevText}` }] }],
     const freeTierLocked = typeof GeminiAPI !== 'undefined' && GeminiAPI.isFreeTierLocked();
     const presetRows = Object.values(MODEL_PRESETS).map((p) => {
       const isPaidLocked = freeTierLocked && typeof GeminiAPI !== 'undefined' && GeminiAPI.isPaidPreset(p.id);
-      const isSelected = Store.state.api.provider !== 'local_gguf' && !p.isLiveOnly && !isPaidLocked && (p.id === curPreset);
+      const isSelected = (Store.state.api.provider || 'gemini') === 'gemini' && !p.isLiveOnly && !isPaidLocked && (p.id === curPreset);
       const rightEl = p.isLiveOnly
         ? `<span class="md-start-pill">Start</span>`
         : (isPaidLocked
@@ -3249,7 +3232,44 @@ ${prevText}` }] }],
     card.id = 'model-dropdown-menu';
     card.className = 'dropdown-menu model-dropdown-card';
     card.onclick = (ev) => ev.stopPropagation();
+    const apiState = Store.state.api || {};
+    const curProv = apiState.provider || 'gemini';
+    const extItems = [];
+    if ((apiState.sarvamKey || '').trim() || curProv === 'sarvam') {
+      const sMod = (apiState.sarvamModel || 'sarvam-105b').trim();
+      extItems.push({ id: 'sarvam', title: `🇮🇳 Sarvam (${sMod})`, sub: 'Indian languages & Marathi API', pill: 'Sarvam' });
+    }
+    if (((apiState.customKey || '').trim() && (apiState.customEndpoint || '').trim()) || curProv === 'custom') {
+      const cLbl = (apiState.customName || apiState.customModel || 'Custom AI').trim();
+      extItems.push({ id: 'custom', title: `🔌 ${cLbl}`, sub: (apiState.customModel || 'Custom OpenAI-Compatible').trim(), pill: 'Custom' });
+    }
+    if ((apiState.openRouterKey || '').trim() || curProv === 'openrouter') {
+      const orMod = (apiState.openRouterModel || 'openrouter/free').split('/').pop().replace(':free', '');
+      extItems.push({ id: 'openrouter', title: `⚡ OpenRouter (${orMod})`, sub: 'Multi-model gateway', pill: 'OR' });
+    }
+    if ((apiState.openaiKey || '').trim() || curProv === 'openai') {
+      extItems.push({ id: 'openai', title: `🤖 OpenAI (${apiState.openaiModel || 'gpt-4o-mini'})`, sub: 'ChatGPT API', pill: 'OpenAI' });
+    }
+    if ((apiState.anthropicKey || '').trim() || curProv === 'anthropic') {
+      extItems.push({ id: 'anthropic', title: `🧠 Claude (${(apiState.anthropicModel || 'claude-3-5-sonnet').replace(/-latest$/i, '')})`, sub: 'Anthropic API', pill: 'Claude' });
+    }
+    const extRowsHtml = extItems.length ? `
+      <div class="md-list">
+        ${extItems.map((it) => `
+          <button type="button" class="md-item ${curProv === it.id ? 'selected' : ''}" onclick="ChatUI.selectExternalProvider('${it.id}')">
+            <div class="md-item-text">
+              <div class="md-item-title">${MD.escapeHtml(it.title)}</div>
+              <div class="md-item-sub">${MD.escapeHtml(it.sub)}</div>
+            </div>
+            ${curProv === it.id ? '<i data-lucide="check" class="md-check-icon"></i>' : `<span class="md-start-pill">${MD.escapeHtml(it.pill)}</span>`}
+          </button>
+        `).join('')}
+      </div>
+      <div class="md-divider"></div>
+    ` : '';
+
     card.innerHTML = `
+      ${extRowsHtml}
       <div class="md-list">${presetRows}</div>
       <div class="md-divider"></div>
       <div class="md-local-row">
@@ -3275,6 +3295,14 @@ ${prevText}` }] }],
       <div id="md-think-sublist" class="md-think-sublist ${this._thinkMenuExpanded ? '' : 'hidden'}">
         ${thinkSubRows}
       </div>
+      <div class="md-divider"></div>
+      <button type="button" class="md-item" onclick="App.closeAllSheets();App.navigate('settings','api_keys')">
+        <div class="md-item-text">
+          <div class="md-item-title">➕ Add / Manage API Keys</div>
+          <div class="md-item-sub">Sarvam AI, Custom Model, OpenAI, Claude, Gemini</div>
+        </div>
+        <i data-lucide="chevron-right" class="md-check-icon sm"></i>
+      </button>
     `;
 
     // Position cleanly directly below the top-bar model pill
@@ -3324,6 +3352,16 @@ ${prevText}` }] }],
     Store.save();
     App.closeAllSheets();
     this.render();
+  },
+
+  selectExternalProvider(prov) {
+    Store.state.api.provider = prov;
+    Store.save();
+    App.closeAllSheets();
+    App.renderProfileBadge();
+    this.render();
+    const pd = GeminiAPI.getActiveProviderDisplay();
+    App.toast(`✓ सक्रिय मॉडेल: ${pd.title}`, 2400);
   },
 
   selectLocalLlmProvider() {
@@ -4335,7 +4373,7 @@ ${prevText}` }] }],
 
     const canDirectAudio =
       !forceSTT &&
-      Store.state.api.provider !== 'openrouter' &&
+      (Store.state.api.provider || 'gemini') === 'gemini' &&
       Store.state.settings.voice.directAudio !== false &&
       typeof MediaRecorder !== 'undefined' &&
       navigator.mediaDevices &&
@@ -4518,8 +4556,8 @@ ${prevText}` }] }],
 
   async sendAudioMessage(audioBlob, durationSec = 1, opts = {}) {
     if (this.isGenerating) return '';
-    if (Store.state.api.provider === 'openrouter') {
-      App.toast('थेट ऑडिओ फक्त Gemini API वर चालतो. OpenRouter साठी Browser Speech वापरा.');
+    if ((Store.state.api.provider || 'gemini') !== 'gemini') {
+      App.toast('थेट ऑडिओ फक्त Gemini API वर चालतो. इतर मॉडेल्ससाठी साधा माईक (STT) वापरा.');
       return '';
     }
 
@@ -4840,7 +4878,7 @@ Assistant: ${snippetReply}`;
 
   async _maybeAutoExtractMemory(userText) {
     if (!this._shouldAutoExtractMemory(userText)) return;
-    if (Store.state.api.provider === 'openrouter') return;
+    if ((Store.state.api.provider || 'gemini') !== 'gemini') return;
     const keys = typeof GeminiAPI !== 'undefined' ? GeminiAPI.getOrderedKeys() : [];
     if (!keys.length) return;
 
@@ -4998,7 +5036,7 @@ USER MESSAGE: ${userText}`;
     }
 
     try {
-      const isOREarly = Store.state.api.provider === 'openrouter';
+      const isOREarly = (Store.state.api.provider || 'gemini') !== 'gemini';
       const explicitCouncil = /(?:^|\s)@(?:Council|Debate|Panel)\b/i.test(text || '') || chat?.mode === 'council' || this.activeToolMode === 'council';
       const preToolPlan = explicitCouncil
         ? { mode: 'council', declarations: [], forced: ['council'] }
@@ -5163,8 +5201,9 @@ USER MESSAGE: ${userText}`;
       } else {
         // Branch 2: Standard / Gem / Guided Learning / Offline Local AI Chat
         const isLocalLlm = Store.state.api.provider === 'local_gguf';
-        const winMaxTok = isLocalLlm ? 1200 : 4500;
-        const winMaxTurns = isLocalLlm ? 6 : 16;
+        const isSarvam = Store.state.api.provider === 'sarvam';
+        const winMaxTok = isLocalLlm ? 1200 : (isSarvam ? 2800 : 4500);
+        const winMaxTurns = isLocalLlm ? 6 : (isSarvam ? 10 : 16);
         const hybridCtx = typeof GeminiAPI.buildHybridContext === 'function'
           ? GeminiAPI.buildHybridContext(chat, chat.messages.slice(0, -1), winMaxTok, winMaxTurns)
           : { history: chat.messages.slice(-winMaxTurns, -1).map((m) => ({ role: m.role === 'user' ? 'user' : 'model', parts: [{ text: m.text || '(attachment)' }] })), summaryBlock: '', evictedMessages: [] };
@@ -5274,13 +5313,7 @@ Supported types: "bar", "line", "pie", "doughnut". Keep labels concise and numbe
           extraSystem += 'VOICE CONVERSATION MODE: Reply naturally and concisely (2-5 crisp sentences unless user asks for full detail), matching the user language.\n\n';
         }
 
-        const preset = GeminiAPI.resolvePreset();
-        const isOR = Store.state.api.provider === 'openrouter';
-        const activeLabel = isLocalLlm
-          ? `🦙 ${typeof LocalLLM !== 'undefined' ? LocalLLM.getShortLabel() : 'Offline AI'}`
-          : (isOR
-              ? `OR: ${(Store.state.api.openRouterModel || 'openrouter/free').split('/').pop().replace(':free', '')}`
-              : preset.shortLabel);
+        const activeLabel = GeminiAPI.getActiveProviderDisplay().title;
 
         const aiMsg = {
           id: Store.uid('m'),
@@ -5717,7 +5750,7 @@ const LiveVoice = {
     this._cancelled = false;
     this.autoLoop = Store.state.settings.voice.liveAutoLoop !== false;
 
-    const isOR = Store.state.api.provider === 'openrouter';
+    const isOR = (Store.state.api.provider || 'gemini') !== 'gemini';
     const hasKeys = typeof GeminiAPI !== 'undefined' && GeminiAPI.getOrderedKeys().length > 0;
     const hasMR = typeof MediaRecorder !== 'undefined' && navigator.mediaDevices && navigator.mediaDevices.getUserMedia;
     const wsEnabled = Store.state.settings.voice.liveWebSocket !== false;
@@ -5882,7 +5915,7 @@ const LiveVoice = {
     Voice.stop();
     this.state = 'idle';
 
-    const isOR = Store.state.api.provider === 'openrouter';
+    const isOR = (Store.state.api.provider || 'gemini') !== 'gemini';
     const order = isOR ? ['stt'] : ['ws', 'direct', 'stt'];
     const next = order[(order.indexOf(this.engine) + 1) % order.length];
     this.engine = next;

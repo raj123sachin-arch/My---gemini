@@ -2889,14 +2889,9 @@ ${goal}`;
       return;
     }
 
-    const preset = GeminiAPI.resolvePreset();
-    const thinkLvl = (Store.state.api.thinkingLevel || 'medium');
-    const thinkCap = thinkLvl.charAt(0).toUpperCase() + thinkLvl.slice(1);
-    const isOR = Store.state.api.provider === 'openrouter';
-    const pillTitle = isOR
-      ? `⚡ ${(Store.state.api.openRouterModel || 'openrouter/free').split('/').pop().replace(':free', '')}`
-      : preset.shortLabel;
-    const pillSub = isOR ? 'OR' : thinkCap;
+    const pDisp = GeminiAPI.getActiveProviderDisplay();
+    const pillTitle = pDisp.title;
+    const pillSub = pDisp.sub;
 
     const nbs = [...(Store.state.notebooks || [])].sort((a, b) => {
       const aStu = a.category === 'study' ? 1 : 0;
