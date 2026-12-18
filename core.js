@@ -136,6 +136,7 @@ function createDefaultState() {
       sarvamModel: 'sarvam-105b',
       sarvamEndpoint: 'https://api.sarvam.ai/v1/chat/completions',
       sarvamAuthHeader: 'api-subscription-key',
+      sarvamReasoningEffort: 'low',
       customName: '',
       customKey: '',
       customModel: '',
@@ -719,6 +720,12 @@ const Store = {
     if (!this.state.api.sarvamModel) this.state.api.sarvamModel = 'sarvam-105b';
     if (!this.state.api.sarvamEndpoint) this.state.api.sarvamEndpoint = 'https://api.sarvam.ai/v1/chat/completions';
     if (!this.state.api.sarvamAuthHeader) this.state.api.sarvamAuthHeader = 'api-subscription-key';
+    if (!['off', 'low', 'medium', 'high'].includes(String(this.state.api.sarvamReasoningEffort || '').toLowerCase())) {
+      this.state.api.sarvamReasoningEffort = 'low';
+    }
+    if (this.state.api.keyTier === 'free' && this.state.api.geminiCustomModel && /(?:^|[-_])(neon|argon|carbon|helium|pro|ultra)(?:[-_]|$)/i.test(this.state.api.geminiCustomModel)) {
+      this.state.api.geminiCustomModel = '';
+    }
     if (typeof this.state.api.customName !== 'string') this.state.api.customName = '';
     if (typeof this.state.api.customKey !== 'string') this.state.api.customKey = '';
     if (typeof this.state.api.customModel !== 'string') this.state.api.customModel = '';
@@ -1111,6 +1118,7 @@ const CloudSync = {
       sarvamModel: scrubbed.api?.sarvamModel || 'sarvam-105b',
       sarvamEndpoint: scrubbed.api?.sarvamEndpoint || 'https://api.sarvam.ai/v1/chat/completions',
       sarvamAuthHeader: scrubbed.api?.sarvamAuthHeader || 'api-subscription-key',
+      sarvamReasoningEffort: scrubbed.api?.sarvamReasoningEffort || 'low',
       customName: scrubbed.api?.customName || '',
       customModel: scrubbed.api?.customModel || '',
       customEndpoint: scrubbed.api?.customEndpoint || '',
@@ -1868,7 +1876,9 @@ Rules: Never claim you lack persistent cross-session memory when this feature is
   },
 
   isPaidPreset(id) {
-    return ['neon', 'argon', 'carbon'].includes(String(id || '').toLowerCase());
+    const s = String(id || '').toLowerCase().trim();
+    if (['neon', 'argon', 'carbon', 'helium'].includes(s)) return true;
+    return /(?:^|[-_])(neon|argon|carbon|helium|pro|ultra)(?:[-_]|$)/i.test(s);
   },
 
   isFreeTierLocked() {
@@ -1969,7 +1979,7 @@ Rules: Never claim you lack persistent cross-session memory when this feature is
   resolvePreset(presetOverride = null) {
     if (!presetOverride && Store.state.api.geminiCustomModel) {
       const mid = String(Store.state.api.geminiCustomModel).replace(/^models\//i, '').trim();
-      if (mid) {
+      if (mid && !(this.isFreeTierLocked() && this.isPaidPreset(mid))) {
         const shortLbl = this._formatGeminiModelLabel(mid);
         return {
           id: 'live_' + mid,
@@ -2015,6 +2025,7 @@ Rules: Never claim you lack persistent cross-session memory when this feature is
       if (!/^gemini-/i.test(id)) continue;
       if (/(embedding|aqa|imagen|veo|tts|audio|live|image-generation|robotics|computer-use|tuning|learnlm|vision|1\.0|1\.5)/i.test(id)) continue;
       if (/-\d{3}$/.test(id) && !/latest/i.test(id)) continue;
+      if (this.isFreeTierLocked() && this.isPaidPreset(id)) continue;
       seen.add(id);
       const niceLabel = (m?.displayName && String(m.displayName).trim()) || `Gemini ${this._formatGeminiModelLabel(id)}`;
       out.push({ id, label: niceLabel, shortLabel: this._formatGeminiModelLabel(id) });
@@ -2056,17 +2067,27 @@ Rules: Never claim you lack persistent cross-session memory when this feature is
       neon: ['neon', 'hydrogen'],
       hydrogen: ['hydrogen']
     };
-    const ids = chains[primary.id] || [primary.id];
     const seen = new Set();
     const out = [];
-    for (const id of ids) {
-      const p = MODEL_PRESETS[id];
-      if (p && !p.isLiveOnly && !seen.has(p.model)) {
-        seen.add(p.model);
-        out.push(p);
+    if (String(primary.id || '').startsWith('live_')) {
+      seen.add(primary.model);
+      out.push(primary);
+    } else {
+      const ids = chains[primary.id] || [primary.id];
+      for (const id of ids) {
+        const p = MODEL_PRESETS[id];
+        if (p && !p.isLiveOnly && !seen.has(p.model)) {
+          seen.add(p.model);
+          out.push(p);
+        }
       }
     }
-    out.push(...hydrogenBackups);
+    for (const hb of hydrogenBackups) {
+      if (!seen.has(hb.model)) {
+        seen.add(hb.model);
+        out.push(hb);
+      }
+    }
     return out.length ? out : [primary];
   },
 
@@ -2558,10 +2579,11 @@ ${savedSummary}`
         key: (api.sarvamKey || '').trim(),
         model: (api.sarvamModel || 'sarvam-105b').trim(),
         authHeader: (api.sarvamAuthHeader || 'api-subscription-key').trim(),
+        reasoningEffort: String(api.sarvamReasoningEffort || 'low').toLowerCase(),
         enforceAlternation: true,
         textOnly: true,
         maxTurns: 12,
-        maxTokens: 2048
+        maxTokens: 4096
       };
     }
     if (provider === 'openai') {
@@ -2588,7 +2610,67 @@ ${savedSummary}`
     };
   },
 
-  async generateViaOpenAICompat({ provider = 'custom', contents, systemInstruction = '', temperature = 0.7 }) {
+  _splitInlineThinkTags(rawText) {
+    const s = String(rawText || '');
+    const thoughts = [];
+    let visible = s.replace(/<think>([\s\S]*?)<\/think>/gi, (_, inner) => {
+      if (inner && inner.trim()) thoughts.push(inner.trim());
+      return '';
+    });
+    const openIdx = visible.search(/<think>/i);
+    if (openIdx >= 0) {
+      const partial = visible.slice(openIdx + 7).trim();
+      if (partial) thoughts.push(partial);
+      visible = visible.slice(0, openIdx);
+    }
+    return { visible: visible.trimStart(), thought: thoughts.join('\n').trim() };
+  },
+
+  _applyCompatReasoningParams(bodyObj, provider, effortOverride = null) {
+    if (provider !== 'sarvam') return;
+    const eff = String(effortOverride || Store.state.api?.sarvamReasoningEffort || 'low').toLowerCase();
+    if (eff === 'off') {
+      bodyObj.reasoning_effort = 'none';
+    } else if (['low', 'medium', 'high'].includes(eff)) {
+      bodyObj.reasoning_effort = eff;
+    }
+  },
+
+  async _fetchCompatWithReasoningFallback(url, headers, bodyObj, signal = null) {
+    let res = await fetch(url, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(bodyObj),
+      ...(signal ? { signal } : {})
+    });
+    if (!res.ok && (res.status === 400 || res.status === 422) && 'reasoning_effort' in bodyObj) {
+      const errPeek = await res.clone().text().catch(() => '');
+      if (/reasoning_effort|extra_forbidden|unexpected|not supported|invalid/i.test(errPeek)) {
+        const retryBody = { ...bodyObj };
+        if (retryBody.reasoning_effort === 'none') {
+          retryBody.reasoning_effort = 'low';
+          res = await fetch(url, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify(retryBody),
+            ...(signal ? { signal } : {})
+          });
+        }
+        if (!res.ok && (res.status === 400 || res.status === 422)) {
+          delete retryBody.reasoning_effort;
+          res = await fetch(url, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify(retryBody),
+            ...(signal ? { signal } : {})
+          });
+        }
+      }
+    }
+    return res;
+  },
+
+  async generateViaOpenAICompat({ provider = 'custom', contents, systemInstruction = '', temperature = 0.7, reasoningEffortOverride = null }) {
     const cfg = this._resolveCompatConfig(provider);
     if (!cfg.key) throw new Error(`${cfg.providerLabel} API Key सेट नाही — Settings → API Keys मध्ये की जोडा.`);
     if (!cfg.url) throw new Error(`${cfg.providerLabel} Endpoint URL सेट नाही.`);
@@ -2601,22 +2683,32 @@ ${savedSummary}`
     });
     const bodyObj = { model: cfg.model, messages, temperature };
     if (cfg.maxTokens) bodyObj.max_tokens = cfg.maxTokens;
+    this._applyCompatReasoningParams(bodyObj, provider, reasoningEffortOverride);
 
-    const res = await fetch(cfg.url, {
-      method: 'POST',
-      headers: this._buildAuthHeaders(cfg.key, cfg.authHeader),
-      body: JSON.stringify(bodyObj)
-    });
+    const res = await this._fetchCompatWithReasoningFallback(
+      cfg.url,
+      this._buildAuthHeaders(cfg.key, cfg.authHeader),
+      bodyObj
+    );
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       const msg = data?.error?.message || data?.detail || data?.message || `${cfg.providerLabel} HTTP ${res.status}`;
       throw new Error(`${cfg.providerLabel} (${cfg.model}): ${msg}`);
     }
-    const msgContent = data?.choices?.[0]?.message?.content;
+    const msgObj = data?.choices?.[0]?.message || {};
+    const msgContent = msgObj.content;
     let reply = '';
-    if (typeof msgContent === 'string') reply = msgContent.trim();
-    else if (Array.isArray(msgContent)) reply = msgContent.map((c) => c?.text || '').join('\n').trim();
-    if (!reply) throw new Error(`${cfg.providerLabel} कडून रिकामा प्रतिसाद आला.`);
+    if (typeof msgContent === 'string') reply = this._splitInlineThinkTags(msgContent).visible.trim();
+    else if (Array.isArray(msgContent)) reply = this._splitInlineThinkTags(msgContent.map((c) => c?.text || '').join('\n')).visible.trim();
+    if (!reply && provider === 'sarvam' && !reasoningEffortOverride) {
+      return this.generateViaOpenAICompat({ provider, contents, systemInstruction, temperature, reasoningEffortOverride: 'off' });
+    }
+    if (!reply) {
+      const hadThink = Boolean(msgObj.reasoning_content || msgObj.reasoning);
+      throw new Error(hadThink
+        ? `${cfg.providerLabel} ने सर्व टोकन्स विचार करण्यात (Thinking) खर्च केले — वरच्या मॉडेल मेनूतून Sarvam Thinking 'Low' किंवा 'Off' निवडा.`
+        : `${cfg.providerLabel} कडून रिकामा प्रतिसाद आला.`);
+    }
     this.lastModelLabel = this.getActiveProviderDisplay().title;
     this.lastWasFallback = false;
     Store.trackUsage();
@@ -2636,13 +2728,14 @@ ${savedSummary}`
     });
     const bodyObj = { model: cfg.model, messages, temperature, stream: true };
     if (cfg.maxTokens) bodyObj.max_tokens = cfg.maxTokens;
+    this._applyCompatReasoningParams(bodyObj, provider);
 
-    const res = await fetch(cfg.url, {
-      method: 'POST',
-      headers: this._buildAuthHeaders(cfg.key, cfg.authHeader),
-      body: JSON.stringify(bodyObj),
+    const res = await this._fetchCompatWithReasoningFallback(
+      cfg.url,
+      this._buildAuthHeaders(cfg.key, cfg.authHeader),
+      bodyObj,
       signal
-    });
+    );
 
     if (!res.ok) {
       let errMsg = `${cfg.providerLabel} HTTP ${res.status}`;
@@ -2695,31 +2788,41 @@ ${savedSummary}`
             const delta = deltaObj.content;
             if (typeof delta === 'string' && delta.length > 0) {
               fullText += delta;
-              if (onChunk) onChunk(fullText);
+              const split = this._splitInlineThinkTags(fullText);
+              if (split.thought && onThought) onThought(fullThought ? `${fullThought}\n${split.thought}` : split.thought);
+              if (split.visible && onChunk) onChunk(split.visible);
             }
           } catch (_) {}
         }
       }
     } catch (err) {
       if (err?.name === 'AbortError') {
-        if (fullText.trim()) {
+        const vis = this._splitInlineThinkTags(fullText).visible.trim();
+        if (vis) {
           Store.trackUsage();
-          return fullText.trim();
+          return vis;
         }
         throw err;
       }
       throw err;
     }
 
-    if (!fullText.trim()) {
-      const fb = await this.generateViaOpenAICompat({ provider, contents, systemInstruction, temperature });
+    const finalVisible = this._splitInlineThinkTags(fullText).visible.trim();
+    if (!finalVisible) {
+      const fb = await this.generateViaOpenAICompat({
+        provider,
+        contents,
+        systemInstruction,
+        temperature,
+        reasoningEffortOverride: provider === 'sarvam' ? 'off' : null
+      });
       if (onChunk) onChunk(fb);
       return fb;
     }
     this.lastModelLabel = this.getActiveProviderDisplay().title;
     this.lastWasFallback = false;
     Store.trackUsage();
-    return fullText.trim();
+    return finalVisible;
   },
 
   async generateViaAnthropic({ contents, systemInstruction = '', temperature = 0.7 }) {

@@ -1977,7 +1977,7 @@ const ChatUI = {
       this._ensureLavanyaSymbol();
     }
     this._attachFeedScrollWatcher();
-    if (!isHome) {
+    if (!isHome && this.editingMsgIdx === null) {
       this._applyPostRenderScroll();
     }
   },
@@ -3169,17 +3169,27 @@ ${prevText}` }] }],
       return App.toast('आधी चालू उत्तर थांबवा किंवा पूर्ण होऊ दे.');
     }
     if (typeof App !== 'undefined' && App._pushHistory) App._pushHistory('edit');
+    this._clearScrollTimers();
+    this._pinnedTurn = null;
     this.editingMsgIdx = idx;
     this.render();
+    const keepEditVisible = () => {
+      const ta = document.getElementById('inline-edit-textarea');
+      const card = ta?.closest?.('.user-edit-card') || ta;
+      if (card) {
+        card.scrollIntoView({ behavior: 'auto', block: 'center' });
+      }
+    };
     setTimeout(() => {
       const ta = document.getElementById('inline-edit-textarea');
       if (ta) {
         this.autoGrowEdit(ta);
         ta.focus();
         ta.setSelectionRange(ta.value.length, ta.value.length);
-        ta.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        keepEditVisible();
       }
     }, 40);
+    setTimeout(keepEditVisible, 280);
   },
 
   cancelEditMessage() {
@@ -3245,6 +3255,8 @@ ${prevText}` }] }],
 
   /* ---------- Model Selector Sheet (Gemini 4 Series + Gemini 3.8 Live) ---------- */
   _thinkMenuExpanded: false,
+  _geminiListExpanded: true,
+  _geminiMoreExpanded: false,
 
   openModelSelector(e = null, keepThinkOpen = false) {
     if (e) e.stopPropagation();
@@ -3312,75 +3324,69 @@ ${prevText}` }] }],
       <div class="md-divider"></div>
     ` : '';
 
-    // ONLY show Gemini models when a Gemini API key is actually saved!
+    // ONLY show Gemini models when a Gemini API key is actually saved — strictly filtered & collapsible!
     let geminiSectionHtml = '';
     if (hasGeminiKey) {
-      const liveList = Array.isArray(apiState.liveGeminiModels) ? apiState.liveGeminiModels : [];
+      const rawLiveList = Array.isArray(apiState.liveGeminiModels) ? apiState.liveGeminiModels : [];
+      const liveList = freeTierLocked
+        ? rawLiveList.filter((lm) => !GeminiAPI.isPaidPreset(lm.id))
+        : rawLiveList;
       const activeCustomMid = String(apiState.geminiCustomModel || '').trim();
-      let gemRows = '';
-      if (liveList.length > 0 && !freeTierLocked) {
-        gemRows = liveList.map((lm) => {
-          const isSel = curProv === 'gemini' && (activeCustomMid === lm.id || (!activeCustomMid && activePreset.model === lm.id));
-          return `
-            <button type="button" class="md-item ${isSel ? 'selected' : ''}" onclick="ChatUI.selectLiveGeminiModel('${MD.escapeHtml(lm.id)}')">
-              <div class="md-item-text">
-                <div class="md-item-title">${MD.escapeHtml(lm.label)}</div>
-                <div class="md-item-sub">${MD.escapeHtml(lm.id)}</div>
-              </div>
-              ${isSel ? '<i data-lucide="check" class="md-check-icon"></i>' : ''}
-            </button>
-          `;
-        }).join('');
-        gemRows += `
-          <button type="button" class="md-item" onclick="ChatUI.selectModelPreset('live38')">
+      const visiblePresets = Object.values(MODEL_PRESETS).filter((p) => {
+        if (p.isLiveOnly) return true;
+        if (freeTierLocked && GeminiAPI.isPaidPreset(p.id)) return false;
+        return true;
+      });
+
+      const primaryRows = visiblePresets.map((p) => {
+        const isSelected = curProv === 'gemini' && !activeCustomMid && !p.isLiveOnly && (p.id === curPreset);
+        const rightEl = p.isLiveOnly
+          ? `<span class="md-start-pill">Start</span>`
+          : (isSelected ? `<i data-lucide="check" class="md-check-icon"></i>` : '');
+        return `
+          <button type="button" class="md-item ${isSelected ? 'selected' : ''}" onclick="ChatUI.selectModelPreset('${p.id}')">
             <div class="md-item-text">
-              <div class="md-item-title">Gemini 3.8 Live</div>
-              <div class="md-item-sub">Real-time voice &amp; camera</div>
+              <div class="md-item-title">${MD.escapeHtml(p.label)}</div>
+              <div class="md-item-sub">${MD.escapeHtml(p.desc)}</div>
             </div>
-            <span class="md-start-pill">Start</span>
-          </button>`;
-      } else {
-        const visiblePresets = Object.values(MODEL_PRESETS).filter((p) => {
-          if (p.isLiveOnly) return true;
-          if (freeTierLocked && GeminiAPI.isPaidPreset(p.id)) return false;
-          return true;
-        });
-        gemRows = visiblePresets.map((p) => {
-          const isSelected = curProv === 'gemini' && !activeCustomMid && !p.isLiveOnly && (p.id === curPreset);
-          const rightEl = p.isLiveOnly
-            ? `<span class="md-start-pill">Start</span>`
-            : (isSelected ? `<i data-lucide="check" class="md-check-icon"></i>` : '');
-          return `
-            <button type="button" class="md-item ${isSelected ? 'selected' : ''}" onclick="ChatUI.selectModelPreset('${p.id}')">
-              <div class="md-item-text">
-                <div class="md-item-title">${MD.escapeHtml(p.label)}</div>
-                <div class="md-item-sub">${MD.escapeHtml(p.desc)}</div>
-              </div>
-              ${rightEl}
-            </button>
-          `;
-        }).join('');
-        // Also append any live-fetched Gemini models that aren't already in visiblePresets
-        const presetModelIds = new Set(visiblePresets.map((p) => p.model));
-        for (const lm of liveList) {
-          if (presetModelIds.has(lm.id)) continue;
-          const isSel = curProv === 'gemini' && activeCustomMid === lm.id;
-          gemRows += `
-            <button type="button" class="md-item ${isSel ? 'selected' : ''}" onclick="ChatUI.selectLiveGeminiModel('${MD.escapeHtml(lm.id)}')">
-              <div class="md-item-text">
-                <div class="md-item-title">${MD.escapeHtml(lm.label)}</div>
-                <div class="md-item-sub">${MD.escapeHtml(lm.id)}</div>
-              </div>
-              ${isSel ? '<i data-lucide="check" class="md-check-icon"></i>' : ''}
-            </button>`;
-        }
-      }
-      geminiSectionHtml = `
-        <div style="display:flex;align-items:center;justify-content:space-between;padding:4px 12px 2px">
-          <span style="font-size:11.5px;font-weight:600;color:var(--text-secondary);letter-spacing:0.3px">GEMINI (${apiState.keyTier === 'paid' ? 'PAID' : 'FREE'})</span>
-          <button type="button" style="font-size:11.5px;color:var(--accent);background:none;border:none;padding:2px 4px;cursor:pointer" onclick="ChatUI.refreshLiveGeminiModels(event)">↻ Refresh</button>
+            ${rightEl}
+          </button>
+        `;
+      }).join('');
+
+      const presetModelIds = new Set(visiblePresets.map((p) => p.model));
+      const extraLive = liveList.filter((lm) => !presetModelIds.has(lm.id));
+      const extraRowsHtml = extraLive.length > 0 ? `
+        <button type="button" class="md-think-trigger" style="padding:8px 12px" onclick="ChatUI.toggleGeminiMoreList(event)">
+          <span class="md-think-label" style="font-size:13px;color:var(--text-secondary)">More ${freeTierLocked ? 'Free ' : ''}Gemini models (${extraLive.length})</span>
+          <span class="md-think-val">
+            <i data-lucide="${this._geminiMoreExpanded ? 'chevron-down' : 'chevron-right'}"></i>
+          </span>
+        </button>
+        <div id="md-gemini-more-list" class="${this._geminiMoreExpanded ? '' : 'hidden'}">
+          ${extraLive.map((lm) => {
+            const isSel = curProv === 'gemini' && activeCustomMid === lm.id;
+            return `
+              <button type="button" class="md-item ${isSel ? 'selected' : ''}" onclick="ChatUI.selectLiveGeminiModel('${MD.escapeHtml(lm.id)}')">
+                <div class="md-item-text">
+                  <div class="md-item-title">${MD.escapeHtml(lm.label)}</div>
+                  <div class="md-item-sub">${MD.escapeHtml(lm.id)}</div>
+                </div>
+                ${isSel ? '<i data-lucide="check" class="md-check-icon"></i>' : ''}
+              </button>`;
+          }).join('')}
         </div>
-        <div class="md-list">${gemRows}</div>
+      ` : '';
+
+      geminiSectionHtml = `
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:4px 10px 2px">
+          <button type="button" style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:600;color:var(--text-secondary);letter-spacing:0.3px;background:none;border:none;padding:4px 2px;cursor:pointer" onclick="ChatUI.toggleGeminiSection(event)">
+            <span>GEMINI (${apiState.keyTier === 'paid' ? 'PAID' : 'FREE'})</span>
+            <i data-lucide="${this._geminiListExpanded ? 'chevron-down' : 'chevron-right'}" style="width:14px;height:14px"></i>
+          </button>
+          <button type="button" style="font-size:11.5px;color:var(--accent);background:none;border:none;padding:4px;cursor:pointer" onclick="ChatUI.refreshLiveGeminiModels(event)">↻ Refresh</button>
+        </div>
+        <div id="md-gemini-section-body" class="md-list ${this._geminiListExpanded ? '' : 'hidden'}">${primaryRows}${extraRowsHtml}</div>
         <div class="md-divider"></div>
       `;
     }
@@ -3392,29 +3398,62 @@ ${prevText}` }] }],
       <div class="md-divider"></div>
     ` : '';
 
-    const thinkSubRows = levelDefs.map((lv) => {
-      const active = lv.id === curThink;
-      return `
-        <button type="button" class="md-think-opt ${active ? 'selected' : ''}" onclick="ChatUI.selectThinkingLevel('${lv.id}', event)">
-          <span>${lv.lbl}</span>
-          ${active ? '<i data-lucide="check" class="md-check-icon sm"></i>' : ''}
+    let thinkSectionHtml = '';
+    if (curProv === 'sarvam') {
+      const sarvLevels = [
+        { id: 'off', lbl: 'Off (Fast)' },
+        { id: 'low', lbl: 'Low (Recommended)' },
+        { id: 'medium', lbl: 'Medium' },
+        { id: 'high', lbl: 'High (Deep)' }
+      ];
+      const curSarvThink = String(apiState.sarvamReasoningEffort || 'low').toLowerCase();
+      const curSarvLbl = (sarvLevels.find((lv) => lv.id === curSarvThink) || sarvLevels[1]).lbl;
+      const sarvSubRows = sarvLevels.map((lv) => {
+        const active = lv.id === curSarvThink;
+        return `
+          <button type="button" class="md-think-opt ${active ? 'selected' : ''}" onclick="ChatUI.selectSarvamThinkingLevel('${lv.id}', event)">
+            <span>${lv.lbl}</span>
+            ${active ? '<i data-lucide="check" class="md-check-icon sm"></i>' : ''}
+          </button>
+        `;
+      }).join('');
+      thinkSectionHtml = `
+        <div class="md-divider"></div>
+        <button type="button" class="md-think-trigger" onclick="ChatUI.toggleThinkingSubmenu(event)">
+          <span class="md-think-label">Sarvam thinking</span>
+          <span class="md-think-val">
+            <span>${MD.escapeHtml(curSarvLbl)}</span>
+            <i data-lucide="${this._thinkMenuExpanded ? 'chevron-down' : 'chevron-right'}"></i>
+          </span>
         </button>
+        <div id="md-think-sublist" class="md-think-sublist ${this._thinkMenuExpanded ? '' : 'hidden'}">
+          ${sarvSubRows}
+        </div>
       `;
-    }).join('');
-
-    const thinkSectionHtml = (hasGeminiKey && curProv === 'gemini') ? `
-      <div class="md-divider"></div>
-      <button type="button" class="md-think-trigger" onclick="ChatUI.toggleThinkingSubmenu(event)">
-        <span class="md-think-label">Thinking level</span>
-        <span class="md-think-val">
-          <span>${MD.escapeHtml(curThinkLbl)}</span>
-          <i data-lucide="${this._thinkMenuExpanded ? 'chevron-down' : 'chevron-right'}"></i>
-        </span>
-      </button>
-      <div id="md-think-sublist" class="md-think-sublist ${this._thinkMenuExpanded ? '' : 'hidden'}">
-        ${thinkSubRows}
-      </div>
-    ` : '';
+    } else if (hasGeminiKey && curProv === 'gemini') {
+      const thinkSubRows = levelDefs.map((lv) => {
+        const active = lv.id === curThink;
+        return `
+          <button type="button" class="md-think-opt ${active ? 'selected' : ''}" onclick="ChatUI.selectThinkingLevel('${lv.id}', event)">
+            <span>${lv.lbl}</span>
+            ${active ? '<i data-lucide="check" class="md-check-icon sm"></i>' : ''}
+          </button>
+        `;
+      }).join('');
+      thinkSectionHtml = `
+        <div class="md-divider"></div>
+        <button type="button" class="md-think-trigger" onclick="ChatUI.toggleThinkingSubmenu(event)">
+          <span class="md-think-label">Thinking level</span>
+          <span class="md-think-val">
+            <span>${MD.escapeHtml(curThinkLbl)}</span>
+            <i data-lucide="${this._thinkMenuExpanded ? 'chevron-down' : 'chevron-right'}"></i>
+          </span>
+        </button>
+        <div id="md-think-sublist" class="md-think-sublist ${this._thinkMenuExpanded ? '' : 'hidden'}">
+          ${thinkSubRows}
+        </div>
+      `;
+    }
 
     const card = document.createElement('div');
     card.id = 'model-dropdown-menu';
@@ -3464,6 +3503,35 @@ ${prevText}` }] }],
     App.refreshIcons();
   },
 
+  toggleGeminiSection(e) {
+    if (e) e.stopPropagation();
+    this._geminiListExpanded = !this._geminiListExpanded;
+    const body = document.getElementById('md-gemini-section-body');
+    if (body) body.classList.toggle('hidden', !this._geminiListExpanded);
+    this.openModelSelector(null, true);
+  },
+
+  toggleGeminiMoreList(e) {
+    if (e) e.stopPropagation();
+    this._geminiMoreExpanded = !this._geminiMoreExpanded;
+    const el = document.getElementById('md-gemini-more-list');
+    if (el) el.classList.toggle('hidden', !this._geminiMoreExpanded);
+    this.openModelSelector(null, true);
+  },
+
+  selectSarvamThinkingLevel(lvl, e = null) {
+    if (e) e.stopPropagation();
+    const clean = ['off', 'low', 'medium', 'high'].includes(String(lvl || '').toLowerCase())
+      ? String(lvl).toLowerCase()
+      : 'low';
+    Store.state.api.sarvamReasoningEffort = clean;
+    Store.save();
+    App.closeAllSheets();
+    this.render();
+    const labels = { off: 'Off (वेगवान)', low: 'Low', medium: 'Medium', high: 'High' };
+    App.toast(`🇮🇳 Sarvam Thinking: ${labels[clean] || clean}`, 2400);
+  },
+
   toggleThinkingSubmenu(e) {
     if (e) e.stopPropagation();
     this._thinkMenuExpanded = !this._thinkMenuExpanded;
@@ -3502,6 +3570,11 @@ ${prevText}` }] }],
   selectLiveGeminiModel(modelId) {
     const clean = String(modelId || '').replace(/^models\//i, '').trim();
     if (!clean) return;
+    if (typeof GeminiAPI !== 'undefined' && GeminiAPI.isFreeTierLocked() && GeminiAPI.isPaidPreset(clean)) {
+      App.closeAllSheets();
+      App.toast(`🔒 ${clean} साठी Paid Billing लागते — तुमची Free Key आहे.`, 3600);
+      return;
+    }
     Store.state.api.provider = 'gemini';
     Store.state.api.geminiCustomModel = clean;
     Store.save();
@@ -5810,7 +5883,7 @@ Supported types: "bar", "line", "pie", "doughnut". Keep labels concise and numbe
         const tagMemRes = (!this.isTempChat && Store.state.settings.memoryEnabled)
           ? this._commitSaveMemoryTags(reply)
           : { cleanedReply: this._stripSaveMemoryTags(reply).trim(), savedCount: 0 };
-        reply = tagMemRes.cleanedReply || reply;
+        reply = tagMemRes.cleanedReply || (tagMemRes.savedCount > 0 ? '✓ ही माहिती ॲपच्या मेमरीत सेव्ह केली आहे.' : reply);
         aiMsg.text = reply;
         // Let any remaining burst words finish typing smoothly word-by-word before showing action buttons!
         if (!isCouncilTurn && this._activeStreamPacer && reply && !this.abortController?.signal?.aborted) {
