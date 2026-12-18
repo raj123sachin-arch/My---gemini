@@ -1842,17 +1842,24 @@ const GeminiAPI = {
         parts.push(`USER CUSTOM INSTRUCTIONS:\n${listTxt}`);
       }
     }
-    if (memoryEnabled && memoryItems && memoryItems.length > 0) {
-      const grouped = {};
-      for (const m of memoryItems) {
-        const cat = m.category || 'General';
-        if (!grouped[cat]) grouped[cat] = [];
-        grouped[cat].push(`- ${m.text}`);
+    const isTempSession = typeof ChatUI !== 'undefined' && Boolean(ChatUI.isTempChat);
+    if (memoryEnabled && !isTempSession) {
+      parts.push(`APP PERSISTENT MEMORY CAPABILITY:
+This app provides built-in cross-session persistent memory stored locally on the user's device. Whenever the user explicitly asks you to save, store, or remember something in app memory (e.g., "save in memory", "memoryt save kar", "app chya memoryt save kar", "लक्षात ठेव", "मेमरीत सेव्ह कर"), briefly confirm that it has been saved to app memory AND append one hidden tag at the very end of your response:
+<SAVE_MEMORY>{"category":"The Essentials|Interests & Projects|Preferences|Learning & Goals","text":"concise 1-line specific fact to remember across future chats"}</SAVE_MEMORY>
+Rules: Never claim you lack persistent cross-session memory when this feature is enabled. Always write the concrete fact from the current or recent messages inside "text" (never vague words like "this"). Only emit <SAVE_MEMORY> when the user explicitly asks to remember/save something or states a durable personal preference/rule.`);
+      if (memoryItems && memoryItems.length > 0) {
+        const grouped = {};
+        for (const m of memoryItems) {
+          const cat = m.category || 'General';
+          if (!grouped[cat]) grouped[cat] = [];
+          grouped[cat].push(`- ${m.text}`);
+        }
+        const memText = Object.entries(grouped)
+          .map(([cat, lines]) => `### ${cat}\n${lines.join('\n')}`)
+          .join('\n\n');
+        parts.push(`PERSONAL MEMORY SUMMARY (Use naturally when relevant):\n${memText}`);
       }
-      const memText = Object.entries(grouped)
-        .map(([cat, lines]) => `### ${cat}\n${lines.join('\n')}`)
-        .join('\n\n');
-      parts.push(`PERSONAL MEMORY SUMMARY (Use naturally when relevant):\n${memText}`);
     }
     if (extraSystem && extraSystem.trim()) {
       parts.push(extraSystem.trim());

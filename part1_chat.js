@@ -124,6 +124,7 @@ const ChatUI = {
     this.activeToolMode = null;
     if (typeof ProTools !== 'undefined') ProTools.dismissEnhanceBar();
     this.editingMsgIdx = null;
+    this._pinnedTurn = null;
     if (this.isTempChat) {
       Store.state.activeChatId = null;
     }
@@ -158,6 +159,7 @@ const ChatUI = {
     this.isGenerating = false;
     this.streamingMsgId = null;
     this._liveThoughtHeadline = '';
+    this._pinnedTurn = null;
     this.isTempChat = Boolean(opts.temp);
     this.tempChat = null;
     Store.state.activeChatId = null;
@@ -182,6 +184,7 @@ const ChatUI = {
     Store.state.activeChatId = chatId;
     this.pendingAttachments = [];
     this.editingMsgIdx = null;
+    this._pinnedTurn = null;
     this._visibleMsgLimit = 30;
     if (typeof GeminiAPI !== 'undefined') GeminiAPI._sessionThinkingOverride = null;
     this.activeToolMode = chat.mode || null;
@@ -1771,8 +1774,11 @@ const ChatUI = {
         : '';
       feedHtml = loadOlderHtml + chat.messages.slice(startIdx).map((m, i) => this._renderMessage(m, startIdx + i)).join('');
       if (this.isGenerating && !this.streamingMsgId) {
+        const tempStageAttr = (this._pinnedTurn && this._pinnedTurn.minHeightPx > 0)
+          ? ` style="min-height:${this._pinnedTurn.minHeightPx}px" data-turn-stage="1"`
+          : '';
         feedHtml += `
-          <div class="msg-row-ai is-streaming" id="temp-gen-row">
+          <div class="msg-row-ai is-streaming" id="temp-gen-row"${tempStageAttr}>
             <div class="gem-live-thinking is-dots-only">
               <span class="gem-live-dots" aria-hidden="true"><span></span><span></span><span></span><span></span></span>
               <span class="gem-live-text"></span>
@@ -1843,11 +1849,12 @@ const ChatUI = {
                 ? `<button class="icon-btn" title="Temporary Chat" onclick="ChatUI.toggleTempChat()"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z" stroke-dasharray="3.2 2.8"/></svg></button>`
                 : `<button class="icon-btn" title="New chat" onclick="App.newChat()"><i data-lucide="square-pen"></i></button>
                    <button class="icon-btn" title="Chat options" onclick="ChatUI.openChatMenu(event)"><i data-lucide="more-horizontal"></i></button>`)}
+          ${(isHome && !this.isGenerating) ? `
           <div class="top-avatar-ring">
             <button type="button" class="top-avatar-btn" title="Quick Controls, Search, OpenRouter &amp; Cloud" style="background:${MD.escapeHtml(avatarBg)}" onclick="App.openQuickControlsSheet()">
               ${MD.escapeHtml(avatarInitial)}${avatarDot}
             </button>
-          </div>
+          </div>` : ''}
         </div>
       </header>`;
 
@@ -1980,6 +1987,45 @@ const ChatUI = {
   _lastSentUserMsgId: null,
   _lastScrollLockTs: 0,
   _vvBound: false,
+  _pinnedTurn: null,
+
+  _clearTurnStages(feedEl = null) {
+    const feed = feedEl || document.getElementById('chat-feed');
+    if (!feed) return;
+    feed.querySelectorAll('[data-turn-stage]').forEach((el) => {
+      el.style.minHeight = '';
+      el.removeAttribute('data-turn-stage');
+    });
+  },
+
+  _applyActiveTurnStage(userMsgId, aiRowEl = null) {
+    const feed = document.getElementById('chat-feed');
+    if (!feed || !userMsgId) return 0;
+    const userEl = document.getElementById(`msg-row-${userMsgId}`);
+    const aiEl = aiRowEl
+      || document.getElementById('temp-gen-row')
+      || (this._pinnedTurn?.aiMsgId ? document.getElementById(`msg-row-ai-${this._pinnedTurn.aiMsgId}`) : null);
+    if (!userEl || !aiEl) return 0;
+
+    const feedH = feed.clientHeight || Math.round(window.innerHeight * 0.72);
+    const userH = userEl.offsetHeight || 60;
+    // Reserve full viewport space below user's newly sent bubble so Thinking dots & answer start near the TOP
+    const stageH = Math.max(180, Math.round(feedH - userH - 64));
+    aiEl.style.minHeight = `${stageH}px`;
+    aiEl.setAttribute('data-turn-stage', '1');
+
+    const chat = this.getActiveChat();
+    const resolvedAiId = aiEl.id && aiEl.id.startsWith('msg-row-ai-')
+      ? aiEl.id.slice('msg-row-ai-'.length)
+      : (this._pinnedTurn?.aiMsgId || null);
+    this._pinnedTurn = {
+      chatId: chat ? chat.id : null,
+      userMsgId,
+      aiMsgId: resolvedAiId,
+      minHeightPx: stageH
+    };
+    return stageH;
+  },
 
   _clearScrollTimers() {
     if (Array.isArray(this._scrollTimers)) {
@@ -2026,7 +2072,7 @@ const ChatUI = {
       this._vvBound = true;
       window.visualViewport.addEventListener('resize', () => {
         if (!this._userScrolledUp && (this.isGenerating || (Date.now() - (this._lastScrollLockTs || 0) < 900))) {
-          this._scrollFeedNow(this._lastSentUserMsgId, false);
+          this._scrollFeedNow(this._lastSentUserMsgId, Boolean(this._pinnedTurn));
         }
       });
     }
@@ -2035,15 +2081,22 @@ const ChatUI = {
   _scrollFeedNow(anchorUserMsgId = null, preferUserTopIfTall = false) {
     const feed = document.getElementById('chat-feed');
     if (!feed) return;
-    if (preferUserTopIfTall && anchorUserMsgId) {
-      const userEl = document.getElementById(`msg-row-${anchorUserMsgId}`);
+    const targetUserId = anchorUserMsgId || (this._pinnedTurn && this._pinnedTurn.userMsgId) || null;
+    if (preferUserTopIfTall && targetUserId) {
+      const userEl = document.getElementById(`msg-row-${targetUserId}`);
       if (userEl) {
-        const userTop = Math.max(0, userEl.offsetTop - 10);
-        const remainingH = feed.scrollHeight - userTop;
-        if (remainingH > feed.clientHeight - 24) {
-          feed.scrollTop = userTop;
-          return;
+        if (this.isGenerating && this._pinnedTurn && this._pinnedTurn.userMsgId === targetUserId) {
+          this._applyActiveTurnStage(targetUserId);
         }
+        const feedH = feed.clientHeight || 0;
+        const userTop = Math.max(0, userEl.offsetTop - 10);
+        const userH = userEl.offsetHeight || 0;
+        if (feedH > 220 && userH > feedH - 160) {
+          feed.scrollTop = Math.max(0, (userEl.offsetTop + userH) - (feedH - 160));
+        } else {
+          feed.scrollTop = userTop;
+        }
+        return;
       }
     }
     feed.scrollTop = feed.scrollHeight;
@@ -2222,8 +2275,11 @@ const ChatUI = {
           </button>
         </div>`;
 
+    const stageAttr = (this._pinnedTurn && this._pinnedTurn.aiMsgId === msgId && this._pinnedTurn.minHeightPx > 0)
+      ? ` style="min-height:${this._pinnedTurn.minHeightPx}px" data-turn-stage="1"`
+      : '';
     return `
-      <div class="msg-row-ai${isStreamingThis ? ' is-streaming' : ''}" id="msg-row-ai-${msgId}">
+      <div class="msg-row-ai${isStreamingThis ? ' is-streaming' : ''}" id="msg-row-ai-${msgId}"${stageAttr}>
         ${thoughtBlockHtml}
         <div class="ai-body" id="stream-body-${msgId}">${bodyContent}</div>
         ${actionsHtml}
@@ -2371,8 +2427,14 @@ const ChatUI = {
       }
       if (!ChatUI._userScrolledUp) {
         const feed = document.getElementById('chat-feed');
-        if (feed) {
-          // Smoothly keep the live typing edge visible without jumping to top/old messages!
+        if (feed && bodyEl && ChatUI._pinnedTurn) {
+          const feedRect = feed.getBoundingClientRect();
+          const bodyRect = bodyEl.getBoundingClientRect();
+          const overflow = bodyRect.bottom - (feedRect.bottom - 30);
+          if (overflow > 0) {
+            feed.scrollTop += overflow + 8;
+          }
+        } else if (feed) {
           feed.scrollTop = feed.scrollHeight;
         }
       }
@@ -2493,21 +2555,38 @@ const ChatUI = {
       if (msgIdx < 0) return false;
 
       const prevScrollTop = feed.scrollTop;
-      const wasNearBottom = (feed.scrollHeight - feed.scrollTop - feed.clientHeight) <= 130;
+      const prevMinH = rowEl.style.minHeight || '';
+      const hadStage = rowEl.hasAttribute('data-turn-stage');
 
       const tmp = document.createElement('div');
       tmp.innerHTML = this._renderMessage(aiMsg, msgIdx).trim();
       const freshRow = tmp.firstElementChild;
       if (!freshRow) return false;
+      if (hadStage && prevMinH) {
+        freshRow.style.minHeight = prevMinH;
+        freshRow.setAttribute('data-turn-stage', '1');
+      }
       rowEl.replaceWith(freshRow);
 
       App.refreshIcons();
       this._hydrateChatMedia();
       this.syncSendButton();
 
-      // Zero scroll jump: stay cleanly where the user was reading, or keep action buttons visible at bottom
-      if (wasNearBottom && !this._userScrolledUp) {
-        feed.scrollTop = feed.scrollHeight;
+      // Zero scroll jump: stay pinned at top for short answers; only nudge down if action buttons sit below viewport
+      if (!this._userScrolledUp) {
+        const endEl = freshRow.querySelector('.ai-actions') || freshRow.lastElementChild;
+        if (endEl) {
+          const feedRect = feed.getBoundingClientRect();
+          const endRect = endEl.getBoundingClientRect();
+          const overflow = endRect.bottom - (feedRect.bottom - 14);
+          if (overflow > 0) {
+            feed.scrollTop = prevScrollTop + overflow + 10;
+          } else {
+            feed.scrollTop = prevScrollTop;
+          }
+        } else {
+          feed.scrollTop = prevScrollTop;
+        }
       } else {
         feed.scrollTop = prevScrollTop;
       }
@@ -2718,7 +2797,7 @@ ${prevText}` }] }],
       const wasEmpty = !textEl.textContent;
       textEl.textContent = headline;
       if (wasEmpty && !this._userScrolledUp) {
-        this._scrollFeedNow(this._lastSentUserMsgId, false);
+        this._scrollFeedNow(this._lastSentUserMsgId, Boolean(this._pinnedTurn));
       }
     }
   },
@@ -4825,12 +4904,57 @@ ${prevText}` }] }],
     return parts;
   },
 
+  _stripSaveMemoryTags(text) {
+    return String(text || '')
+      .replace(/<SAVE_MEMORY>[\s\S]*?<\/SAVE_MEMORY>/gi, '')
+      .replace(/<SAVE_MEMORY[\s\S]*$/i, '')
+      .replace(/\n{3,}/g, '\n\n')
+      .trimEnd();
+  },
+
+  _commitSaveMemoryTags(rawReply) {
+    const raw = String(rawReply || '');
+    const matches = [...raw.matchAll(/<SAVE_MEMORY>([\s\S]*?)<\/SAVE_MEMORY>/gi)];
+    const cleanedReply = this._stripSaveMemoryTags(raw).trim();
+    if (matches.length === 0) return { cleanedReply, savedCount: 0 };
+
+    let savedCount = 0;
+    let firstSaved = '';
+    for (const m of matches.slice(0, 4)) {
+      const inner = String(m[1] || '').trim();
+      if (!inner) continue;
+      let cat = 'The Essentials';
+      let txt = '';
+      try {
+        const objMatch = inner.match(/\{[\s\S]*\}/);
+        const parsed = JSON.parse(objMatch ? objMatch[0] : inner);
+        if (parsed && typeof parsed.text === 'string') {
+          txt = parsed.text.trim();
+          if (parsed.category) cat = String(parsed.category).trim();
+        }
+      } catch (_) {
+        txt = inner.replace(/^["']|["']$/g, '').trim();
+      }
+      if (txt.length < 3) continue;
+      const resAdd = Store.addMemorySafe({ category: cat, text: txt, auto: true });
+      if (resAdd && resAdd.added) {
+        if (!firstSaved) firstSaved = txt;
+        savedCount += 1;
+      }
+    }
+    if (savedCount > 0) {
+      Store.save();
+      App.toast(`🧠 Memory Saved: ${firstSaved.slice(0, 48)}${firstSaved.length > 48 ? '…' : ''}`, 3400);
+    }
+    return { cleanedReply, savedCount };
+  },
+
   _shouldAutoExtractMemory(text) {
     if (!Store.state.settings.memoryEnabled || Store.state.settings.autoExtractMemory === false) return false;
     const t = String(text || '').trim();
-    if (t.length < 8 || t.length > 800) return false;
+    if (t.length < 6 || t.length > 800) return false;
     if (t.startsWith('🎤')) return false;
-    return /(माझं\s*नाव|माझे\s*नाव|माझा\s*व्यवसाय|माझं\s*काम|मी\s+.{2,30}\s+(आहे|करतो|करते|राहतो|राहते)|मला\s+.{2,35}\s+(आवडत|आवडते|आवडतो|हवं|पाहिजे)|लक्षात\s*ठेव|नेहमी\s+.{2,30}\s+(उत्तर|बोल|लिही)|माझी\s*भाषा|\bmy\s+name\s+is\b|\bi\s+am\s+a\b|\bi\s+work\s+(?:as|in|at)\b|\bi\s+live\s+in\b|\bremember\s+(?:that|this|my)\b|\balways\s+(?:reply|respond|answer)\s+in\b|\bmy\s+(?:profession|business|job|goal|hobby)\b)/i.test(t);
+    return /(माझं\s*नाव|माझे\s*नाव|माझा\s*व्यवसाय|माझं\s*काम|मी\s+.{2,30}\s+(आहे|करतो|करते|राहतो|राहते)|मला\s+.{2,35}\s+(आवडत|आवडते|आवडतो|हवं|पाहिजे)|लक्षात\s*ठेव|मेमरी(?:त|मध्ये)?\s*सेव्ह|नेहमी\s+.{2,30}\s+(उत्तर|बोल|लिही)|माझी\s*भाषा|memory(?:t|madhye|मध्ये)?\s*(?:save|सेव्ह)|save\s*(?:in|to|kar|कर)\s*(?:app\s*)?memory|app\s*chya\s*memory|lakshat\s*thev|yaad\s*rakh|याद\s*रख|\bmy\s+name\s+is\b|\bi\s+am\s+a\b|\bi\s+work\s+(?:as|in|at)\b|\bi\s+live\s+in\b|\bremember\s+(?:that|this|my)\b|\balways\s+(?:reply|respond|answer)\s+in\b|\bmy\s+(?:profession|business|job|goal|hobby)\b)/i.test(t);
   },
 
   _isTrivialGreeting(text) {
@@ -4966,38 +5090,61 @@ Assistant: ${snippetReply}`;
     }
   },
 
-  async _maybeAutoExtractMemory(userText) {
+  async _maybeAutoExtractMemory(userText, chat = null) {
     if (!this._shouldAutoExtractMemory(userText)) return;
-    if ((Store.state.api.provider || 'gemini') !== 'gemini') return;
-    const keys = typeof GeminiAPI !== 'undefined' ? GeminiAPI.getOrderedKeys() : [];
-    if (!keys.length) return;
+    const prov = Store.state.api.provider || 'gemini';
+    if (prov === 'local_gguf') return;
+    if (typeof GeminiAPI === 'undefined') return;
+    const pd = GeminiAPI.getActiveProviderDisplay ? GeminiAPI.getActiveProviderDisplay() : null;
+    if (pd && !pd.hasKey) return;
 
     try {
       const existing = (Store.state.settings.memoryItems || []).map((m) => m.text).slice(-25).join(' | ');
-      const prompt = `Extract ONLY explicit, durable personal facts the user stated about themselves (name, profession/business, location, language preference, ongoing goal, or explicit "remember that..." rule) from the message below.
+      const recentTurns = (chat && Array.isArray(chat.messages))
+        ? chat.messages
+            .slice(-6)
+            .map((m) => `${m.role === 'user' ? 'User' : 'Assistant'}: ${String(m.text || '').slice(0, 220)}`)
+            .join('\n')
+        : `User: ${userText}`;
+
+      const prompt = `Extract ONLY explicit, durable personal facts, names, preferences, or explicit "save/remember this" rules the user wants saved in app memory from the recent conversation below.
+Use the conversation context to resolve references like "he/this/हे" (for example, if the user previously gave a nickname or fact and now says "He memoryt save kar").
 Skip temporary questions, guesses, or facts already present in EXISTING.
 Return ONLY a JSON array (empty [] if nothing new/durable):
 [{"category":"The Essentials|Interests & Projects|Preferences|Learning & Goals","text":"concise 1-line fact"}]
 
 EXISTING: ${existing || 'none'}
-USER MESSAGE: ${userText}`;
+RECENT CONVERSATION:
+${recentTurns}`;
 
-      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen:generateContent?key=${encodeURIComponent(keys[0].key)}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+      let raw = '';
+      if (prov === 'gemini') {
+        const keys = GeminiAPI.getOrderedKeys();
+        if (!keys.length) return;
+        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen:generateContent?key=${encodeURIComponent(keys[0].key)}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ role: 'user', parts: [{ text: prompt }] }],
+            generationConfig: { thinkingConfig: { thinkingLevel: 'LOW' } }
+          })
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        raw = (data?.candidates?.[0]?.content?.parts || [])
+          .filter((p) => typeof p.text === 'string' && !p.thought)
+          .map((p) => p.text)
+          .join('\n')
+          .trim();
+      } else {
+        raw = await GeminiAPI.generateContent({
           contents: [{ role: 'user', parts: [{ text: prompt }] }],
-          generationConfig: { thinkingConfig: { thinkingLevel: 'LOW' } }
-        })
-      });
-      if (!res.ok) return;
-      const data = await res.json();
-      const raw = (data?.candidates?.[0]?.content?.parts || [])
-        .filter((p) => typeof p.text === 'string' && !p.thought)
-        .map((p) => p.text)
-        .join('\n')
-        .trim();
-      const m = raw.match(/\[[\s\S]*\]/);
+          systemInstruction: 'You are a strict JSON memory extractor. Return ONLY a valid JSON array with no extra text.',
+          temperature: 0.1
+        });
+      }
+
+      const m = String(raw || '').match(/\[[\s\S]*\]/);
       if (!m) return;
       const arr = JSON.parse(m[0]);
       if (!Array.isArray(arr) || arr.length === 0) return;
@@ -5104,6 +5251,7 @@ USER MESSAGE: ${userText}`;
       !existingFeed.querySelector('.gem-home, .gem-home-wrap, .empty-state, .user-edit-card')
     );
     if (canAppendUserInPlace) {
+      this._clearTurnStages(existingFeed);
       const userIdx = chat.messages.length - 1;
       existingFeed.insertAdjacentHTML('beforeend', this._renderMessage(userMsgObj, userIdx) + `
         <div class="msg-row-ai is-streaming" id="temp-gen-row">
@@ -5114,15 +5262,13 @@ USER MESSAGE: ${userText}`;
         </div>`);
       App.refreshIcons();
       this._setSendButtonGenerating(false);
-      this._lastScrollLockTs = Date.now();
-      existingFeed.scrollTop = existingFeed.scrollHeight;
-      requestAnimationFrame(() => {
-        const f = document.getElementById('chat-feed');
-        if (f && !this._userScrolledUp) f.scrollTop = f.scrollHeight;
-      });
+      this._applyActiveTurnStage(userMsgId, document.getElementById('temp-gen-row'));
+      this._applyPostRenderScroll({ anchorUserMsgId: userMsgId, preferUserTopIfTall: true, force: true });
     } else {
+      this._pinnedTurn = { chatId: chat.id, userMsgId, aiMsgId: null, minHeightPx: 0 };
       this.render();
-      this._applyPostRenderScroll({ anchorUserMsgId: userMsgId, force: true });
+      this._applyActiveTurnStage(userMsgId);
+      this._applyPostRenderScroll({ anchorUserMsgId: userMsgId, preferUserTopIfTall: true, force: true });
     }
 
     try {
@@ -5420,6 +5566,9 @@ Supported types: "bar", "line", "pie", "doughnut". Keep labels concise and numbe
 
         // Upgrade #temp-gen-row IN-PLACE so the 3 dancing dots keep animating seamlessly with ZERO feed wipe!
         const tempRow = document.getElementById('temp-gen-row');
+        if (this._pinnedTurn && this._pinnedTurn.userMsgId === userMsgId) {
+          this._pinnedTurn.aiMsgId = aiMsg.id;
+        }
         if (tempRow) {
           tempRow.id = `msg-row-ai-${aiMsg.id}`;
           const thinkEl = tempRow.querySelector('.gem-live-thinking');
@@ -5451,9 +5600,10 @@ Supported types: "bar", "line", "pie", "doughnut". Keep labels concise and numbe
         };
 
         const onChunk = (partialText) => {
-          aiMsg.text = (piiVault && typeof PrivacyGuard !== 'undefined')
+          const unmasked = (piiVault && typeof PrivacyGuard !== 'undefined')
             ? PrivacyGuard.unmaskPII(partialText, piiVault)
             : partialText;
+          aiMsg.text = this._stripSaveMemoryTags(unmasked);
           pacer.push(aiMsg.text);
         };
 
@@ -5657,6 +5807,10 @@ Supported types: "bar", "line", "pie", "doughnut". Keep labels concise and numbe
           if (piiVault) reply = PrivacyGuard.unmaskPII(reply, piiVault);
           reply = PrivacyGuard.scrubOutputSecrets(reply);
         }
+        const tagMemRes = (!this.isTempChat && Store.state.settings.memoryEnabled)
+          ? this._commitSaveMemoryTags(reply)
+          : { cleanedReply: this._stripSaveMemoryTags(reply).trim(), savedCount: 0 };
+        reply = tagMemRes.cleanedReply || reply;
         aiMsg.text = reply;
         // Let any remaining burst words finish typing smoothly word-by-word before showing action buttons!
         if (!isCouncilTurn && this._activeStreamPacer && reply && !this.abortController?.signal?.aborted) {
@@ -5684,7 +5838,9 @@ Supported types: "bar", "line", "pie", "doughnut". Keep labels concise and numbe
 
         // Background Auto Long-Term Memory, Smart Chat Title & Rolling Summary (skip during Temporary Chat!)
         if (text && !this.isTempChat && !isLocalLlm) {
-          this._maybeAutoExtractMemory(text);
+          if (!tagMemRes || tagMemRes.savedCount === 0) {
+            this._maybeAutoExtractMemory(text, chat);
+          }
           this._maybeAutoGenerateTitle(chat, text, reply);
           if (hybridCtx.evictedMessages && hybridCtx.evictedMessages.length > 0) {
             this._maybeUpdateRollingSummary(chat, hybridCtx.evictedMessages);
@@ -5753,8 +5909,11 @@ Supported types: "bar", "line", "pie", "doughnut". Keep labels concise and numbe
         : false;
       if (!updatedInPlace) {
         this.render();
+        if (this._pinnedTurn && this._pinnedTurn.userMsgId === userMsgId) {
+          this._applyActiveTurnStage(userMsgId);
+        }
         if (!this._userScrolledUp) {
-          this._applyPostRenderScroll({ anchorUserMsgId: userMsgId, preferUserTopIfTall: false, force: true });
+          this._applyPostRenderScroll({ anchorUserMsgId: userMsgId, preferUserTopIfTall: Boolean(this._pinnedTurn), force: true });
         }
       }
     }
