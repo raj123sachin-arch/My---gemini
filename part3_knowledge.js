@@ -2939,7 +2939,7 @@ ${goal}`;
           </button>
           <button type="button" class="model-pill" onclick="ChatUI.openModelSelector(event)">
             <span>${MD.escapeHtml(pillTitle)}</span>
-            <span class="model-sub">${MD.escapeHtml(pillSub)}</span>
+            ${pillSub ? `<span class="model-sub">${MD.escapeHtml(pillSub)}</span>` : ''}
             <i data-lucide="chevron-down"></i>
           </button>
         </div>

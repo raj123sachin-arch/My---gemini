@@ -6908,3 +6908,31 @@ html, body {
   background: rgba(255, 255, 255, 0.04);
   margin-bottom: 8px;
 }
+
+/* ===== v93: ZERO-JITTER SINGLE-LINE THINKING ROW + SCROLLABLE MODEL MENU ===== */
+.gem-live-thinking,
+.gem-live-thinking.has-headline {
+  align-items: center !important;
+  height: 36px;
+  min-height: 36px;
+  padding: 4px 2px 8px;
+}
+.gem-live-thinking.has-headline .gem-live-dots {
+  margin-top: 0 !important;
+}
+.gem-live-text {
+  display: block !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  line-height: 24px !important;
+  height: 24px !important;
+  -webkit-line-clamp: unset !important;
+  font-size: 14.5px;
+  color: var(--text-secondary);
+}
+.model-dropdown-card {
+  max-height: 74vh;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}

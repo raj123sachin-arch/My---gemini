@@ -1300,7 +1300,7 @@ const ChatUI = {
           </button>
           <button type="button" class="model-pill" onclick="ChatUI.openModelSelector(event)">
             <span>${MD.escapeHtml(pillTitle)}</span>
-            <span class="model-sub">${MD.escapeHtml(pillSub)}</span>
+            ${pillSub ? `<span class="model-sub">${MD.escapeHtml(pillSub)}</span>` : ''}
             <i data-lucide="chevron-down"></i>
           </button>
         </div>
@@ -1832,7 +1832,7 @@ const ChatUI = {
           <button class="icon-btn" title="Menu" onclick="App.openSidebar()"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="9.5" x2="20" y2="9.5"/><line x1="4" y1="14.5" x2="20" y2="14.5"/></svg></button>
           <button class="model-pill" onclick="ChatUI.openModelSelector(event)">
             <span>${MD.escapeHtml(pillTitle)}</span>
-            <span class="model-sub">${MD.escapeHtml(pillSub)}</span>
+            ${pillSub ? `<span class="model-sub">${MD.escapeHtml(pillSub)}</span>` : ''}
             <i data-lucide="chevron-down"></i>
           </button>
         </div>
@@ -2669,23 +2669,16 @@ ${prevText}` }] }],
   _extractLiveThoughtHeadline(thoughtText) {
     const raw = String(thoughtText || '').trim();
     if (!raw) return 'Thinking...';
-    // 1. Prefer the latest bold step heading (**Analyzing the request**)
-    const boldMatches = [...raw.matchAll(/\*\*([^\n*]{3,95})\*\*/g)]
+    // 1. Only show clean structured bold step headings (e.g. Gemini's **Analyzing request**)
+    const boldMatches = [...raw.matchAll(/\*\*([^\n*]{3,68})\*\*/g)]
       .map((m) => m[1].replace(/:+$/, '').trim())
-      .filter((s) => s && !/^okay,|^here'?s/i.test(s));
+      .filter((s) => s && !/^(?:okay|wait|let'?s|here'?s|hmm|so,|the user)/i.test(s));
     if (boldMatches.length > 0) {
-      return boldMatches[boldMatches.length - 1];
+      const h = boldMatches[boldMatches.length - 1];
+      return h.length > 52 ? h.slice(0, 49).trim() + '…' : h;
     }
-    // 2. Support mid-stream heading or latest meaningful thought line
-    const lines = raw
-      .split(/\r?\n/)
-      .map((l) => l.replace(/^\s*(?:[#>*\-•]+|\d+[.)])\s*/, '').replace(/\*+/g, '').replace(/:+$/, '').trim())
-      .filter((l) => l.length >= 3 && !/^okay,\s*here'?s\s+my/i.test(l));
-    if (lines.length > 0) {
-      const latest = lines[lines.length - 1];
-      return latest.length > 88 ? latest.slice(0, 85).trim() + '…' : latest;
-    }
-    return '';
+    // 2. For unstructured reasoning streams (Sarvam / DeepSeek / OpenRouter), keep a calm single-line status (zero jitter, zero raw leak!)
+    return 'Thinking...';
   },
 
   _clearLiveThought(msgId) {
@@ -2722,8 +2715,9 @@ ${prevText}` }] }],
       rowEl.classList.add('has-headline');
     }
     if (textEl && textEl.textContent !== headline) {
+      const wasEmpty = !textEl.textContent;
       textEl.textContent = headline;
-      if (!this._userScrolledUp) {
+      if (wasEmpty && !this._userScrolledUp) {
         this._scrollFeedNow(this._lastSentUserMsgId, false);
       }
     }
@@ -3198,61 +3192,32 @@ ${prevText}` }] }],
     ];
     const curThinkLbl = (levelDefs.find((lv) => lv.id === curThink) || levelDefs[0]).lbl;
 
-    const freeTierLocked = typeof GeminiAPI !== 'undefined' && GeminiAPI.isFreeTierLocked();
-    const presetRows = Object.values(MODEL_PRESETS).map((p) => {
-      const isPaidLocked = freeTierLocked && typeof GeminiAPI !== 'undefined' && GeminiAPI.isPaidPreset(p.id);
-      const isSelected = (Store.state.api.provider || 'gemini') === 'gemini' && !p.isLiveOnly && !isPaidLocked && (p.id === curPreset);
-      const rightEl = p.isLiveOnly
-        ? `<span class="md-start-pill">Start</span>`
-        : (isPaidLocked
-            ? `<span class="md-paid-lock-pill">🔒 Paid</span>`
-            : (isSelected ? `<i data-lucide="check" class="md-check-icon"></i>` : ''));
-      return `
-        <button type="button" class="md-item ${isSelected ? 'selected' : ''} ${isPaidLocked ? 'is-locked' : ''}" onclick="ChatUI.selectModelPreset('${p.id}')">
-          <div class="md-item-text">
-            <div class="md-item-title">${MD.escapeHtml(p.label)}</div>
-            <div class="md-item-sub">${isPaidLocked ? 'Paid API Billing लागते (सध्या Free Key चालू)' : MD.escapeHtml(p.desc)}</div>
-          </div>
-          ${rightEl}
-        </button>
-      `;
-    }).join('');
-
-    const thinkSubRows = levelDefs.map((lv) => {
-      const active = lv.id === curThink;
-      return `
-        <button type="button" class="md-think-opt ${active ? 'selected' : ''}" onclick="ChatUI.selectThinkingLevel('${lv.id}', event)">
-          <span>${lv.lbl}</span>
-          ${active ? '<i data-lucide="check" class="md-check-icon sm"></i>' : ''}
-        </button>
-      `;
-    }).join('');
-
-    const card = document.createElement('div');
-    card.id = 'model-dropdown-menu';
-    card.className = 'dropdown-menu model-dropdown-card';
-    card.onclick = (ev) => ev.stopPropagation();
     const apiState = Store.state.api || {};
     const curProv = apiState.provider || 'gemini';
+    const hasGeminiKey = typeof GeminiAPI !== 'undefined' && GeminiAPI.getOrderedKeys().length > 0;
+    const freeTierLocked = typeof GeminiAPI !== 'undefined' && GeminiAPI.isFreeTierLocked();
+
     const extItems = [];
-    if ((apiState.sarvamKey || '').trim() || curProv === 'sarvam') {
+    if ((apiState.sarvamKey || '').trim()) {
       const sMod = (apiState.sarvamModel || 'sarvam-105b').trim();
-      extItems.push({ id: 'sarvam', title: `🇮🇳 Sarvam (${sMod})`, sub: 'Indian languages & Marathi API', pill: 'Sarvam' });
+      const sSuffix = sMod.replace(/^sarvam[-_\s]*/i, '').trim().toUpperCase();
+      extItems.push({ id: 'sarvam', title: `🇮🇳 ${sSuffix ? 'Sarvam ' + sSuffix : sMod}`, sub: `Active key • ${sMod}`, pill: 'Sarvam' });
     }
-    if (((apiState.customKey || '').trim() && (apiState.customEndpoint || '').trim()) || curProv === 'custom') {
+    if ((apiState.customKey || '').trim() && (apiState.customEndpoint || '').trim() && (apiState.customModel || '').trim()) {
       const cLbl = (apiState.customName || apiState.customModel || 'Custom AI').trim();
-      extItems.push({ id: 'custom', title: `🔌 ${cLbl}`, sub: (apiState.customModel || 'Custom OpenAI-Compatible').trim(), pill: 'Custom' });
+      extItems.push({ id: 'custom', title: `🔌 ${cLbl}`, sub: (apiState.customModel || 'Custom API').trim(), pill: 'Custom' });
     }
-    if ((apiState.openRouterKey || '').trim() || curProv === 'openrouter') {
+    if ((apiState.openRouterKey || '').trim()) {
       const orMod = (apiState.openRouterModel || 'openrouter/free').split('/').pop().replace(':free', '');
       extItems.push({ id: 'openrouter', title: `⚡ OpenRouter (${orMod})`, sub: 'Multi-model gateway', pill: 'OR' });
     }
-    if ((apiState.openaiKey || '').trim() || curProv === 'openai') {
-      extItems.push({ id: 'openai', title: `🤖 OpenAI (${apiState.openaiModel || 'gpt-4o-mini'})`, sub: 'ChatGPT API', pill: 'OpenAI' });
+    if ((apiState.openaiKey || '').trim()) {
+      extItems.push({ id: 'openai', title: `🤖 ${apiState.openaiModel || 'gpt-4o-mini'}`, sub: 'OpenAI API', pill: 'OpenAI' });
     }
-    if ((apiState.anthropicKey || '').trim() || curProv === 'anthropic') {
-      extItems.push({ id: 'anthropic', title: `🧠 Claude (${(apiState.anthropicModel || 'claude-3-5-sonnet').replace(/-latest$/i, '')})`, sub: 'Anthropic API', pill: 'Claude' });
+    if ((apiState.anthropicKey || '').trim()) {
+      extItems.push({ id: 'anthropic', title: `🧠 ${(apiState.anthropicModel || 'claude-3-5-sonnet').replace(/-latest$/i, '')}`, sub: 'Anthropic Claude', pill: 'Claude' });
     }
+
     const extRowsHtml = extItems.length ? `
       <div class="md-list">
         ${extItems.map((it) => `
@@ -3268,22 +3233,97 @@ ${prevText}` }] }],
       <div class="md-divider"></div>
     ` : '';
 
-    card.innerHTML = `
-      ${extRowsHtml}
-      <div class="md-list">${presetRows}</div>
-      <div class="md-divider"></div>
-      <div class="md-local-row">
-        <button type="button" class="md-item ${Store.state.api.provider === 'local_gguf' ? 'selected' : ''}" style="flex:1" onclick="ChatUI.selectLocalLlmProvider()">
-          <div class="md-item-text">
-            <div class="md-item-title">🦙 Offline Local AI (.gguf)</div>
-            <div class="md-item-sub">${typeof LocalLLM !== 'undefined' && LocalLLM.getLoadedModelName() ? 'Loaded: ' + MD.escapeHtml(LocalLLM.getShortLabel()) : 'इंटरनेटशिवाय फोनवर Gemma / Qwen / Llama चालवा'}</div>
-          </div>
-          ${Store.state.api.provider === 'local_gguf' ? '<i data-lucide="check" class="md-check-icon"></i>' : '<span class="md-start-pill">Offline</span>'}
-        </button>
-        <button type="button" class="icon-btn sm" title="Manage Offline Models" onclick="App.closeAllSheets();App.navigate('settings','local_llm')">
-          <i data-lucide="sliders-horizontal" style="width:16px;height:16px"></i>
-        </button>
+    // ONLY show Gemini models when a Gemini API key is actually saved!
+    let geminiSectionHtml = '';
+    if (hasGeminiKey) {
+      const liveList = Array.isArray(apiState.liveGeminiModels) ? apiState.liveGeminiModels : [];
+      const activeCustomMid = String(apiState.geminiCustomModel || '').trim();
+      let gemRows = '';
+      if (liveList.length > 0 && !freeTierLocked) {
+        gemRows = liveList.map((lm) => {
+          const isSel = curProv === 'gemini' && (activeCustomMid === lm.id || (!activeCustomMid && activePreset.model === lm.id));
+          return `
+            <button type="button" class="md-item ${isSel ? 'selected' : ''}" onclick="ChatUI.selectLiveGeminiModel('${MD.escapeHtml(lm.id)}')">
+              <div class="md-item-text">
+                <div class="md-item-title">${MD.escapeHtml(lm.label)}</div>
+                <div class="md-item-sub">${MD.escapeHtml(lm.id)}</div>
+              </div>
+              ${isSel ? '<i data-lucide="check" class="md-check-icon"></i>' : ''}
+            </button>
+          `;
+        }).join('');
+        gemRows += `
+          <button type="button" class="md-item" onclick="ChatUI.selectModelPreset('live38')">
+            <div class="md-item-text">
+              <div class="md-item-title">Gemini 3.8 Live</div>
+              <div class="md-item-sub">Real-time voice &amp; camera</div>
+            </div>
+            <span class="md-start-pill">Start</span>
+          </button>`;
+      } else {
+        const visiblePresets = Object.values(MODEL_PRESETS).filter((p) => {
+          if (p.isLiveOnly) return true;
+          if (freeTierLocked && GeminiAPI.isPaidPreset(p.id)) return false;
+          return true;
+        });
+        gemRows = visiblePresets.map((p) => {
+          const isSelected = curProv === 'gemini' && !activeCustomMid && !p.isLiveOnly && (p.id === curPreset);
+          const rightEl = p.isLiveOnly
+            ? `<span class="md-start-pill">Start</span>`
+            : (isSelected ? `<i data-lucide="check" class="md-check-icon"></i>` : '');
+          return `
+            <button type="button" class="md-item ${isSelected ? 'selected' : ''}" onclick="ChatUI.selectModelPreset('${p.id}')">
+              <div class="md-item-text">
+                <div class="md-item-title">${MD.escapeHtml(p.label)}</div>
+                <div class="md-item-sub">${MD.escapeHtml(p.desc)}</div>
+              </div>
+              ${rightEl}
+            </button>
+          `;
+        }).join('');
+        // Also append any live-fetched Gemini models that aren't already in visiblePresets
+        const presetModelIds = new Set(visiblePresets.map((p) => p.model));
+        for (const lm of liveList) {
+          if (presetModelIds.has(lm.id)) continue;
+          const isSel = curProv === 'gemini' && activeCustomMid === lm.id;
+          gemRows += `
+            <button type="button" class="md-item ${isSel ? 'selected' : ''}" onclick="ChatUI.selectLiveGeminiModel('${MD.escapeHtml(lm.id)}')">
+              <div class="md-item-text">
+                <div class="md-item-title">${MD.escapeHtml(lm.label)}</div>
+                <div class="md-item-sub">${MD.escapeHtml(lm.id)}</div>
+              </div>
+              ${isSel ? '<i data-lucide="check" class="md-check-icon"></i>' : ''}
+            </button>`;
+        }
+      }
+      geminiSectionHtml = `
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:4px 12px 2px">
+          <span style="font-size:11.5px;font-weight:600;color:var(--text-secondary);letter-spacing:0.3px">GEMINI (${apiState.keyTier === 'paid' ? 'PAID' : 'FREE'})</span>
+          <button type="button" style="font-size:11.5px;color:var(--accent);background:none;border:none;padding:2px 4px;cursor:pointer" onclick="ChatUI.refreshLiveGeminiModels(event)">↻ Refresh</button>
+        </div>
+        <div class="md-list">${gemRows}</div>
+        <div class="md-divider"></div>
+      `;
+    }
+
+    const emptyNoticeHtml = (!hasGeminiKey && extItems.length === 0) ? `
+      <div style="padding:10px 14px;font-size:12.5px;color:var(--text-secondary);line-height:1.45">
+        अजून कोणतीही ऑनलाइन API Key जोडलेली नाही. ज्या कंपनीची की जोडशील, फक्त तिचीच मॉडेल्स इथे दिसतील.
       </div>
+      <div class="md-divider"></div>
+    ` : '';
+
+    const thinkSubRows = levelDefs.map((lv) => {
+      const active = lv.id === curThink;
+      return `
+        <button type="button" class="md-think-opt ${active ? 'selected' : ''}" onclick="ChatUI.selectThinkingLevel('${lv.id}', event)">
+          <span>${lv.lbl}</span>
+          ${active ? '<i data-lucide="check" class="md-check-icon sm"></i>' : ''}
+        </button>
+      `;
+    }).join('');
+
+    const thinkSectionHtml = (hasGeminiKey && curProv === 'gemini') ? `
       <div class="md-divider"></div>
       <button type="button" class="md-think-trigger" onclick="ChatUI.toggleThinkingSubmenu(event)">
         <span class="md-think-label">Thinking level</span>
@@ -3295,6 +3335,30 @@ ${prevText}` }] }],
       <div id="md-think-sublist" class="md-think-sublist ${this._thinkMenuExpanded ? '' : 'hidden'}">
         ${thinkSubRows}
       </div>
+    ` : '';
+
+    const card = document.createElement('div');
+    card.id = 'model-dropdown-menu';
+    card.className = 'dropdown-menu model-dropdown-card';
+    card.onclick = (ev) => ev.stopPropagation();
+
+    card.innerHTML = `
+      ${emptyNoticeHtml}
+      ${extRowsHtml}
+      ${geminiSectionHtml}
+      <div class="md-local-row">
+        <button type="button" class="md-item ${curProv === 'local_gguf' ? 'selected' : ''}" style="flex:1" onclick="ChatUI.selectLocalLlmProvider()">
+          <div class="md-item-text">
+            <div class="md-item-title">🦙 Offline Local AI (.gguf)</div>
+            <div class="md-item-sub">${typeof LocalLLM !== 'undefined' && LocalLLM.getLoadedModelName() ? 'Loaded: ' + MD.escapeHtml(LocalLLM.getShortLabel()) : 'इंटरनेटशिवाय फोनवर Gemma / Qwen / Llama चालवा'}</div>
+          </div>
+          ${curProv === 'local_gguf' ? '<i data-lucide="check" class="md-check-icon"></i>' : '<span class="md-start-pill">Offline</span>'}
+        </button>
+        <button type="button" class="icon-btn sm" title="Manage Offline Models" onclick="App.closeAllSheets();App.navigate('settings','local_llm')">
+          <i data-lucide="sliders-horizontal" style="width:16px;height:16px"></i>
+        </button>
+      </div>
+      ${thinkSectionHtml}
       <div class="md-divider"></div>
       <button type="button" class="md-item" onclick="App.closeAllSheets();App.navigate('settings','api_keys')">
         <div class="md-item-text">
@@ -3349,9 +3413,35 @@ ${prevText}` }] }],
     }
     Store.state.api.provider = 'gemini';
     Store.state.api.modelPreset = p.id;
+    Store.state.api.geminiCustomModel = '';
     Store.save();
     App.closeAllSheets();
+    App.renderProfileBadge();
     this.render();
+  },
+
+  selectLiveGeminiModel(modelId) {
+    const clean = String(modelId || '').replace(/^models\//i, '').trim();
+    if (!clean) return;
+    Store.state.api.provider = 'gemini';
+    Store.state.api.geminiCustomModel = clean;
+    Store.save();
+    App.closeAllSheets();
+    App.renderProfileBadge();
+    this.render();
+    App.toast(`✓ सक्रिय मॉडेल: ${GeminiAPI.getActiveProviderDisplay().title}`, 2400);
+  },
+
+  async refreshLiveGeminiModels(e) {
+    if (e) e.stopPropagation();
+    App.toast('ताजी Gemini मॉडेल यादी आणत आहे...');
+    try {
+      const list = await GeminiAPI.fetchLiveGeminiModels(true);
+      App.toast(`✓ ${list.length} ताजी Gemini मॉडेल्स अपडेट झाली!`, 2600);
+      this.openModelSelector(null, true);
+    } catch (err) {
+      App.toast(`❌ मॉडेल यादी त्रुटी: ${err.message}`, 3600);
+    }
   },
 
   selectExternalProvider(prov) {

@@ -118,6 +118,8 @@ function createDefaultState() {
       autoFallback: true,
       modelAutoFallback: true,
       modelPreset: 'hydrogen', // hydrogen | neon | argon | carbon
+      geminiCustomModel: '',
+      liveGeminiModels: [],
       keyTier: 'unknown', // 'unknown' | 'free' | 'paid'
       detectedModels: [],
       keyVaultLock: { enabled: false, hash: '' },
@@ -649,6 +651,12 @@ const Store = {
     if (!Array.isArray(this.state.api.detectedModels)) {
       this.state.api.detectedModels = [];
     }
+    if (typeof this.state.api.geminiCustomModel !== 'string') {
+      this.state.api.geminiCustomModel = '';
+    }
+    if (!Array.isArray(this.state.api.liveGeminiModels)) {
+      this.state.api.liveGeminiModels = [];
+    }
     if (!this.state.api.keyVaultLock) {
       this.state.api.keyVaultLock = { enabled: false, hash: '' };
     }
@@ -1092,6 +1100,7 @@ const CloudSync = {
       autoFallback: scrubbed.api?.autoFallback !== false,
       modelAutoFallback: scrubbed.api?.modelAutoFallback !== false,
       modelPreset: scrubbed.api?.modelPreset || 'neon',
+      geminiCustomModel: scrubbed.api?.geminiCustomModel || '',
       keyTier: scrubbed.api?.keyTier || 'unknown',
       liveModel: scrubbed.api?.liveModel || 'gemini-3.8-live',
       thinkingLevel: scrubbed.api?.thinkingLevel || 'high',
@@ -1937,7 +1946,36 @@ const GeminiAPI = {
     }
   },
 
+  _formatGeminiModelLabel(modelId) {
+    const raw = String(modelId || '').replace(/^models\//i, '').trim();
+    const nice = raw
+      .replace(/^gemini-/i, '')
+      .replace(/-preview.*$/i, '')
+      .replace(/-exp.*$/i, '')
+      .split('-')
+      .map((w) => w ? (w.charAt(0).toUpperCase() + w.slice(1)) : '')
+      .join(' ')
+      .trim();
+    return nice || raw;
+  },
+
   resolvePreset(presetOverride = null) {
+    if (!presetOverride && Store.state.api.geminiCustomModel) {
+      const mid = String(Store.state.api.geminiCustomModel).replace(/^models\//i, '').trim();
+      if (mid) {
+        const shortLbl = this._formatGeminiModelLabel(mid);
+        return {
+          id: 'live_' + mid,
+          label: `Gemini ${shortLbl}`,
+          shortLabel: shortLbl,
+          desc: 'Live Gemini API model',
+          model: mid,
+          supportsXhigh: /^gemini-4/i.test(mid),
+          tier: 'Live',
+          badge: 'Live'
+        };
+      }
+    }
     let key = presetOverride || Store.state.api.modelPreset || 'neon';
     if (LEGACY_PRESET_MAP[key]) key = LEGACY_PRESET_MAP[key];
     if (!presetOverride && this.isFreeTierLocked() && this.isPaidPreset(key)) {
@@ -1946,6 +1984,44 @@ const GeminiAPI = {
     const p = MODEL_PRESETS[key];
     if (!p || p.isLiveOnly) return MODEL_PRESETS.hydrogen;
     return p;
+  },
+
+  async fetchLiveGeminiModels(force = false) {
+    const keys = this.getOrderedKeys();
+    if (!keys.length) throw new Error('Gemini API Key सेव्ह नाही.');
+    if (!force && Array.isArray(Store.state.api.liveGeminiModels) && Store.state.api.liveGeminiModels.length > 0) {
+      return Store.state.api.liveGeminiModels;
+    }
+    const key = keys[0].key;
+    const url = `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(key)}&pageSize=100`;
+    const res = await fetch(url);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data?.error?.message || `HTTP ${res.status}`);
+    const rawList = Array.isArray(data?.models) ? data.models : [];
+    const seen = new Set();
+    const out = [];
+    for (const m of rawList) {
+      const id = String(m?.name || '').replace(/^models\//i, '').trim();
+      if (!id || seen.has(id)) continue;
+      const methods = Array.isArray(m?.supportedGenerationMethods) ? m.supportedGenerationMethods : [];
+      if (!methods.includes('generateContent')) continue;
+      if (!/^gemini-/i.test(id)) continue;
+      if (/(embedding|aqa|imagen|veo|tts|audio|live|image-generation|robotics|computer-use|tuning|learnlm|vision|1\.0|1\.5)/i.test(id)) continue;
+      if (/-\d{3}$/.test(id) && !/latest/i.test(id)) continue;
+      seen.add(id);
+      const niceLabel = (m?.displayName && String(m.displayName).trim()) || `Gemini ${this._formatGeminiModelLabel(id)}`;
+      out.push({ id, label: niceLabel, shortLabel: this._formatGeminiModelLabel(id) });
+    }
+    out.sort((a, b) => {
+      const rank = (s) => (/^gemini-4/i.test(s) ? 40 : /^gemini-3/i.test(s) ? 30 : /^gemini-2\.5/i.test(s) ? 25 : 10) + (/flash|hydrogen|neon/i.test(s) ? 2 : 0);
+      return rank(b.id) - rank(a.id);
+    });
+    const trimmed = out.slice(0, 10);
+    if (trimmed.length > 0) {
+      Store.state.api.liveGeminiModels = trimmed;
+      Store.save({ skipCloudSync: true });
+    }
+    return trimmed;
   },
 
   resolveModel(presetOverride = null) {
@@ -2352,36 +2428,40 @@ ${savedSummary}`
     }
     if (prov === 'sarvam') {
       const rawMod = (api.sarvamModel || 'sarvam-105b').trim();
-      const niceMod = rawMod.replace(/^sarvam[-_\s]*/i, 'Sarvam ').replace(/\s+/g, ' ').trim() || rawMod;
+      const suffix = rawMod.replace(/^sarvam[-_\s]*/i, '').trim().toUpperCase();
+      const niceMod = suffix ? `Sarvam ${suffix}` : 'Sarvam AI';
       const hasKey = Boolean((api.sarvamKey || '').trim());
-      return { provider: 'sarvam', title: `🇮🇳 ${niceMod}`, sub: 'Sarvam', badge: 'SARVAM', hasKey, isGemini: false, isLocal: false };
+      return { provider: 'sarvam', title: `🇮🇳 ${niceMod}`, sub: '', badge: 'SARVAM', hasKey, isGemini: false, isLocal: false };
     }
     if (prov === 'custom') {
       const rawName = (api.customName || '').trim();
       const shortMod = (api.customModel || 'Custom AI').split('/').pop().trim();
       const title = rawName || shortMod || 'Custom AI';
       const hasKey = Boolean((api.customKey || '').trim() && (api.customEndpoint || '').trim() && (api.customModel || '').trim());
-      return { provider: 'custom', title: `🔌 ${title}`, sub: 'Custom', badge: 'CUSTOM', hasKey, isGemini: false, isLocal: false };
+      return { provider: 'custom', title: `🔌 ${title}`, sub: '', badge: 'CUSTOM', hasKey, isGemini: false, isLocal: false };
     }
     if (prov === 'openai') {
       const mod = (api.openaiModel || 'gpt-4o-mini').trim();
       const hasKey = Boolean((api.openaiKey || '').trim());
-      return { provider: 'openai', title: `🤖 ${mod}`, sub: 'OpenAI', badge: 'OPENAI', hasKey, isGemini: false, isLocal: false };
+      return { provider: 'openai', title: `🤖 ${mod}`, sub: '', badge: 'OPENAI', hasKey, isGemini: false, isLocal: false };
     }
     if (prov === 'anthropic') {
       const mod = (api.anthropicModel || 'claude-3-5-sonnet-latest').trim().replace(/-latest$/i, '');
       const hasKey = Boolean((api.anthropicKey || '').trim());
-      return { provider: 'anthropic', title: `🧠 ${mod}`, sub: 'Claude', badge: 'CLAUDE', hasKey, isGemini: false, isLocal: false };
+      return { provider: 'anthropic', title: `🧠 ${mod}`, sub: '', badge: 'CLAUDE', hasKey, isGemini: false, isLocal: false };
     }
     if (prov === 'openrouter') {
       const shortMod = (api.openRouterModel || 'openrouter/free').split('/').pop().replace(':free', '');
       const hasKey = Boolean((api.openRouterKey || '').trim());
-      return { provider: 'openrouter', title: `⚡ ${shortMod}`, sub: 'OR', badge: 'OR', hasKey, isGemini: false, isLocal: false };
+      return { provider: 'openrouter', title: `⚡ ${shortMod}`, sub: '', badge: 'OR', hasKey, isGemini: false, isLocal: false };
+    }
+    const hasKey = this.getOrderedKeys().length > 0;
+    if (!hasKey) {
+      return { provider: 'gemini', title: '➕ Add API Key', sub: '', badge: 'NO KEY', hasKey: false, isGemini: true, isLocal: false };
     }
     const preset = this.resolvePreset();
-    const hasKey = this.getOrderedKeys().length > 0;
-    const badge = !hasKey ? 'NO KEY' : (api.keyTier === 'paid' ? 'PAID' : 'FREE');
-    return { provider: 'gemini', title: preset.shortLabel, sub: thinkCap, badge, hasKey, isGemini: true, isLocal: false };
+    const badge = api.keyTier === 'paid' ? 'PAID' : 'FREE';
+    return { provider: 'gemini', title: preset.shortLabel, sub: thinkCap, badge, hasKey: true, isGemini: true, isLocal: false };
   },
 
   _buildOpenAIMessages(contents, systemInstruction = '', opts = {}) {
@@ -4250,6 +4330,7 @@ ${savedSummary}`
       ? ['Gemini 4 Neon', 'Gemini 4 Argon', 'Gemini 4 Carbon', 'Gemini 4 Hydrogen', 'Gemini 3.8 Live']
       : ['Gemini 4 Hydrogen (Free)', 'Gemini 3.8 Live'];
     Store.save();
+    setTimeout(() => { this.fetchLiveGeminiModels(true).catch(() => {}); }, 120);
     return { ok: true, tier: detectedTier, models: Store.state.api.detectedModels };
   },
 
