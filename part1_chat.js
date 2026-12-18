@@ -1820,7 +1820,7 @@ const ChatUI = {
       ? 'Stop'
       : (primaryIsSend ? 'Send' : 'Live Voice Mode (Hands-Free)');
 
-    const avatarDotColor = isLocal ? (hasActiveKey ? '#81c995' : '#fbbc04') : (!hasActiveKey ? '#fbbc04' : (isOR ? '#c58af9' : ''));
+    const avatarDotColor = pDisp.isLocal ? (hasActiveKey ? '#81c995' : '#fbbc04') : (!hasActiveKey ? '#fbbc04' : (!pDisp.isGemini ? '#c58af9' : ''));
     const avatarDot = avatarDotColor
       ? `<span class="top-avatar-dot" style="background:${avatarDotColor}"></span>`
       : '';

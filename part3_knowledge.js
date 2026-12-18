@@ -2937,7 +2937,7 @@ ${goal}`;
           <button type="button" class="stu-menu-circle" title="Menu" onclick="App.openSidebar()">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="9.5" x2="20" y2="9.5"/><line x1="4" y1="14.5" x2="20" y2="14.5"/></svg>
           </button>
-          <button type="button" class="model-pill" onclick="${isOR ? 'App.openOpenRouterModal()' : 'ChatUI.openModelSelector(event)'}">
+          <button type="button" class="model-pill" onclick="ChatUI.openModelSelector(event)">
             <span>${MD.escapeHtml(pillTitle)}</span>
             <span class="model-sub">${MD.escapeHtml(pillSub)}</span>
             <i data-lucide="chevron-down"></i>
