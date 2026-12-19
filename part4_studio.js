@@ -153,7 +153,7 @@ const StudioUI = {
     pane.innerHTML = `
       <header class="top-bar" style="background:transparent">
         <div class="top-bar-left">
-          <button class="icon-btn" onclick="App.openSidebar()"><i data-lucide="menu"></i></button>
+          <button class="icon-btn" title="Menu" onclick="App.openSidebar()"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="9.5" x2="20" y2="9.5"/><line x1="4" y1="14.5" x2="20" y2="14.5"/></svg></button>
           <span class="top-bar-title">Images</span>
         </div>
         <div class="top-bar-right">
@@ -398,25 +398,26 @@ const StudioUI = {
              <i data-lucide="chevron-right"></i>
            </button>
          </div>
-         <div class="lib-styles-strip">
-           ${styles.map((s) => `
-             <button type="button" class="lib-style-chip" onclick="StudioUI.applyStyleToChat('${s.id}')">
-               <i data-lucide="sparkles" style="width:14px;height:14px;color:var(--accent)"></i>
-               <span>${MD.escapeHtml(s.name)}</span>
+         <div class="lib-styles-wrap">
+           <div class="lib-styles-strip">
+             ${styles.map((s) => `
+               <button type="button" class="lib-style-chip" onclick="StudioUI.applyStyleToChat('${s.id}')">
+                 <i data-lucide="sparkles" style="width:14px;height:14px;color:var(--accent)"></i>
+                 <span>${MD.escapeHtml(s.name)}</span>
+               </button>
+             `).join('')}
+             <button type="button" class="lib-style-chip add" onclick="StudioUI.openStyleModal()">
+               <i data-lucide="plus" style="width:14px;height:14px"></i>
+               <span>New style</span>
              </button>
-           `).join('')}
-           <button type="button" class="lib-style-chip add" onclick="StudioUI.openStyleModal()">
-             <i data-lucide="plus" style="width:14px;height:14px"></i>
-             <span>New style</span>
-           </button>
+           </div>
          </div>`
       : '';
 
     pane.innerHTML = `
       <header class="top-bar centered-bar">
         <div class="top-bar-left">
-          <button type="button" class="icon-btn" onclick="App.openSidebar()"><i data-lucide="menu"></i></button>
-          <button type="button" class="icon-btn auto-back-btn" title="Back" onclick="App.goBack()"><i data-lucide="arrow-left"></i></button>
+          <button type="button" class="icon-btn" title="Menu" onclick="App.openSidebar()"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="9.5" x2="20" y2="9.5"/><line x1="4" y1="14.5" x2="20" y2="14.5"/></svg></button>
         </div>
         <span class="top-bar-title centered-title">Library</span>
         <div class="top-bar-right">
@@ -1504,8 +1505,7 @@ Write in the exact language of the research topic (Devanagari Marathi if topic i
     pane.innerHTML = `
       <header class="top-bar centered-bar">
         <div class="top-bar-left">
-          <button type="button" class="icon-btn" onclick="App.openSidebar()"><i data-lucide="menu"></i></button>
-          <button type="button" class="icon-btn auto-back-btn" title="Back" onclick="App.goBack()"><i data-lucide="arrow-left"></i></button>
+          <button type="button" class="icon-btn" title="Menu" onclick="App.openSidebar()"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="9.5" x2="20" y2="9.5"/><line x1="4" y1="14.5" x2="20" y2="14.5"/></svg></button>
         </div>
         <span class="top-bar-title centered-title">Scheduled</span>
         <div class="top-bar-right">
@@ -1518,7 +1518,7 @@ Write in the exact language of the research topic (Devanagari Marathi if topic i
         </div>
       </header>
 
-      <div class="page-scroll" style="padding-bottom:112px">
+      <div class="page-scroll sched-page-scroll" style="padding-bottom:148px">
         <p class="sched-intro">
           ठराविक वेळ आणि वार सेट करा — Lavanya आपोआप प्रॉम्प्ट चालवून त्याचं उत्तर सेव्ह ठेवेल.
           <button type="button" class="sched-learn-more" onclick="StudioUI.openSchedLearnMore()">Learn more</button>

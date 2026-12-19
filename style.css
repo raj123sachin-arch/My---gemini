@@ -7450,3 +7450,216 @@ html, body {
 [data-theme="light"] .gem-acc-inline-edit-btn svg {
   color: #1a73e8;
 }
+
+/* ============================================================================
+   v99 PART 3: LIBRARY, SETTINGS, DISCOVER, STUDENTS & SCHEDULED POLISH
+   Sections 8, 9, 10, 11, 12 — Surface Contrast, Smooth Fades & Clear Targets
+   ============================================================================ */
+
+/* --- 8. Library Screen: Styles Right-Edge Fade & Borderless Charcoal Empty/Doc Cards --- */
+.lib-styles-wrap {
+  position: relative;
+  margin-right: -16px;
+}
+.lib-styles-wrap::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 4px;
+  width: 38px;
+  background: linear-gradient(to left, var(--bg-pure) 16%, rgba(0, 0, 0, 0) 100%);
+  pointer-events: none;
+  z-index: 2;
+}
+[data-theme="light"] .lib-styles-wrap::after {
+  background: linear-gradient(to left, #ffffff 16%, rgba(255, 255, 255, 0) 100%);
+}
+.lib-styles-strip {
+  padding: 2px 34px 8px 0 !important;
+  gap: 9px !important;
+}
+.lib-style-chip {
+  background: #1c1f27 !important;
+  border: none !important;
+  padding: 10px 15px !important;
+}
+.lib-style-chip.add {
+  background: rgba(255, 255, 255, 0.06) !important;
+  border: none !important;
+}
+[data-theme="light"] .lib-style-chip {
+  background: #f0f4f9 !important;
+}
+.lib-doc-card,
+.lib-empty-card {
+  background: #1b1e26 !important;
+  border: none !important;
+  border-radius: 24px !important;
+  padding: 16px 16px !important;
+}
+[data-theme="light"] .lib-doc-card,
+[data-theme="light"] .lib-empty-card {
+  background: #f2f5fa !important;
+  border: none !important;
+}
+.lib-doc-icon-box {
+  width: 38px !important;
+  height: 38px !important;
+  border-radius: 12px !important;
+  border: none !important;
+  background: rgba(255, 255, 255, 0.09) !important;
+  color: #e2e8f0 !important;
+  margin-top: 0 !important;
+}
+.lib-doc-icon-box svg {
+  width: 18px !important;
+  height: 18px !important;
+  stroke-width: 1.75 !important;
+}
+[data-theme="light"] .lib-doc-icon-box {
+  background: rgba(15, 23, 42, 0.07) !important;
+  color: #1e293b !important;
+}
+
+/* --- 9. Settings Screen: Borderless Charcoal Groups, Clear Theme Value & Uniform Stroke --- */
+#view-settings .gem-set-group,
+#view-settings .gem-pi-card,
+#view-settings .gem-api-highlight-card,
+#view-settings .gem-tm-item,
+#view-settings .gem-import-box,
+#view-settings .gem-llm-model-row {
+  background: #1c1f27 !important;
+  border: none !important;
+  border-radius: 24px !important;
+}
+[data-theme="light"] #view-settings .gem-set-group,
+[data-theme="light"] #view-settings .gem-pi-card,
+[data-theme="light"] #view-settings .gem-api-highlight-card,
+[data-theme="light"] #view-settings .gem-tm-item,
+[data-theme="light"] #view-settings .gem-import-box,
+[data-theme="light"] #view-settings .gem-llm-model-row {
+  background: #f2f5fa !important;
+  border: none !important;
+}
+#view-settings .gem-set-row {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.045) !important;
+}
+[data-theme="light"] #view-settings .gem-set-row {
+  border-bottom: 1px solid rgba(15, 23, 42, 0.06) !important;
+}
+#view-settings .gem-set-row:last-child {
+  border-bottom: none !important;
+}
+#view-settings .gem-set-row-left svg,
+#view-settings .gem-set-chev,
+#view-settings .gem-set-val svg {
+  stroke-width: 1.7 !important;
+}
+#view-settings .gem-set-val {
+  font-size: 15.5px !important;
+  font-weight: 500 !important;
+  color: #cdd4df !important;
+}
+[data-theme="light"] #view-settings .gem-set-val {
+  color: #334155 !important;
+}
+
+/* --- 10. Discover / Customise Screen: Regular Weight Title & Larger '+' Tap Targets --- */
+.cust-page-title {
+  font-weight: 400 !important;
+  letter-spacing: -0.015em;
+}
+.cust-row {
+  padding: 11px 6px !important;
+  border-radius: 18px !important;
+}
+.cust-row > .icon-btn.sm {
+  width: 42px !important;
+  height: 42px !important;
+  color: #dbe1ea !important;
+  border-radius: 50% !important;
+  background: rgba(255, 255, 255, 0.05);
+  flex-shrink: 0;
+}
+.cust-row > .icon-btn.sm:active {
+  background: rgba(255, 255, 255, 0.12);
+}
+.cust-row > .icon-btn.sm svg {
+  width: 21px !important;
+  height: 21px !important;
+  stroke-width: 1.85 !important;
+}
+[data-theme="light"] .cust-row > .icon-btn.sm {
+  color: #334155 !important;
+  background: rgba(15, 23, 42, 0.05);
+}
+
+/* --- 11. Students Screen: Borderless Hero Cards + Right Peek & Charcoal Notebook Card --- */
+.stu-cards-scroll {
+  margin-left: -16px;
+  margin-right: -16px;
+  padding: 4px 28px 18px 16px !important;
+  gap: 12px !important;
+}
+.stu-feature-thumb {
+  border: none !important;
+  border-radius: 28px !important;
+  background: #1c1f27 !important;
+}
+[data-theme="light"] .stu-feature-thumb {
+  background: #e9eef6 !important;
+}
+.stu-nb-card {
+  background: #1c1f27 !important;
+  border: none !important;
+  border-radius: 26px !important;
+}
+[data-theme="light"] .stu-nb-card {
+  background: #f2f5fa !important;
+  border: none !important;
+}
+.stu-nb-item.has-sep {
+  border-top: 1px solid rgba(255, 255, 255, 0.05) !important;
+}
+[data-theme="light"] .stu-nb-item.has-sep {
+  border-top: 1px solid rgba(15, 23, 42, 0.07) !important;
+}
+
+/* --- 12. Scheduled Screen: Borderless Charcoal Cards & Smooth Bottom Gradient Fade --- */
+.sched-card {
+  background: #1c1f27 !important;
+  border: none !important;
+  border-radius: 24px !important;
+  padding: 18px 18px 17px !important;
+}
+.sched-card.clickable:hover,
+.sched-card.clickable:active {
+  background: #242833 !important;
+}
+[data-theme="light"] .sched-card {
+  background: #f2f5fa !important;
+  border: none !important;
+}
+[data-theme="light"] .sched-card.clickable:hover,
+[data-theme="light"] .sched-card.clickable:active {
+  background: #e6ecf5 !important;
+}
+.sched-float-dock {
+  padding: 34px 16px calc(20px + env(safe-area-inset-bottom)) !important;
+  background: linear-gradient(to top, var(--bg-pure) 58%, rgba(0, 0, 0, 0.82) 78%, rgba(0, 0, 0, 0) 100%) !important;
+  pointer-events: none;
+}
+[data-theme="light"] .sched-float-dock {
+  background: linear-gradient(to top, #ffffff 58%, rgba(255, 255, 255, 0.85) 78%, rgba(255, 255, 255, 0) 100%) !important;
+}
+.sched-float-pill {
+  pointer-events: auto;
+  background: rgba(28, 30, 36, 0.96) !important;
+  border: none !important;
+  border-radius: 32px !important;
+}
+[data-theme="light"] .sched-float-pill {
+  background: #eef2f7 !important;
+  border: none !important;
+}

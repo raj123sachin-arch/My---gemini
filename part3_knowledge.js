@@ -1068,7 +1068,7 @@ Return ONLY a valid JSON array of objects with exact keys "speaker" ("Host 1" or
       pane.innerHTML = `
         <header class="top-bar">
           <div class="top-bar-left">
-            <button class="icon-btn" onclick="App.openSidebar()"><i data-lucide="menu"></i></button>
+            <button class="icon-btn" title="Menu" onclick="App.openSidebar()"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="9.5" x2="20" y2="9.5"/><line x1="4" y1="14.5" x2="20" y2="14.5"/></svg></button>
             <span class="top-bar-title">Notebooks</span>
           </div>
           <div class="top-bar-right">
@@ -1098,7 +1098,7 @@ Return ONLY a valid JSON array of objects with exact keys "speaker" ("Host 1" or
     pane.innerHTML = `
       <header class="top-bar">
         <div class="top-bar-left">
-          <button class="icon-btn" onclick="App.openSidebar()"><i data-lucide="menu"></i></button>
+          <button class="icon-btn" title="Menu" onclick="App.openSidebar()"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="9.5" x2="20" y2="9.5"/><line x1="4" y1="14.5" x2="20" y2="14.5"/></svg></button>
           <span class="top-bar-title" style="max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${MD.escapeHtml(nb.title)}</span>
         </div>
         <div class="top-bar-right" style="display:flex;align-items:center;gap:6px">
@@ -1851,8 +1851,7 @@ RULES:
       ${(this.gemTab === 'connectors' && typeof ConnectorsUI !== 'undefined' && ConnectorsUI._activeDetailId) ? '' : `
       <header class="top-bar">
         <div class="top-bar-left">
-          <button type="button" class="icon-btn" onclick="App.openSidebar()"><i data-lucide="menu"></i></button>
-          <button type="button" class="icon-btn auto-back-btn" title="Back" onclick="App.goBack()"><i data-lucide="arrow-left"></i></button>
+          <button type="button" class="icon-btn" title="Menu" onclick="App.openSidebar()"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="9.5" x2="20" y2="9.5"/><line x1="4" y1="14.5" x2="20" y2="14.5"/></svg></button>
         </div>
         <div class="top-bar-right">
           <button type="button" class="icon-btn" title="Search" onclick="KnowledgeUI.toggleCustomiseSearch()">

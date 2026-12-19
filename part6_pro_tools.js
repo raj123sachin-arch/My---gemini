@@ -1265,8 +1265,7 @@ RULES:
     pane.innerHTML = `
       <header class="top-bar">
         <div class="top-bar-left">
-          <button type="button" class="icon-btn" onclick="App.openSidebar()"><i data-lucide="menu"></i></button>
-          <button type="button" class="icon-btn auto-back-btn" title="Back" onclick="App.goBack()"><i data-lucide="arrow-left"></i></button>
+          <button type="button" class="icon-btn" title="Menu" onclick="App.openSidebar()"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="9.5" x2="20" y2="9.5"/><line x1="4" y1="14.5" x2="20" y2="14.5"/></svg></button>
           <span class="top-bar-title">Saved / Offline</span>
         </div>
         <div class="top-bar-right">
