@@ -2744,7 +2744,7 @@ ${savedSummary}`
     };
   },
 
-  async _fetchWithTimeout(url, options = {}, timeoutMs = 45000) {
+  async _fetchWithTimeout(url, options = {}, timeoutMs = 90000) {
     const extSignal = options && options.signal ? options.signal : null;
     if (extSignal && extSignal.aborted) {
       const ab = new Error('Aborted');
@@ -2765,7 +2765,7 @@ ${savedSummary}`
       return await fetch(url, opts);
     } catch (err) {
       if (timedOut) {
-        const te = new Error('Server response timed out (45s). कृपया पुन्हा प्रयत्न कर.');
+        const te = new Error('Server response timed out (90s). कृपया पुन्हा प्रयत्न कर.');
         te.name = 'StreamTimeout';
         throw te;
       }
@@ -2778,7 +2778,7 @@ ${savedSummary}`
     }
   },
 
-  async _readChunkWithTimeout(reader, timeoutMs = 45000) {
+  async _readChunkWithTimeout(reader, timeoutMs = 90000) {
     let timerId = null;
     try {
       return await Promise.race([
@@ -2841,7 +2841,7 @@ ${savedSummary}`
       headers,
       body: JSON.stringify(bodyObj),
       ...(signal ? { signal } : {})
-    }, 45000);
+    }, 90000);
     if (!res.ok && (res.status === 400 || res.status === 422) && 'reasoning_effort' in bodyObj) {
       const errPeek = await res.clone().text().catch(() => '');
       if (/reasoning_effort|extra_forbidden|unexpected|not supported|invalid/i.test(errPeek)) {
@@ -2989,7 +2989,7 @@ ${savedSummary}`
 
     try {
       while (true) {
-        const { value, done } = await this._readChunkWithTimeout(reader, 45000);
+        const { value, done } = await this._readChunkWithTimeout(reader, 90000);
         if (done) break;
         buffer += decoder.decode(value, { stream: true });
         const lines = buffer.split(/\r?\n/);
@@ -3107,7 +3107,7 @@ ${savedSummary}`
     };
     try {
       while (true) {
-        const { value, done } = await this._readChunkWithTimeout(reader, 45000);
+        const { value, done } = await this._readChunkWithTimeout(reader, 90000);
         if (done) break;
         buffer += decoder.decode(value, { stream: true });
         const lines = buffer.split(/\r?\n/);
@@ -3368,7 +3368,7 @@ ${savedSummary}`
       },
       body: JSON.stringify({ model, messages, temperature, stream: true }),
       signal
-    }, 45000);
+    }, 90000);
 
     if (!res.ok) {
       let errMsg = `OpenRouter HTTP ${res.status}`;
@@ -3413,7 +3413,7 @@ ${savedSummary}`
     };
     try {
       while (true) {
-        const { value, done } = await this._readChunkWithTimeout(reader, 45000);
+        const { value, done } = await this._readChunkWithTimeout(reader, 90000);
         if (done) break;
         buffer += decoder.decode(value, { stream: true });
         const lines = buffer.split(/\r?\n/);
@@ -3507,7 +3507,7 @@ ${savedSummary}`
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(payload),
             signal
-          }, 45000);
+          }, 90000);
 
           if (!res.ok && res.status === 503 && !(signal && signal.aborted)) {
             await new Promise((r) => setTimeout(r, 1400));
@@ -3662,7 +3662,7 @@ ${savedSummary}`
 
         try {
           while (true) {
-            const { value, done } = await this._readChunkWithTimeout(reader, 45000);
+            const { value, done } = await this._readChunkWithTimeout(reader, 90000);
             if (done) break;
             buffer += decoder.decode(value, { stream: true });
             const lines = buffer.split(/\r?\n/);
