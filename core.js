@@ -121,6 +121,13 @@ function createDefaultState() {
       geminiCustomModel: '',
       liveGeminiModels: [],
       keyTier: 'unknown', // 'unknown' | 'free' | 'paid'
+      primaryKeyTier: 'free', // 'free' | 'paid'
+      secondaryKeyTier: 'free', // 'free' | 'paid'
+      mediaKey: '',
+      mediaKeyTier: 'paid', // 'free' | 'paid'
+      mediaKeySlot: 'auto', // 'auto' | 'primary' | 'secondary' | 'dedicated'
+      imageModelId: 'gemini-2.5-flash-image',
+      videoModelId: 'gemini-omni-1.2-flash',
       detectedModels: [],
       keyVaultLock: { enabled: false, hash: '' },
       liveModel: 'gemini-3.8-live', // Real-time Voice & Camera Live API model
@@ -261,6 +268,8 @@ function createDefaultState() {
       monthInputTokens: 0,
       monthOutputTokens: 0,
       monthCostInr: 0,
+      monthPaidImages: 0,
+      monthPaidVideos: 0,
       monthlyBudgetInr: 500,
       hardStopOnBudget: false,
       budgetAlertStage: 0,
@@ -415,6 +424,7 @@ const SecureVault = {
     return {
       primaryKey: String(api.primaryKey || '').trim(),
       secondaryKey: String(api.secondaryKey || '').trim(),
+      mediaKey: String(api.mediaKey || '').trim(),
       openRouterKey: String(api.openRouterKey || '').trim(),
       openaiKey: String(api.openaiKey || '').trim(),
       anthropicKey: String(api.anthropicKey || '').trim(),
@@ -441,6 +451,7 @@ const SecureVault = {
 
     state.api.primaryKey = pick(state.api.primaryKey, sec.primaryKey);
     state.api.secondaryKey = pick(state.api.secondaryKey, sec.secondaryKey);
+    state.api.mediaKey = pick(state.api.mediaKey, sec.mediaKey);
     state.api.openRouterKey = pick(state.api.openRouterKey, sec.openRouterKey);
     state.api.openaiKey = pick(state.api.openaiKey, sec.openaiKey);
     state.api.anthropicKey = pick(state.api.anthropicKey, sec.anthropicKey);
@@ -464,7 +475,7 @@ const SecureVault = {
 
   hasAnySecret(sec) {
     if (!sec) return false;
-    if (sec.primaryKey || sec.secondaryKey || sec.openRouterKey || sec.openaiKey || sec.anthropicKey || sec.sarvamKey || sec.customKey || sec.cloudSyncToken || sec.githubToken) {
+    if (sec.primaryKey || sec.secondaryKey || sec.mediaKey || sec.openRouterKey || sec.openaiKey || sec.anthropicKey || sec.sarvamKey || sec.customKey || sec.cloudSyncToken || sec.githubToken) {
       return true;
     }
     if (sec.connectorKeys && typeof sec.connectorKeys === 'object') {
@@ -480,6 +491,7 @@ const SecureVault = {
         ...(state.api || {}),
         primaryKey: '',
         secondaryKey: '',
+        mediaKey: '',
         openRouterKey: '',
         openaiKey: '',
         anthropicKey: '',
@@ -744,6 +756,19 @@ const Store = {
     }
     if (typeof this.state.api.modelAutoFallback === 'undefined') this.state.api.modelAutoFallback = true;
     if (typeof this.state.usage.monthlyBudgetInr !== 'number') this.state.usage.monthlyBudgetInr = 500;
+    if (typeof this.state.api.primaryKeyTier !== 'string' || !['free', 'paid'].includes(this.state.api.primaryKeyTier)) {
+      this.state.api.primaryKeyTier = this.state.api.keyTier === 'paid' ? 'paid' : 'free';
+    }
+    if (typeof this.state.api.secondaryKeyTier !== 'string' || !['free', 'paid'].includes(this.state.api.secondaryKeyTier)) {
+      this.state.api.secondaryKeyTier = 'free';
+    }
+    if (typeof this.state.api.mediaKey !== 'string') this.state.api.mediaKey = '';
+    if (!['free', 'paid'].includes(this.state.api.mediaKeyTier)) this.state.api.mediaKeyTier = 'paid';
+    if (!['auto', 'primary', 'secondary', 'dedicated'].includes(this.state.api.mediaKeySlot)) this.state.api.mediaKeySlot = 'auto';
+    if (!this.state.api.imageModelId) this.state.api.imageModelId = 'gemini-2.5-flash-image';
+    if (!this.state.api.videoModelId) this.state.api.videoModelId = 'gemini-omni-1.2-flash';
+    if (typeof this.state.usage.monthPaidImages !== 'number') this.state.usage.monthPaidImages = 0;
+    if (typeof this.state.usage.monthPaidVideos !== 'number') this.state.usage.monthPaidVideos = 0;
     if (typeof this.state.usage.hardStopOnBudget !== 'boolean') this.state.usage.hardStopOnBudget = false;
     if (!this.state.usage.byModel) this.state.usage.byModel = {};
     this.rolloverUsageDates();
@@ -844,8 +869,19 @@ const Store = {
       this.state.usage.monthInputTokens = 0;
       this.state.usage.monthOutputTokens = 0;
       this.state.usage.monthCostInr = 0;
+      this.state.usage.monthPaidImages = 0;
+      this.state.usage.monthPaidVideos = 0;
       this.state.usage.budgetAlertStage = 0;
     }
+  },
+  trackPaidMediaUsage(kind = 'image') {
+    this.rolloverUsageDates();
+    if (kind === 'video') {
+      this.state.usage.monthPaidVideos = (Number(this.state.usage.monthPaidVideos) || 0) + 1;
+    } else {
+      this.state.usage.monthPaidImages = (Number(this.state.usage.monthPaidImages) || 0) + 1;
+    }
+    this.save({ skipCloudSync: true });
   },
   checkMonthlyBudgetGuard(modelName = '') {
     this.rolloverUsageDates();
@@ -1109,6 +1145,13 @@ const CloudSync = {
       modelPreset: scrubbed.api?.modelPreset || 'neon',
       geminiCustomModel: scrubbed.api?.geminiCustomModel || '',
       keyTier: scrubbed.api?.keyTier || 'unknown',
+      primaryKeyTier: scrubbed.api?.primaryKeyTier || 'free',
+      secondaryKeyTier: scrubbed.api?.secondaryKeyTier || 'free',
+      mediaKeyTier: scrubbed.api?.mediaKeyTier || 'paid',
+      mediaKeySlot: scrubbed.api?.mediaKeySlot || 'auto',
+      imageModelId: scrubbed.api?.imageModelId || 'gemini-2.5-flash-image',
+      videoModelId: scrubbed.api?.videoModelId || 'gemini-omni-1.2-flash',
+      mediaKey: '',
       liveModel: scrubbed.api?.liveModel || 'gemini-3.8-live',
       thinkingLevel: scrubbed.api?.thinkingLevel || 'high',
       openRouterModel: scrubbed.api?.openRouterModel || 'openrouter/free',
@@ -1183,6 +1226,7 @@ const CloudSync = {
         ...incApi,
         primaryKey: '',
         secondaryKey: '',
+        mediaKey: '',
         openRouterKey: '',
         openaiKey: '',
         anthropicKey: '',
@@ -1836,6 +1880,51 @@ const GeminiAPI = {
       if (autoFallback && secondaryKey.trim()) keys.push({ slot: 'Secondary', key: secondaryKey.trim() });
     }
     return keys;
+  },
+
+  resolveMediaKey() {
+    const api = Store.state.api || {};
+    const k1 = String(api.primaryKey || '').trim();
+    const k2 = String(api.secondaryKey || '').trim();
+    const km = String(api.mediaKey || '').trim();
+    const t1 = api.primaryKeyTier === 'paid' || (api.keyTier === 'paid' && api.activeSlot !== 'secondary' && api.primaryKeyTier !== 'free') ? 'paid' : 'free';
+    const t2 = api.secondaryKeyTier === 'paid' ? 'paid' : 'free';
+    const tm = api.mediaKeyTier === 'free' ? 'free' : 'paid';
+    const slotPref = api.mediaKeySlot || 'auto';
+
+    if (slotPref === 'dedicated' && km) {
+      return { key: km, slot: 'Media Key', slotId: 'dedicated', tier: tm, isPaid: tm === 'paid' };
+    }
+    if (slotPref === 'primary' && k1) {
+      return { key: k1, slot: 'Primary', slotId: 'primary', tier: t1, isPaid: t1 === 'paid' };
+    }
+    if (slotPref === 'secondary' && k2) {
+      return { key: k2, slot: 'Backup', slotId: 'secondary', tier: t2, isPaid: t2 === 'paid' };
+    }
+    // Auto smart routing:
+    // 1. Dedicated Media Key if configured
+    if (km) return { key: km, slot: 'Media Key', slotId: 'dedicated', tier: tm, isPaid: tm === 'paid' };
+    // 2. Whichever saved Gemini slot is tagged PAID
+    if (k1 && t1 === 'paid') return { key: k1, slot: 'Primary', slotId: 'primary', tier: 'paid', isPaid: true };
+    if (k2 && t2 === 'paid') return { key: k2, slot: 'Backup', slotId: 'secondary', tier: 'paid', isPaid: true };
+    // 3. Fallback to whichever Gemini key is configured (active slot first)
+    if (api.activeSlot === 'secondary' && k2) return { key: k2, slot: 'Backup', slotId: 'secondary', tier: t2, isPaid: false };
+    if (k1) return { key: k1, slot: 'Primary', slotId: 'primary', tier: t1, isPaid: false };
+    if (k2) return { key: k2, slot: 'Backup', slotId: 'secondary', tier: t2, isPaid: false };
+    return { key: '', slot: 'None', slotId: 'none', tier: 'free', isPaid: false };
+  },
+
+  hasPaidMediaKey() {
+    const m = this.resolveMediaKey();
+    return Boolean(m && m.key && m.isPaid);
+  },
+
+  getMediaRoutingSummary() {
+    const api = Store.state.api || {};
+    const m = this.resolveMediaKey();
+    const imgModel = String(api.imageModelId || 'gemini-2.5-flash-image').trim();
+    const vidModel = String(api.videoModelId || 'gemini-omni-1.2-flash').trim();
+    return { ...m, imageModelId: imgModel, videoModelId: vidModel };
   },
 
   buildSystemPrompt(extraSystem = '') {
@@ -3958,13 +4047,63 @@ ${savedSummary}`
   },
 
   async generateImage(prompt, refImage = null, opts = {}) {
-    const keys = this.getOrderedKeys();
-    if (keys.length === 0) throw new Error('NO_API_KEY');
+    const media = this.resolveMediaKey();
+    if (!media.key) throw new Error('NO_API_KEY');
 
     const validRatios = ['1:1', '16:9', '9:16', '4:3', '3:4'];
     const aspectRatio = validRatios.includes(opts.aspectRatio) ? opts.aspectRatio : '1:1';
+    const quality = String(opts.quality || 'Standard').trim();
+    const modelName = String(opts.modelOverride || Store.state.api?.imageModelId || 'gemini-2.5-flash-image').trim();
     const ratioHint = aspectRatio !== '1:1' ? `, aspect ratio ${aspectRatio}` : '';
+    const qualityHint = quality === '2K'
+      ? ', ultra-crisp 2K high-resolution detail'
+      : (quality === 'HD' ? ', high-definition crisp detail' : '');
 
+    const parseBillingOrPermErr = (status, rawMsg) => {
+      const low = String(rawMsg || '').toLowerCase();
+      if (status === 402 || status === 403 || status === 429 || /billing|billed|quota|permission|denied|paid|tier|limit:\s*0/i.test(low)) {
+        return media.isPaid
+          ? `Paid API Key (${media.slot}) वर बिलिंग किंवा परमिशन एरर आला (${rawMsg}). Google AI Studio वर या कीचं Billing सुरू आहे का ते तपासा.`
+          : `सध्याच्या Free API Key वर इमेज मॉडेल (${modelName}) उपलब्ध नाही — Settings → Add / Manage API Keys मधून Paid API Key निवडा.`;
+      }
+      if (status === 404 || /not found|not supported/i.test(low)) {
+        return `Image Model ID '${modelName}' उपलब्ध नाही किंवा समर्थित नाही — Settings → API Keys मध्ये योग्य Image Model ID तपासा.`;
+      }
+      return rawMsg || `HTTP ${status}`;
+    };
+
+    const isImagenPredict = /^imagen-/i.test(modelName);
+    if (isImagenPredict && !refImage) {
+      const imagenUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelName)}:predict?key=${encodeURIComponent(media.key)}`;
+      const res = await fetch(imagenUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          instances: [{ prompt: `${prompt}${qualityHint}` }],
+          parameters: { sampleCount: 1, aspectRatio }
+        }),
+        signal: opts.signal || undefined
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.predictions?.[0]?.bytesBase64Encoded) {
+        Store.trackUsage();
+        if (media.isPaid) Store.trackPaidMediaUsage('image');
+        const mime = data.predictions[0].mimeType || 'image/png';
+        return {
+          mimeType: mime,
+          dataUrl: `data:${mime};base64,${data.predictions[0].bytesBase64Encoded}`,
+          caption: prompt,
+          aspectRatio,
+          quality,
+          model: modelName,
+          isPaid: media.isPaid
+        };
+      }
+      const errMsg = data?.error?.message || `HTTP ${res.status}`;
+      throw new Error(parseBillingOrPermErr(res.status, errMsg));
+    }
+
+    // Native Gemini multimodal image generation (single explicit call — ZERO silent auto-retry on Paid Key!)
     const userParts = [];
     if (refImage && refImage.base64) {
       userParts.push({
@@ -3974,121 +4113,48 @@ ${savedSummary}`
         }
       });
     }
-    userParts.push({ text: `${prompt}${ratioHint}` });
+    userParts.push({ text: `${prompt}${ratioHint}${qualityHint}` });
 
-    const nativeModels = [
-      'gemini-2.5-flash-image',
-      'gemini-3-flash-image-preview',
-      'gemini-2.0-flash-exp-image-generation'
-    ];
-    const imagenModels = [
-      'imagen-4.0-fast-generate-001',
-      'imagen-4.0-generate-001'
-    ];
+    const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelName)}:generateContent?key=${encodeURIComponent(media.key)}`;
+    const imageConfig = { aspectRatio };
+    if (quality === '2K') imageConfig.imageSize = '2K';
+    else if (quality === 'HD') imageConfig.imageSize = '1K';
 
-    let lastErr = null;
-    let quotaOrBillingErr = null;
-    for (let i = 0; i < keys.length; i++) {
-      const { slot, key } = keys[i];
-      let hitRateLimit = false;
-      try {
-        for (const modelName of nativeModels) {
-          const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${encodeURIComponent(key)}`;
-          const genCfg = {
-            responseModalities: ['TEXT', 'IMAGE'],
-            imageConfig: { aspectRatio }
-          };
-          let res = await fetch(geminiUrl, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              contents: [{ role: 'user', parts: userParts }],
-              generationConfig: genCfg
-            })
-          });
-          let data = await res.json().catch(() => ({}));
-          if (!res.ok && res.status === 400 && /imageConfig|aspectRatio|unknown name/i.test(data?.error?.message || '')) {
-            res = await fetch(geminiUrl, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                contents: [{ role: 'user', parts: userParts }],
-                generationConfig: { responseModalities: ['TEXT', 'IMAGE'] }
-              })
-            });
-            data = await res.json().catch(() => ({}));
-          }
-          if (res.ok) {
-            const parts = data?.candidates?.[0]?.content?.parts || [];
-            const imgPart = parts.find((p) => p.inlineData && p.inlineData.data);
-            if (imgPart) {
-              Store.trackUsage();
-              return {
-                mimeType: imgPart.inlineData.mimeType || 'image/png',
-                dataUrl: `data:${imgPart.inlineData.mimeType || 'image/png'};base64,${imgPart.inlineData.data}`,
-                caption: parts.filter((p) => p.text).map((p) => p.text).join(' ').trim(),
-                aspectRatio
-              };
-            }
-          } else {
-            const msg = data?.error?.message || `HTTP ${res.status}`;
-            const low = msg.toLowerCase();
-            if (res.status === 429 || low.includes('quota') || low.includes('billing') || low.includes('billed')) {
-              hitRateLimit = true;
-              quotaOrBillingErr = new Error(msg);
-              lastErr = quotaOrBillingErr;
-              break;
-            }
-            if (!quotaOrBillingErr) lastErr = new Error(msg);
-          }
+    const res = await fetch(geminiUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{ role: 'user', parts: userParts }],
+        generationConfig: {
+          responseModalities: ['TEXT', 'IMAGE'],
+          imageConfig
         }
-
-        if (hitRateLimit && i + 1 < keys.length) {
-          App.toast(`${slot} key limit reached — trying Backup key...`);
-          continue;
-        }
-
-        // Fallback to Imagen 4 predict endpoint only when no reference photo & not already blocked by quota
-        if (!refImage && !hitRateLimit) {
-          for (const imModel of imagenModels) {
-            const imagenUrl = `https://generativelanguage.googleapis.com/v1beta/models/${imModel}:predict?key=${encodeURIComponent(key)}`;
-            const res2 = await fetch(imagenUrl, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                instances: [{ prompt }],
-                parameters: { sampleCount: 1, aspectRatio }
-              })
-            });
-            const data2 = await res2.json().catch(() => ({}));
-            if (res2.ok && data2?.predictions?.[0]?.bytesBase64Encoded) {
-              Store.trackUsage();
-              const mime = data2.predictions[0].mimeType || 'image/png';
-              return {
-                mimeType: mime,
-                dataUrl: `data:${mime};base64,${data2.predictions[0].bytesBase64Encoded}`,
-                caption: prompt,
-                aspectRatio
-              };
-            }
-            const errMsg = data2?.error?.message || `HTTP ${res2.status}`;
-            const low2 = errMsg.toLowerCase();
-            if (res2.status === 429 || low2.includes('quota') || low2.includes('billing') || low2.includes('billed')) {
-              quotaOrBillingErr = new Error(errMsg);
-              lastErr = quotaOrBillingErr;
-              break;
-            }
-            if (!quotaOrBillingErr && res2.status !== 404) lastErr = new Error(errMsg);
-          }
-        }
-      } catch (err) {
-        if (!quotaOrBillingErr) lastErr = err;
+      }),
+      signal: opts.signal || undefined
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) {
+      const parts = data?.candidates?.[0]?.content?.parts || [];
+      const imgPart = parts.find((p) => p.inlineData && p.inlineData.data);
+      if (imgPart) {
+        Store.trackUsage();
+        if (media.isPaid) Store.trackPaidMediaUsage('image');
+        return {
+          mimeType: imgPart.inlineData.mimeType || 'image/png',
+          dataUrl: `data:${imgPart.inlineData.mimeType || 'image/png'};base64,${imgPart.inlineData.data}`,
+          caption: parts.filter((p) => p.text).map((p) => p.text).join(' ').trim(),
+          aspectRatio,
+          quality,
+          model: modelName,
+          isPaid: media.isPaid
+        };
       }
+      const textOnly = parts.filter((p) => p.text).map((p) => p.text).join(' ').trim();
+      throw new Error(textOnly || `मॉडेल (${modelName}) कडून इमेज आउटपुट मिळालं नाही — पुन्हा स्पष्ट प्रॉम्प्ट देऊन प्रयत्न करा.`);
     }
-    if (quotaOrBillingErr) {
-      throw new Error('फ्री Gemini API Key वर इमेज जनरेशनसाठी मोफत कोटा उपलब्ध नाही (Google AI Studio वर इमेज मॉडेल्ससाठी Billing / Paid Tier आवश्यक असते).');
-    }
-    throw lastErr || new Error('इमेज तयार होऊ शकली नाही — सध्याच्या Free API Key वर इमेज मॉडेल समर्थित नाही किंवा Billing आवश्यक आहे.');
+
+    const rawErr = data?.error?.message || `HTTP ${res.status}`;
+    throw new Error(parseBillingOrPermErr(res.status, rawErr));
   },
 
   _base64ToBlob(b64, mimeType = 'application/octet-stream') {
@@ -4168,7 +4234,7 @@ ${savedSummary}`
     while (
       interactionId &&
       ['in_progress', 'queued', 'pending'].includes(String(cur?.status || '').toLowerCase()) &&
-      polls < 75
+      polls < 120
     ) {
       polls += 1;
       if (typeof opts.onProgress === 'function') {
@@ -4215,13 +4281,115 @@ ${savedSummary}`
     return cur;
   },
 
-  async generateVideo(prompt, refImages = [], opts = {}) {
-    const keys = this.getOrderedKeys();
-    if (keys.length === 0) throw new Error('NO_API_KEY');
+  async _pollVeoOperation(apiKey, modelName, prompt, refImgs, opts = {}) {
+    const startUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelName)}:predictLongRunning`;
+    const instance = { prompt: prompt || 'Animate this photo smoothly with natural motion.' };
+    if (refImgs && refImgs.length > 0 && refImgs[0].base64) {
+      instance.image = {
+        bytesBase64Encoded: refImgs[0].base64,
+        mimeType: refImgs[0].mimeType || 'image/jpeg'
+      };
+    }
+    const params = {
+      aspectRatio: opts.aspectRatio || '16:9',
+      durationSeconds: parseInt(String(opts.duration || '5s'), 10) || 5
+    };
+    if (opts.resolution && ['720p', '1080p'].includes(opts.resolution)) {
+      params.resolution = opts.resolution;
+    }
 
-    const validDurs = ['5s', '10s', '15s'];
+    const submitRes = await fetch(startUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+      body: JSON.stringify({ instances: [instance], parameters: params }),
+      signal: opts.signal || undefined
+    });
+    const submitData = await submitRes.json().catch(() => ({}));
+    if (!submitRes.ok) {
+      const msg = submitData?.error?.message || `HTTP ${submitRes.status}`;
+      const e = new Error(msg);
+      e.status = submitRes.status;
+      throw e;
+    }
+
+    const opName = submitData?.name;
+    if (!opName) throw new Error('Video job ID मिळाला नाही.');
+
+    let cur = submitData;
+    let polls = 0;
+    const pollUrl = `https://generativelanguage.googleapis.com/v1beta/${opName}`;
+    while (!cur.done && polls < 120) {
+      polls += 1;
+      if (typeof opts.onProgress === 'function') {
+        opts.onProgress(`Generating animation... (${polls * 5}s)`);
+      }
+      await new Promise((resolve, reject) => {
+        const tm = setTimeout(resolve, 5000);
+        if (opts.signal) {
+          if (opts.signal.aborted) {
+            clearTimeout(tm);
+            const ab = new Error('Aborted');
+            ab.name = 'AbortError';
+            reject(ab);
+            return;
+          }
+          opts.signal.addEventListener('abort', () => {
+            clearTimeout(tm);
+            const ab = new Error('Aborted');
+            ab.name = 'AbortError';
+            reject(ab);
+          }, { once: true });
+        }
+      });
+      const pRes = await fetch(pollUrl, {
+        method: 'GET',
+        headers: { 'x-goog-api-key': apiKey },
+        signal: opts.signal || undefined
+      });
+      const pData = await pRes.json().catch(() => ({}));
+      if (!pRes.ok) {
+        const msg = pData?.error?.message || `Poll HTTP ${pRes.status}`;
+        const e = new Error(msg);
+        e.status = pRes.status;
+        throw e;
+      }
+      cur = pData;
+    }
+
+    if (!cur.done) {
+      throw new Error('व्हिडिओ सर्व्हरवर अजून प्रोसेस होत आहे (वेळ मर्यादा ओलांडली). कृपया नंतर मॅन्युअली पुन्हा प्रयत्न करा.');
+    }
+    if (cur.error) {
+      throw new Error(cur.error.message || 'Video generation failed.');
+    }
+    const vidObj =
+      cur?.response?.generateVideoResponse?.generatedSamples?.[0]?.video ||
+      cur?.response?.generatedVideos?.[0]?.video ||
+      null;
+    const vidUri = vidObj?.uri || '';
+    const vidB64 = vidObj?.bytesBase64Encoded || '';
+    if (!vidUri && !vidB64) {
+      throw new Error('व्हिडिओ आउटपुट मिळालं नाही (safety filter किंवा रिकामा प्रतिसाद).');
+    }
+    const mimeType = vidObj?.mimeType || 'video/mp4';
+    const blob = vidB64
+      ? this._base64ToBlob(vidB64, mimeType)
+      : await this._downloadInteractionUri(vidUri, apiKey, mimeType, opts.signal);
+    return { blob, mimeType, interactionId: opName, caption: '' };
+  },
+
+  async generateVideo(prompt, refImages = [], opts = {}) {
+    const media = this.resolveMediaKey();
+    if (!media.key) throw new Error('NO_API_KEY');
+    if (!media.isPaid) {
+      throw new Error('Animate / व्हिडिओ जनरेशन वापरण्यासाठी Paid API Key आवश्यक आहे — Settings → Add / Manage API Keys मधून Paid Key निवडा.');
+    }
+
+    const modelName = String(opts.modelOverride || Store.state.api?.videoModelId || 'gemini-omni-1.2-flash').trim();
+    const validDurs = ['5s', '8s', '10s', '15s'];
     let duration = validDurs.includes(opts.duration) ? opts.duration : '5s';
-    const aspectRatio = opts.aspectRatio === '9:16' ? '9:16' : '16:9';
+    const validAspects = ['16:9', '9:16', '1:1', '3:4'];
+    const aspectRatio = validAspects.includes(opts.aspectRatio) ? opts.aspectRatio : '16:9';
     const validRes = ['360p', '720p', '1080p'];
     const resolution = validRes.includes(opts.resolution) ? opts.resolution : '720p';
 
@@ -4232,85 +4400,108 @@ ${savedSummary}`
       duration = '10s';
     }
 
-    let inputPayload = String(prompt || '').trim();
-    if (imgs.length > 0) {
-      inputPayload = [
-        ...imgs.map((im) => ({
-          type: 'image',
-          mime_type: im.mimeType || 'image/jpeg',
-          data: im.base64
-        })),
-        { type: 'text', text: inputPayload || 'Animate this photo smoothly with natural motion and matching ambient audio.' }
-      ];
-    }
-
-    const payload = {
-      model: 'gemini-omni-1.2-flash',
-      input: inputPayload,
-      background: true,
-      response_format: {
-        type: 'video',
-        duration,
-        aspect_ratio: aspectRatio,
-        resolution
+    const formatErr = (err) => {
+      if (err?.name === 'AbortError') return err;
+      const raw = String(err?.message || '');
+      const low = raw.toLowerCase();
+      if (err?.status === 402 || err?.status === 403 || err?.status === 429 || /billing|billed|quota|permission|denied|paid|tier/i.test(low)) {
+        return new Error(`Paid API Key (${media.slot}) वर व्हिडिओ बिलिंग/परमिशन एरर आला (${raw}). Google AI Studio वर Billing तपास.`);
       }
+      if (err?.status === 404 || /not found|not supported/i.test(low)) {
+        return new Error(`Video Model ID '${modelName}' समर्थित नाही — Settings → API Keys मध्ये योग्य Video Model ID सेट कर.`);
+      }
+      return err instanceof Error ? err : new Error(raw || 'व्हिडिओ तयार होऊ शकला नाही.');
     };
-    if (imgs.length > 0) {
-      payload.generation_config = {
-        video_config: { task: imgs.length <= 2 ? 'image_to_video' : 'reference_to_video' }
-      };
-    }
-    if (opts.previousInteractionId) {
-      payload.previous_interaction_id = opts.previousInteractionId;
-    }
 
-    let lastErr = null;
-    let billingErr = null;
-    for (let i = 0; i < keys.length; i++) {
-      const { key } = keys[i];
-      try {
-        const resData = await this._callInteractionsApi(key, payload, {
-          signal: opts.signal,
-          onProgress: (pollN) => {
-            if (typeof opts.onProgress === 'function') {
-              opts.onProgress(`Rendering ${duration} ${resolution} video (${pollN * 4}s)...`);
-            }
-          }
-        });
-        const { mediaBlock, text } = this._extractInteractionOutputs(resData, 'video');
-        if (!mediaBlock) {
-          throw new Error(text || 'व्हिडिओ आउटपुट मिळाले नाही (safety filter किंवा रिकामे उत्तर).');
-        }
-        const mimeType = mediaBlock.mime_type || mediaBlock.mimeType || 'video/mp4';
-        const blob = mediaBlock.data
-          ? this._base64ToBlob(mediaBlock.data, mimeType)
-          : await this._downloadInteractionUri(mediaBlock.uri, key, mimeType, opts.signal);
-        return {
-          blob,
-          mimeType,
-          interactionId: resData?.id || '',
-          caption: text || '',
+    // Single explicit async job submission + polling — ZERO silent auto-retry, NO chat timeout!
+    try {
+      if (/^veo-/i.test(modelName)) {
+        const veoRes = await this._pollVeoOperation(media.key, modelName, prompt, imgs, {
           duration,
           aspectRatio,
           resolution,
-          model: 'gemini-omni-1.2-flash'
+          signal: opts.signal,
+          onProgress: opts.onProgress
+        });
+        Store.trackUsage();
+        Store.trackPaidMediaUsage('video');
+        return {
+          blob: veoRes.blob,
+          mimeType: veoRes.mimeType,
+          interactionId: veoRes.interactionId,
+          caption: veoRes.caption,
+          duration,
+          aspectRatio,
+          resolution,
+          model: modelName,
+          isPaid: true
         };
-      } catch (err) {
-        if (err?.name === 'AbortError') throw err;
-        const low = String(err?.message || '').toLowerCase();
-        if (err?.status === 429 || err?.status === 402 || low.includes('quota') || low.includes('billing') || low.includes('paid') || low.includes('tier')) {
-          billingErr = err;
-          lastErr = err;
-          continue;
-        }
-        lastErr = err;
-        break;
       }
+
+      let inputPayload = String(prompt || '').trim();
+      if (imgs.length > 0) {
+        inputPayload = [
+          ...imgs.map((im) => ({
+            type: 'image',
+            mime_type: im.mimeType || 'image/jpeg',
+            data: im.base64
+          })),
+          { type: 'text', text: inputPayload || 'Animate this photo smoothly with natural motion and matching ambient audio.' }
+        ];
+      }
+
+      const payload = {
+        model: modelName,
+        input: inputPayload,
+        background: true,
+        response_format: {
+          type: 'video',
+          duration,
+          aspect_ratio: aspectRatio === '3:4' ? '9:16' : aspectRatio,
+          resolution
+        }
+      };
+      if (imgs.length > 0) {
+        payload.generation_config = {
+          video_config: { task: imgs.length <= 2 ? 'image_to_video' : 'reference_to_video' }
+        };
+      }
+      if (opts.previousInteractionId) {
+        payload.previous_interaction_id = opts.previousInteractionId;
+      }
+
+      const resData = await this._callInteractionsApi(media.key, payload, {
+        signal: opts.signal,
+        onProgress: (pollN) => {
+          if (typeof opts.onProgress === 'function') {
+            opts.onProgress(`Generating animation... (${pollN * 4}s)`);
+          }
+        }
+      });
+      const { mediaBlock, text } = this._extractInteractionOutputs(resData, 'video');
+      if (!mediaBlock) {
+        throw new Error(text || 'व्हिडिओ आउटपुट मिळालं नाही (safety filter किंवा रिकामे उत्तर).');
+      }
+      const mimeType = mediaBlock.mime_type || mediaBlock.mimeType || 'video/mp4';
+      const blob = mediaBlock.data
+        ? this._base64ToBlob(mediaBlock.data, mimeType)
+        : await this._downloadInteractionUri(mediaBlock.uri, media.key, mimeType, opts.signal);
+      Store.trackUsage();
+      Store.trackPaidMediaUsage('video');
+      return {
+        blob,
+        mimeType,
+        interactionId: resData?.id || '',
+        caption: text || '',
+        duration,
+        aspectRatio,
+        resolution,
+        model: modelName,
+        isPaid: true
+      };
+    } catch (err) {
+      throw formatErr(err);
     }
-    if (billingErr) {
-      throw new Error('फ्री Gemini API Key वर व्हिडिओ जनरेशन (Gemini Omni 1.2 Flash) उपलब्ध नाही — त्यासाठी Paid Gemini API Billing आवश्यक आहे.');
-    }
-    throw lastErr || new Error('व्हिडिओ तयार होऊ शकला नाही.');
   },
 
   async generateMusic(prompt, refImage = null, opts = {}) {

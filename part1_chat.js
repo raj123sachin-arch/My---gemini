@@ -400,7 +400,7 @@ const ChatUI = {
     }
     const inp = document.getElementById('chat-input');
     const hasText = Boolean((inp && inp.value || '').trim());
-    const isToolCard = ['canvas', 'research', 'guided', 'video', 'music'].includes(this.activeToolMode);
+    const isToolCard = ['images', 'canvas', 'research', 'guided', 'video', 'music'].includes(this.activeToolMode);
     if (hasText || this.pendingAttachments.length > 0) {
       this.sendMessage();
     } else if (isToolCard) {
@@ -440,7 +440,7 @@ const ChatUI = {
       magicBtn.classList.toggle('is-hidden', typedText.length < 2);
     }
     const hasContent = Boolean(typedText) || this.pendingAttachments.length > 0;
-    const isToolCard = ['canvas', 'research', 'guided', 'video', 'music'].includes(this.activeToolMode);
+    const isToolCard = ['images', 'canvas', 'research', 'guided', 'video', 'music'].includes(this.activeToolMode);
     if (isToolCard) {
       btn.dataset.mode = 'send';
       btn.className = hasContent ? 'prompt-send-btn tool-send-active' : 'prompt-send-btn tool-send-idle';
@@ -1226,6 +1226,14 @@ const ChatUI = {
   },
 
   _sidebarImgTemplateId: null,
+  _sidebarImgTab: 'create', // 'create' | 'animate'
+  _sidebarAnimTemplateId: null,
+  _imgStudioQuality: 'Standard', // 'Standard' | 'HD' | '2K'
+  _sidebarAnimFormat: 'MP4', // 'MP4' | 'GIF'
+  _sidebarShowControls: false,
+  _sidebarMediaJob: null, // { active, kind, status, startedAt, abortController }
+  _sidebarMediaResult: null, // { kind, id, mediaId, blobId, dataUrl, objectUrl, name, meta, isGifLoop, model, isPaid }
+  _sidebarMediaError: null, // { message, isBilling, kind, lastArgs }
 
   SIDEBAR_IMAGE_TEMPLATES: [
     { id: 'clay',       name: 'Clay',       thumbId: 'gothic-clay',   prompt: 'charming 3D handcrafted stop-motion clay figurine portrait, soft matte polymer clay texture, cozy warm studio lighting, miniature tactile details' },
@@ -1244,39 +1252,294 @@ const ChatUI = {
     { id: 'neon',       name: 'Neon',       thumbId: 'violet-edge',   prompt: 'bold dark neon portrait with electric violet and magenta rim light glow, sleek urban night vibe' }
   ],
 
+  SIDEBAR_ANIMATE_TEMPLATES: [
+    { id: 'bring-life',    name: 'Bring to life', thumbId: 'cinematic',     prompt: 'bring this photo smoothly to life with subtle natural facial expression, gentle breathing motion, soft cinematic camera push-in' },
+    { id: 'cinematic-pan', name: 'Cinematic pan', thumbId: 'technicolour',  prompt: 'smooth slow cinematic camera pan across the scene with rich atmospheric depth, warm volumetric lighting, natural motion' },
+    { id: 'parallax-3d',   name: '3D Parallax',   thumbId: 'surreal',       prompt: '3D parallax depth zoom animation, foreground and background separating smoothly with gentle floating particles' },
+    { id: 'gif-loop',      name: 'Subtle loop',   thumbId: 'violet-edge',   prompt: 'seamless smooth looping animated GIF motion, gentle rhythmic ambient movement, crisp details', isGif: true },
+    { id: 'slow-mo',       name: 'Slow motion',   thumbId: 'mythic-fighter', prompt: 'dramatic ultra-smooth slow motion film shot, subtle cloth and wind movement, dynamic lighting' },
+    { id: 'nature-wind',   name: 'Gentle breeze', thumbId: 'oil-painting',  prompt: 'peaceful gentle breeze moving leaves, hair, and light rays softly across the scene, serene ambient atmosphere' },
+    { id: 'neon-pulse',    name: 'Neon pulse',    thumbId: 'cyborg',        prompt: 'sleek cyberpunk neon lights pulsing softly with subtle rain reflections and smooth camera drift' },
+    { id: 'dream-glow',    name: 'Dreamy glow',   thumbId: 'gothic-clay',   prompt: 'magical soft golden bokeh sparkles drifting gently with slow dreamy camera orbit' }
+  ],
+
+  cycleMainImgAspect() {
+    const order = ['1:1', '3:4', '9:16', '16:9', '4:3'];
+    const cur = this._imgStudioAspect || '1:1';
+    this._imgStudioAspect = order[(order.indexOf(cur) + 1) % order.length];
+    if (typeof App !== 'undefined' && App.currentView === 'images') this.renderSidebarImagesPage();
+    else this.render();
+  },
+
+  cycleMainImgQuality() {
+    const order = ['Standard', 'HD', '2K'];
+    const cur = this._imgStudioQuality || 'Standard';
+    this._imgStudioQuality = order[(order.indexOf(cur) + 1) % order.length];
+    if (typeof App !== 'undefined' && App.currentView === 'images') this.renderSidebarImagesPage();
+    else this.render();
+  },
+
+  setSidebarImgTab(tab) {
+    this._sidebarImgTab = tab === 'animate' ? 'animate' : 'create';
+    this._sidebarShowControls = false;
+    this._sidebarMediaError = null;
+    this.renderSidebarImagesPage();
+  },
+
+  toggleSidebarMediaControls() {
+    this._sidebarShowControls = !this._sidebarShowControls;
+    this.renderSidebarImagesPage();
+  },
+
+  setSidebarAspect(ratio) {
+    if (this._sidebarImgTab === 'animate') {
+      this._videoAspect = ratio;
+    } else {
+      this._imgStudioAspect = ratio;
+    }
+    this.renderSidebarImagesPage();
+  },
+
+  setSidebarQuality(val) {
+    if (this._sidebarImgTab === 'animate') {
+      this._videoResolution = val;
+    } else {
+      this._imgStudioQuality = val;
+    }
+    this.renderSidebarImagesPage();
+  },
+
+  setSidebarAnimDuration(dur) {
+    this._videoDuration = dur;
+    this.renderSidebarImagesPage();
+  },
+
+  setSidebarAnimFormat(fmt) {
+    this._sidebarAnimFormat = fmt === 'GIF' ? 'GIF' : 'MP4';
+    this.renderSidebarImagesPage();
+  },
+
   selectSidebarImageTemplate(tplId) {
+    if (this._sidebarImgTab === 'animate') {
+      if (!GeminiAPI.hasPaidMediaKey()) {
+        this._sidebarAnimTemplateId = tplId;
+        this.renderSidebarImagesPage();
+        App.toast('हे फीचर वापरण्यासाठी Paid API Key निवडा.', 3200);
+        return;
+      }
+      this._sidebarAnimTemplateId = (this._sidebarAnimTemplateId === tplId) ? null : tplId;
+      const tpl = this.SIDEBAR_ANIMATE_TEMPLATES.find((t) => t.id === this._sidebarAnimTemplateId);
+      if (tpl && tpl.isGif) this._sidebarAnimFormat = 'GIF';
+      this.renderSidebarImagesPage();
+      setTimeout(() => document.getElementById('sb-img-input')?.focus(), 40);
+      return;
+    }
     this._sidebarImgTemplateId = (this._sidebarImgTemplateId === tplId) ? null : tplId;
     this.renderSidebarImagesPage();
     setTimeout(() => document.getElementById('sb-img-input')?.focus(), 40);
+  },
+
+  focusSidebarDetailsChip() {
+    const inp = document.getElementById('sb-img-input');
+    if (inp) {
+      if (!inp.value.trim()) {
+        inp.placeholder = 'उदा. स्लो कॅमेरा झूम, वाऱ्याची हलकी झुळूक, मऊ प्रकाश...';
+      }
+      inp.focus();
+    }
   },
 
   syncSidebarImgBtn() {
     const inp = document.getElementById('sb-img-input');
     const btn = document.getElementById('sb-img-send');
     if (!btn) return;
-    const hasVal = Boolean((inp?.value || '').trim()) || Boolean(this._sidebarImgTemplateId) || this.pendingAttachments.length > 0;
+    const activeTpl = this._sidebarImgTab === 'animate' ? this._sidebarAnimTemplateId : this._sidebarImgTemplateId;
+    const hasVal = Boolean((inp?.value || '').trim()) || Boolean(activeTpl) || this.pendingAttachments.length > 0;
     btn.className = hasVal ? 'prompt-send-btn tool-send-active' : 'prompt-send-btn tool-send-idle';
   },
 
+  cancelSidebarMediaJob() {
+    if (this._sidebarMediaJob && this._sidebarMediaJob.abortController) {
+      try { this._sidebarMediaJob.abortController.abort(); } catch (_) {}
+    }
+  },
+
+  dismissSidebarMediaResult() {
+    if (this._sidebarMediaResult?.objectUrl) {
+      try { URL.revokeObjectURL(this._sidebarMediaResult.objectUrl); } catch (_) {}
+    }
+    this._sidebarMediaResult = null;
+    this._sidebarMediaError = null;
+    this.renderSidebarImagesPage();
+  },
+
+  async retrySidebarMediaJob() {
+    const last = this._sidebarMediaError?.lastArgs;
+    if (!last) return;
+    this._sidebarMediaError = null;
+    await this._runSidebarMediaGeneration(last);
+  },
+
   async submitSidebarImagesPrompt() {
+    if (this._sidebarMediaJob && this._sidebarMediaJob.active) {
+      App.toast('सध्याची प्रोसेस पूर्ण होऊ दे किंवा Cancel दाब.');
+      return;
+    }
     const inp = document.getElementById('sb-img-input');
     const raw = (inp?.value || '').trim();
-    const tpl = (this.SIDEBAR_IMAGE_TEMPLATES || []).find((t) => t.id === this._sidebarImgTemplateId) || null;
-    if (!raw && !tpl && this.pendingAttachments.length === 0) {
-      App.toast('Pick a template or describe your idea first');
+    const isAnim = this._sidebarImgTab === 'animate';
+    const tpl = isAnim
+      ? (this.SIDEBAR_ANIMATE_TEMPLATES || []).find((t) => t.id === this._sidebarAnimTemplateId) || null
+      : (this.SIDEBAR_IMAGE_TEMPLATES || []).find((t) => t.id === this._sidebarImgTemplateId) || null;
+
+    if (isAnim && !GeminiAPI.hasPaidMediaKey()) {
+      this._sidebarMediaError = {
+        message: 'Animate (Video / GIF) फीचर वापरण्यासाठी Paid API Key निवडा.',
+        isBilling: true,
+        kind: 'video',
+        lastArgs: null
+      };
+      this.renderSidebarImagesPage();
       return;
     }
 
+    if (!raw && !tpl && this.pendingAttachments.length === 0) {
+      App.toast(isAnim ? 'फोटो जोडा, अ‍ॅनिमेट कार्ड निवडा किंवा तपशील लिहा.' : 'टेम्प्लेट निवडा किंवा इमेजची कल्पना लिहा.');
+      return;
+    }
+
+    const refPhotos = this.pendingAttachments.filter((a) => a.kind === 'image' && a.base64).map((a) => ({ ...a }));
     const combinedPrompt = tpl
-      ? `${raw || `Create a stunning ${tpl.name} image`}, ${tpl.prompt}`
+      ? `${raw || (isAnim ? `Animate with ${tpl.name}` : `Create a stunning ${tpl.name} image`)}, ${tpl.prompt}`
       : raw;
 
+    const jobArgs = {
+      kind: isAnim ? 'video' : 'image',
+      prompt: combinedPrompt,
+      displayTitle: raw || tpl?.name || (isAnim ? 'Animated Clip' : 'Generated Image'),
+      refPhotos,
+      aspectRatio: isAnim ? (this._videoAspect || '16:9') : (this._imgStudioAspect || '1:1'),
+      quality: isAnim ? (this._videoResolution || '720p') : (this._imgStudioQuality || 'Standard'),
+      duration: this._videoDuration || '5s',
+      isGifLoop: isAnim && this._sidebarAnimFormat === 'GIF'
+    };
+
+    if (inp) inp.value = '';
     this._sidebarImgTemplateId = null;
-    this.activeToolMode = null;
-    if (typeof App !== 'undefined') {
-      App.navigate('chat', null, { fromBack: true });
+    this._sidebarAnimTemplateId = null;
+    this._sidebarShowControls = false;
+    this.pendingAttachments = [];
+    await this._runSidebarMediaGeneration(jobArgs);
+  },
+
+  async _runSidebarMediaGeneration(jobArgs) {
+    const abortController = new AbortController();
+    this._sidebarMediaError = null;
+    if (this._sidebarMediaResult?.objectUrl) {
+      try { URL.revokeObjectURL(this._sidebarMediaResult.objectUrl); } catch (_) {}
     }
-    await this.sendMessage(`@ImageGen ${combinedPrompt}`);
+    this._sidebarMediaResult = null;
+    this._sidebarMediaJob = {
+      active: true,
+      kind: jobArgs.kind,
+      status: jobArgs.kind === 'video' ? 'Generating animation...' : 'Creating image...',
+      startedAt: Date.now(),
+      abortController
+    };
+    this.renderSidebarImagesPage();
+
+    try {
+      if (jobArgs.kind === 'video') {
+        const vidRes = await GeminiAPI.generateVideo(jobArgs.prompt, jobArgs.refPhotos, {
+          duration: jobArgs.duration,
+          aspectRatio: jobArgs.aspectRatio,
+          resolution: jobArgs.quality,
+          signal: abortController.signal,
+          onProgress: (st) => {
+            if (this._sidebarMediaJob) {
+              this._sidebarMediaJob.status = st;
+              const el = document.getElementById('sb-media-job-status');
+              if (el) el.textContent = st;
+            }
+          }
+        });
+        const blobId = Store.uid('vid');
+        const mediaId = Store.uid('med');
+        await MediaDB.put('blobs', { id: blobId, blob: vidRes.blob, mimeType: vidRes.mimeType });
+        await MediaDB.put('media', {
+          id: mediaId,
+          kind: 'video',
+          blobId,
+          mimeType: vidRes.mimeType,
+          name: jobArgs.displayTitle.slice(0, 48),
+          meta: `${vidRes.duration} • ${vidRes.resolution} • ${vidRes.aspectRatio}${jobArgs.isGifLoop ? ' • GIF Loop' : ''}`,
+          isGifLoop: Boolean(jobArgs.isGifLoop),
+          model: vidRes.model,
+          paid: Boolean(vidRes.isPaid),
+          createdAt: Date.now(),
+          source: 'generated'
+        });
+        const objectUrl = URL.createObjectURL(vidRes.blob);
+        this._sidebarMediaResult = {
+          kind: 'video',
+          mediaId,
+          blobId,
+          objectUrl,
+          name: jobArgs.displayTitle,
+          meta: `${vidRes.duration} • ${vidRes.resolution} • ${vidRes.aspectRatio}${jobArgs.isGifLoop ? ' • GIF Loop' : ' • MP4'}`,
+          isGifLoop: Boolean(jobArgs.isGifLoop),
+          model: vidRes.model,
+          isPaid: Boolean(vidRes.isPaid)
+        };
+        App.toast('✓ Animation तयार झालं आणि Library → Media मध्ये सेव्ह झालं!', 3200);
+      } else {
+        const refPhoto = jobArgs.refPhotos && jobArgs.refPhotos.length > 0 ? jobArgs.refPhotos[0] : null;
+        const imgRes = await GeminiAPI.generateImage(jobArgs.prompt, refPhoto, {
+          aspectRatio: jobArgs.aspectRatio,
+          quality: jobArgs.quality,
+          signal: abortController.signal
+        });
+        const mediaId = Store.uid('img');
+        await MediaDB.put('media', {
+          id: mediaId,
+          kind: 'image',
+          name: jobArgs.displayTitle.slice(0, 48),
+          dataUrl: imgRes.dataUrl,
+          aspectRatio: imgRes.aspectRatio,
+          quality: imgRes.quality,
+          model: imgRes.model,
+          paid: Boolean(imgRes.isPaid),
+          createdAt: Date.now(),
+          source: 'generated'
+        });
+        this._mediaDataUrlCache[mediaId] = imgRes.dataUrl;
+        this._sidebarMediaResult = {
+          kind: 'image',
+          mediaId,
+          dataUrl: imgRes.dataUrl,
+          name: jobArgs.displayTitle,
+          meta: `${imgRes.aspectRatio} • ${imgRes.quality} • ${imgRes.model}`,
+          model: imgRes.model,
+          isPaid: Boolean(imgRes.isPaid)
+        };
+        App.toast('✓ इमेज तयार झाली आणि Library → Media मध्ये सेव्ह झाली!', 3000);
+      }
+    } catch (err) {
+      if (err?.name === 'AbortError') {
+        App.toast('जनरेशन रद्द केलं.', 2200);
+      } else {
+        const msg = err?.message === 'NO_API_KEY'
+          ? 'कोणतीही Gemini API Key सेव्ह नाही — Settings → Add / Manage API Keys मधून की जोडा.'
+          : (err?.message || 'मीडिया तयार होऊ शकलं नाही.');
+        const isBilling = err?.message === 'NO_API_KEY' || /billing|paid|key|quota|permission/i.test(msg);
+        this._sidebarMediaError = { message: msg, isBilling, kind: jobArgs.kind, lastArgs: jobArgs };
+      }
+    } finally {
+      this._sidebarMediaJob = null;
+      if (typeof App !== 'undefined' && App.currentView === 'images') {
+        this.renderSidebarImagesPage();
+      }
+    }
   },
 
   renderSidebarImagesPage() {
@@ -1284,25 +1547,130 @@ const ChatUI = {
     if (!pane) return;
 
     const pDisp = GeminiAPI.getActiveProviderDisplay();
-    const pillTitle = pDisp.title;
-    const pillSub = pDisp.sub;
-
-    const selTpl = (this.SIDEBAR_IMAGE_TEMPLATES || []).find((t) => t.id === this._sidebarImgTemplateId) || null;
+    const mediaInfo = typeof GeminiAPI !== 'undefined' && GeminiAPI.getMediaRoutingSummary
+      ? GeminiAPI.getMediaRoutingSummary()
+      : { isPaid: false, slot: 'None', imageModelId: 'gemini-2.5-flash-image', videoModelId: 'gemini-omni-1.2-flash' };
+    const isAnim = this._sidebarImgTab === 'animate';
+    const isPaidMedia = Boolean(mediaInfo.isPaid);
+    const tplList = isAnim ? this.SIDEBAR_ANIMATE_TEMPLATES : this.SIDEBAR_IMAGE_TEMPLATES;
+    const selTplId = isAnim ? this._sidebarAnimTemplateId : this._sidebarImgTemplateId;
+    const selTpl = (tplList || []).find((t) => t.id === selTplId) || null;
     const hasPending = Boolean(selTpl) || this.pendingAttachments.length > 0;
+    const activeAspect = isAnim ? (this._videoAspect || '16:9') : (this._imgStudioAspect || '1:1');
+    const activeQuality = isAnim ? (this._videoResolution || '720p') : (this._imgStudioQuality || 'Standard');
 
-    const cardsHtml = this.SIDEBAR_IMAGE_TEMPLATES.map((t) => {
-      const isSel = t.id === this._sidebarImgTemplateId;
+    const cardsHtml = tplList.map((t) => {
+      const isSel = t.id === selTplId;
       return `
         <button type="button" class="sb-tpl-card ${isSel ? 'selected' : ''}" onclick="ChatUI.selectSidebarImageTemplate('${t.id}')">
           <img class="sb-tpl-img" src="./vendor/studio-thumbs/${t.thumbId}.jpg" data-style-id="${t.thumbId}" alt="${MD.escapeHtml(t.name)}" loading="lazy" decoding="async" onerror="ChatUI._onStudioThumbError(this)">
           <div class="sb-tpl-grad"></div>
+          ${isAnim ? `<span class="sb-anim-badge"><i data-lucide="${t.isGif ? 'repeat' : 'play'}"></i></span>` : ''}
           ${isSel ? `<span class="img-style-check"><i data-lucide="check"></i></span>` : ''}
           <span class="sb-tpl-name">${MD.escapeHtml(t.name)}</span>
         </button>
       `;
     }).join('');
 
-    const badgeSvg = `<svg width="26" height="26" viewBox="0 0 28 28" fill="none" aria-hidden="true"><rect x="3" y="3" width="22" height="22" rx="7" stroke="#E3E3E3" stroke-width="1.7"/><path d="M9.5 18.2C13.6 18.8 18.2 15.9 19.3 11.4C19.6 10.2 18.4 9.5 17.6 10.3C15.9 12.1 13.4 13.5 10.6 14.1C9.2 14.4 8.3 15.8 8.8 17.1C9 17.7 9.2 18.1 9.5 18.2Z" fill="#FBBC04"/></svg>`;
+    const jobCardHtml = (this._sidebarMediaJob && this._sidebarMediaJob.active) ? `
+      <div class="sb-media-status-card">
+        <div class="sb-media-status-top">
+          <div class="sb-media-status-left">
+            <span class="gem-live-dots" aria-hidden="true"><span></span><span></span><span></span><span></span></span>
+            <div>
+              <div id="sb-media-job-status" class="sb-media-status-title">${MD.escapeHtml(this._sidebarMediaJob.status)}</div>
+              <div class="sb-media-status-sub">${isAnim ? MD.escapeHtml(mediaInfo.videoModelId) : MD.escapeHtml(mediaInfo.imageModelId)}${isPaidMedia ? ' • Paid Key' : ''}</div>
+            </div>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="ChatUI.cancelSidebarMediaJob()">Cancel</button>
+        </div>
+      </div>
+    ` : '';
+
+    const errCardHtml = this._sidebarMediaError ? `
+      <div class="sb-media-error-card">
+        <div class="sb-media-err-text">${MD.escapeHtml(this._sidebarMediaError.message)}</div>
+        <div class="sb-media-err-actions">
+          ${this._sidebarMediaError.lastArgs ? `<button type="button" class="btn btn-primary btn-sm" onclick="ChatUI.retrySidebarMediaJob()"><i data-lucide="rotate-cw" style="width:14px;height:14px"></i> Retry</button>` : ''}
+          ${this._sidebarMediaError.isBilling ? `<button type="button" class="btn btn-secondary btn-sm" onclick="App.navigate('settings','api_keys')">Add / Manage API Keys</button>` : ''}
+          <button type="button" class="btn btn-secondary btn-sm" onclick="ChatUI.dismissSidebarMediaResult()">Dismiss</button>
+        </div>
+      </div>
+    ` : '';
+
+    const resultCardHtml = this._sidebarMediaResult ? `
+      <div class="sb-media-result-card">
+        ${this._sidebarMediaResult.kind === 'video'
+          ? `<video class="sb-media-result-vid" src="${this._sidebarMediaResult.objectUrl}" controls autoplay ${this._sidebarMediaResult.isGifLoop ? 'loop' : ''} playsinline></video>`
+          : `<img class="sb-media-result-img" src="${this._sidebarMediaResult.dataUrl}" alt="${MD.escapeHtml(this._sidebarMediaResult.name)}" onclick="StudioUI.openLightbox('${MD.escapeHtml(this._sidebarMediaResult.mediaId)}', this.src)" />`
+        }
+        <div class="sb-media-result-foot">
+          <div style="min-width:0;flex:1">
+            <div class="sb-media-result-title">${MD.escapeHtml(this._sidebarMediaResult.name)}</div>
+            <div class="sb-media-result-meta">${MD.escapeHtml(this._sidebarMediaResult.meta)}</div>
+          </div>
+          <div style="display:flex;gap:6px;flex-shrink:0">
+            ${this._sidebarMediaResult.kind === 'video'
+              ? `<button type="button" class="btn btn-primary btn-sm" onclick="ChatUI.downloadChatMediaBlob('${MD.escapeHtml(this._sidebarMediaResult.blobId)}', 'lavanya-animation-${Date.now()}.mp4')">Download</button>`
+              : `<a class="btn btn-primary btn-sm" style="text-decoration:none" href="${this._sidebarMediaResult.dataUrl}" download="lavanya-image-${Date.now()}.png">Download</a>`
+            }
+            <button type="button" class="btn btn-secondary btn-sm" onclick="App.navigate('library','media')">Library</button>
+            <button type="button" class="icon-btn sm" title="Close preview" onclick="ChatUI.dismissSidebarMediaResult()"><i data-lucide="x"></i></button>
+          </div>
+        </div>
+      </div>
+    ` : '';
+
+    const freeAnimNoticeHtml = (isAnim && !isPaidMedia && !this._sidebarMediaError) ? `
+      <div class="sb-free-anim-banner">
+        <div class="sb-free-anim-text">हे फीचर वापरण्यासाठी Paid API Key निवडा</div>
+        <button type="button" class="sb-free-anim-btn" onclick="App.navigate('settings','api_keys')">Add / Manage API Keys</button>
+      </div>
+    ` : '';
+
+    const animQuickChipsHtml = isAnim ? `
+      <div class="sb-anim-chips-row">
+        <button type="button" class="sb-action-chip" onclick="ChatUI.triggerPhotos()">
+          <i data-lucide="image-plus"></i><span>Add photo</span>
+        </button>
+        <button type="button" class="sb-action-chip" onclick="ChatUI.focusSidebarDetailsChip()">
+          <i data-lucide="sparkles"></i><span>Add your details</span>
+        </button>
+      </div>
+    ` : '';
+
+    const controlsPanelHtml = this._sidebarShowControls ? `
+      <div class="sb-controls-sheet">
+        <div class="sb-ctrl-group">
+          <span class="sb-ctrl-lbl">Aspect Ratio</span>
+          <div class="sb-ctrl-pills">
+            ${['1:1', '3:4', '9:16', '16:9'].map((r) => `
+              <button type="button" class="sb-ctrl-pill ${activeAspect === r ? 'active' : ''}" onclick="ChatUI.setSidebarAspect('${r}')">${r}</button>
+            `).join('')}
+          </div>
+        </div>
+        <div class="sb-ctrl-group">
+          <span class="sb-ctrl-lbl">${isAnim ? 'Resolution' : 'Quality'}</span>
+          <div class="sb-ctrl-pills">
+            ${(isAnim ? ['360p', '720p', '1080p'] : ['Standard', 'HD', '2K']).map((q) => `
+              <button type="button" class="sb-ctrl-pill ${activeQuality === q ? 'active' : ''}" onclick="ChatUI.setSidebarQuality('${q}')">${q}</button>
+            `).join('')}
+          </div>
+        </div>
+        ${isAnim ? `
+          <div class="sb-ctrl-group">
+            <span class="sb-ctrl-lbl">Duration &amp; Loop</span>
+            <div class="sb-ctrl-pills">
+              ${['5s', '8s', '10s'].map((d) => `
+                <button type="button" class="sb-ctrl-pill ${(this._videoDuration || '5s') === d ? 'active' : ''}" onclick="ChatUI.setSidebarAnimDuration('${d}')">${d}</button>
+              `).join('')}
+              <button type="button" class="sb-ctrl-pill ${this._sidebarAnimFormat === 'MP4' ? 'active' : ''}" onclick="ChatUI.setSidebarAnimFormat('MP4')">MP4</button>
+              <button type="button" class="sb-ctrl-pill ${this._sidebarAnimFormat === 'GIF' ? 'active' : ''}" onclick="ChatUI.setSidebarAnimFormat('GIF')">GIF Loop</button>
+            </div>
+          </div>
+        ` : ''}
+      </div>
+    ` : '';
 
     const chipRowHtml = (selTpl || this.pendingAttachments.length > 0)
       ? `<div class="sb-img-chip-row">
@@ -1329,41 +1697,61 @@ const ChatUI = {
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="9.5" x2="20" y2="9.5"/><line x1="4" y1="14.5" x2="20" y2="14.5"/></svg>
           </button>
           <button type="button" class="model-pill" onclick="ChatUI.openModelSelector(event)">
-            <span>${MD.escapeHtml(pillTitle)}</span>
-            ${pillSub ? `<span class="model-sub">${MD.escapeHtml(pillSub)}</span>` : ''}
+            <span>${MD.escapeHtml(pDisp.title)}</span>
+            ${pDisp.sub ? `<span class="model-sub">${MD.escapeHtml(pDisp.sub)}</span>` : ''}
             <i data-lucide="chevron-down"></i>
           </button>
         </div>
         <div class="top-bar-right">
-          <button type="button" class="icon-btn" title="New chat" onclick="App.newChat()"><i data-lucide="square-pen"></i></button>
+          <button type="button" class="icon-btn" title="Saved Media" onclick="App.navigate('library','media')"><i data-lucide="images"></i></button>
+          <button type="button" class="icon-btn top-new-chat-btn" title="New chat" onclick="App.newChat()"><i data-lucide="square-pen"></i></button>
         </div>
       </header>
 
       <div class="sb-img-body">
         <div class="sb-img-hero">
-          <div class="sb-img-badge">${badgeSvg}</div>
-          <h1 class="sb-img-title">Try a template<br>or describe an idea in chat</h1>
-          <div class="sb-img-sub">Create with Lavanya Image</div>
+          <h1 class="sb-img-title">${isAnim ? 'Animate a photo<br>or bring an idea to motion' : 'Try a template<br>or describe an idea'}</h1>
+          <div class="sb-img-sub">${isAnim ? `Video &amp; GIF • ${MD.escapeHtml(mediaInfo.videoModelId)}` : `Images Studio • ${MD.escapeHtml(mediaInfo.imageModelId)}`}</div>
+          <div class="sb-studio-tabs">
+            <button type="button" class="sb-studio-tab ${!isAnim ? 'active' : ''}" onclick="ChatUI.setSidebarImgTab('create')">
+              <i data-lucide="image-plus"></i><span>Create</span>
+            </button>
+            <button type="button" class="sb-studio-tab ${isAnim ? 'active' : ''}" onclick="ChatUI.setSidebarImgTab('animate')">
+              <i data-lucide="clapperboard"></i><span>Animate</span>
+              ${isPaidMedia ? '<span class="paid-micro-badge">PAID</span>' : ''}
+            </button>
+          </div>
         </div>
+
+        ${freeAnimNoticeHtml}
+        ${jobCardHtml}
+        ${errCardHtml}
+        ${resultCardHtml}
 
         <div class="sb-tpl-carousel">
           <div class="sb-tpl-grid">${cardsHtml}</div>
         </div>
+
+        ${animQuickChipsHtml}
       </div>
 
       <div class="sb-img-dock">
         <div class="img-studio-glow" aria-hidden="true"></div>
+        ${controlsPanelHtml}
         <div class="prompt-capsule sb-img-capsule ${hasPending ? 'has-attachments' : ''}">
           ${chipRowHtml}
           <div class="prompt-capsule-row">
-            <button type="button" class="icon-btn prompt-plus-btn" title="Add tools &amp; files" onclick="ChatUI.openToolsSheet()">
+            <button type="button" class="icon-btn prompt-plus-btn" title="Upload photo" onclick="ChatUI.triggerPhotos()">
               <i data-lucide="plus"></i>
             </button>
-            <input id="sb-img-input" type="text" class="sb-img-input" placeholder="${selTpl ? `Describe your ${selTpl.name} idea...` : 'Describe an idea...'}" oninput="ChatUI.syncSidebarImgBtn()" onkeydown="if(event.key==='Enter'){event.preventDefault();ChatUI.submitSidebarImagesPrompt();}" />
-            <button type="button" class="icon-btn sm" title="Voice input" onclick="ChatUI.toggleVoiceInput()">
-              <i data-lucide="mic"></i>
+            <input id="sb-img-input" type="text" class="sb-img-input" placeholder="${selTpl ? `Add details for ${selTpl.name}...` : (isAnim ? 'Describe motion or add photo...' : 'Describe an image...')}" oninput="ChatUI.syncSidebarImgBtn()" onkeydown="if(event.key==='Enter'){event.preventDefault();ChatUI.submitSidebarImagesPrompt();}" />
+            <button type="button" class="sb-ratio-chip ${this._sidebarShowControls ? 'active' : ''}" title="Aspect ratio &amp; quality" onclick="ChatUI.toggleSidebarMediaControls()">
+              <span>${MD.escapeHtml(activeAspect)}</span>
+              <span class="sb-ratio-dot">•</span>
+              <span>${MD.escapeHtml(activeQuality)}</span>
             </button>
-            <button type="button" id="sb-img-send" class="prompt-send-btn ${hasPending ? 'tool-send-active' : 'tool-send-idle'}" title="Generate" onclick="ChatUI.submitSidebarImagesPrompt()">
+            ${isPaidMedia ? '<span class="paid-micro-badge dock-paid" title="Paid Media API Key active">PAID</span>' : ''}
+            <button type="button" id="sb-img-send" class="prompt-send-btn ${hasPending ? 'tool-send-active' : 'tool-send-idle'}" title="${isAnim ? 'Generate Animation' : 'Generate Image'}" onclick="ChatUI.submitSidebarImagesPrompt()">
               <i data-lucide="arrow-up"></i>
             </button>
           </div>
@@ -1835,7 +2223,7 @@ const ChatUI = {
         </div>`
       : '';
 
-    const isToolCard = ['canvas', 'research', 'guided', 'video', 'music'].includes(this.activeToolMode);
+    const isToolCard = ['images', 'canvas', 'research', 'guided', 'video', 'music'].includes(this.activeToolMode);
     const homeTabsHtml = (isHome && !this.isTempChat && !isToolCard && this.pendingAttachments.length === 0)
       ? `<div class="gem-mode-tabs">
            <button type="button" class="gem-mode-tab ${this.homeTab === 'chat' ? 'active' : ''}" onclick="ChatUI.setHomeTab('chat')">Chat</button>
@@ -1885,10 +2273,7 @@ const ChatUI = {
         </div>
       </header>`;
 
-    if (this.activeToolMode === 'images') {
-      this._renderImageStudioView(pane, topHeaderHtml);
-      return;
-    }
+    // Main screen 'Image' mode stays clean & empty with just the bottom Image tool pill (Studio lives in Left Sidebar -> Images!)
 
     pane.innerHTML = `
       ${topHeaderHtml}
@@ -1902,11 +2287,13 @@ const ChatUI = {
         <div id="magic-enhance-slot"></div>
         ${homeTabsHtml}
         ${isToolCard ? (() => {
+          const isPaidMedia = typeof GeminiAPI !== 'undefined' && GeminiAPI.hasPaidMediaKey && GeminiAPI.hasPaidMediaKey();
           const toolMetaMap = {
+            images:   { label: 'Image',    icon: 'image-plus',        placeholder: 'Describe an image to create or edit...', isMedia: true },
             canvas:   { label: 'Canvas',   icon: 'layout-panel-left', placeholder: "Let's write or build together" },
             research: { label: 'Research', icon: 'globe',             placeholder: 'What do you want to research?' },
             guided:   { label: 'Learn',    icon: 'book-open-text',    placeholder: 'What do you want to learn?' },
-            video:    { label: 'Video',    icon: 'clapperboard',      placeholder: 'Describe a video scene or attach a photo' },
+            video:    { label: 'Video',    icon: 'clapperboard',      placeholder: 'Describe a video scene or attach a photo', isMedia: true },
             music:    { label: 'Music',    icon: 'music',             placeholder: 'Describe mood, style, instruments or lyrics' }
           };
           const toolMeta = toolMetaMap[this.activeToolMode] || toolMetaMap.guided;
@@ -1916,7 +2303,22 @@ const ChatUI = {
             ? 'stopping'
             : (primaryIsSend ? 'tool-send-active' : 'tool-send-idle');
           const toolSendContent = this.isGenerating ? this._stopOutlineSvg() : '<i data-lucide="arrow-up"></i>';
-          const researchBottom = this.activeToolMode === 'research'
+          const researchBottom = this.activeToolMode === 'images'
+            ? `<div class="img-comp-bottom-pills">
+                 <button type="button" class="img-param-pill" title="Aspect ratio" onclick="ChatUI.cycleMainImgAspect()">
+                   <i data-lucide="ratio"></i>
+                   <span>${MD.escapeHtml(this._imgStudioAspect || '1:1')}</span>
+                 </button>
+                 <button type="button" class="img-param-pill" title="Image quality" onclick="ChatUI.cycleMainImgQuality()">
+                   <i data-lucide="sparkles"></i>
+                   <span>${MD.escapeHtml(this._imgStudioQuality || 'Standard')}</span>
+                 </button>
+                 <button type="button" class="img-param-pill" title="Attach photo" onclick="ChatUI.triggerPhotos()">
+                   <i data-lucide="image"></i>
+                   <span>Photo</span>
+                 </button>
+               </div>`
+            : (this.activeToolMode === 'research'
             ? `<div class="img-comp-bottom-pills">
                  <button type="button" class="img-param-pill ${this._researchSourcesOn ? 'sources-on' : ''}" onclick="ChatUI.toggleResearchSources()">
                    ${gIconSvg}
@@ -1953,13 +2355,14 @@ const ChatUI = {
                            <span>${this._musicFormat.toUpperCase()}</span>
                          </button>
                        </div>`
-                    : ''));
+                    : '')));
           return `
             <div class="tool-mode-composer">
               <div class="tool-comp-top">
                 <span class="tool-mode-pill">
                   <i data-lucide="${toolMeta.icon}"></i>
                   <span>${toolMeta.label}</span>
+                  ${(toolMeta.isMedia && isPaidMedia) ? '<span class="paid-micro-badge">PAID</span>' : ''}
                   <button type="button" class="img-white-x-dot sm" title="Exit ${toolMeta.label} mode" onclick="ChatUI.clearMode()">${whiteXSvg}</button>
                 </span>
               </div>
@@ -3895,9 +4298,7 @@ ${prevText}` }] }],
       return;
     }
     this.render();
-    if (mode !== 'images') {
-      setTimeout(() => document.getElementById('chat-input')?.focus(), 40);
-    }
+    setTimeout(() => document.getElementById('chat-input')?.focus(), 40);
   },
 
   toggleMemoryFromSheet(btn) {
@@ -5300,57 +5701,38 @@ ${recentTurns}`;
           ? `${baseSubject}, ${styleObj.prompt}`
           : baseSubject;
 
-        if (this.activeToolMode === 'images') {
-          this._imgStudioGenerating = true;
-                this.render();
-          const sc = document.getElementById('img-studio-scroll');
-          if (sc) sc.scrollTop = 0;
-        } else {
-          App.toast('🎨 Creating image...');
-        }
-
-        try {
-          const imgRes = await GeminiAPI.generateImage(finalGenPrompt, refPhoto, {
-            aspectRatio: this._imgStudioAspect || '1:1',
-            format: this._imgStudioFormat || 'PNG'
-          });
-          const converted = await this.convertImageDataUrl(imgRes.dataUrl, this._imgStudioFormat || 'PNG');
-          const mediaId = Store.uid('img');
-          await MediaDB.put('media', {
-            id: mediaId,
-            name: (cleanImgPrompt || styleObj?.name || 'Generated Image').slice(0, 44),
-            dataUrl: converted.dataUrl,
-            createdAt: Date.now(),
-            source: 'generated'
-          });
-          this._imgStudioResult = {
-            dataUrl: converted.dataUrl,
-            mimeType: converted.mimeType,
-            ext: converted.ext,
-            prompt: cleanImgPrompt || styleObj?.name || 'Generated Image',
-            styleName: styleObj ? styleObj.name : '',
-            aspectRatio: this._imgStudioAspect || '1:1',
-            mediaId
-          };
-          this._mediaDataUrlCache[mediaId] = converted.dataUrl;
-          chat.messages.push({
-            id: Store.uid('m'),
-            role: 'model',
-            text: imgRes.caption || `Generated image${styleObj ? ` (**${styleObj.name}**)` : ''}: **${cleanImgPrompt || styleObj?.name || 'Custom artwork'}**`,
-            mediaId,
-            toolsUsed: ['@ImageGen'],
-            modelLabel: 'Lavanya Image',
-            ts: Date.now()
-          });
-        } catch (imgErr) {
-          if (this.activeToolMode === 'images') {
-            App.toast('Free Gemini API Key वर इमेज कोटा उपलब्ध नाही (Paid Billing आवश्यक)', 3600);
-            return;
-          }
-          throw imgErr;
-        } finally {
-          this._imgStudioGenerating = false;
-        }
+        const imgRes = await GeminiAPI.generateImage(finalGenPrompt, refPhoto, {
+          aspectRatio: this._imgStudioAspect || '1:1',
+          quality: this._imgStudioQuality || 'Standard',
+          format: this._imgStudioFormat || 'PNG',
+          signal: this.abortController?.signal
+        });
+        const converted = await this.convertImageDataUrl(imgRes.dataUrl, this._imgStudioFormat || 'PNG');
+        const mediaId = Store.uid('img');
+        await MediaDB.put('media', {
+          id: mediaId,
+          kind: 'image',
+          name: (cleanImgPrompt || styleObj?.name || 'Generated Image').slice(0, 44),
+          dataUrl: converted.dataUrl,
+          aspectRatio: imgRes.aspectRatio || (this._imgStudioAspect || '1:1'),
+          quality: imgRes.quality || (this._imgStudioQuality || 'Standard'),
+          model: imgRes.model || '',
+          paid: Boolean(imgRes.isPaid),
+          createdAt: Date.now(),
+          source: 'generated'
+        });
+        this._mediaDataUrlCache[mediaId] = converted.dataUrl;
+        chat.messages.push({
+          id: Store.uid('m'),
+          role: 'model',
+          text: imgRes.caption || `Generated image${styleObj ? ` (**${styleObj.name}**)` : ''}: **${cleanImgPrompt || styleObj?.name || 'Custom artwork'}**`,
+          mediaId,
+          toolsUsed: [imgRes.model || 'Lavanya Image'],
+          modelLabel: imgRes.model || 'Lavanya Image',
+          isStreaming: false,
+          isComplete: true,
+          ts: Date.now()
+        });
       } else if (this.activeToolMode === 'video' || /(^|\s)@Video\b/i.test(text || '')) {
         // Branch 1B: Direct Video Generation (Gemini Omni 1.2 Flash via Interactions API)
         const cleanVidPrompt = String(text || '').replace(/(^|\s)@Video\b/gi, '').trim();
@@ -5389,12 +5771,25 @@ ${recentTurns}`;
         });
 
         const blobId = Store.uid('vid');
+        const vidMediaId = Store.uid('med');
         await MediaDB.put('blobs', { id: blobId, blob: vidRes.blob, mimeType: vidRes.mimeType });
-        aiMsg.text = vidRes.caption || `Generated **${vidRes.duration}** video (${vidRes.resolution} • ${vidRes.aspectRatio}) with native audio.`;
+        await MediaDB.put('media', {
+          id: vidMediaId,
+          kind: 'video',
+          blobId,
+          mimeType: vidRes.mimeType,
+          name: (cleanVidPrompt || 'Generated Video').slice(0, 48),
+          meta: `${vidRes.duration} • ${vidRes.resolution} • ${vidRes.aspectRatio}`,
+          model: vidRes.model || '',
+          paid: Boolean(vidRes.isPaid),
+          createdAt: Date.now(),
+          source: 'generated'
+        });
+        aiMsg.text = vidRes.caption || `Generated **${vidRes.duration}** animation (${vidRes.resolution} • ${vidRes.aspectRatio}).`;
         aiMsg.videoBlobId = blobId;
         aiMsg.videoInteractionId = vidRes.interactionId || '';
         aiMsg.videoMeta = `${vidRes.duration} • ${vidRes.resolution} • ${vidRes.aspectRatio} • MP4`;
-        aiMsg.toolsUsed = ['Gemini Omni 1.2 Flash'];
+        aiMsg.toolsUsed = [vidRes.model || 'Video AI'];
         App.notify('Video Ready', cleanVidPrompt.slice(0, 80) || 'Your AI video is ready', 'responses');
       } else if (this.activeToolMode === 'music' || /(^|\s)@Music\b/i.test(text || '')) {
         // Branch 1C: Direct Music Generation (Lyria 3.5 / Lyria 3 Clip via Interactions API)

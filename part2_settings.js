@@ -579,6 +579,32 @@ const SettingsUI = {
           </div>
         </div>
 
+        <div class="gem-set-group" style="margin-bottom:14px">
+          <div class="gem-usage-card-row">
+            <div class="gem-usage-top">
+              <div>
+                <div class="gem-usage-lbl">Paid Media This Month</div>
+                <div class="gem-usage-foot" style="margin-top:2px">लोकल स्टोरेजवर मोजलेली या महिन्याची संख्या (${MD.escapeHtml(u.monthKey || '')})</div>
+              </div>
+              <span class="gem-usage-badge ${GeminiAPI.hasPaidMediaKey() ? 'pro' : 'free'}">${GeminiAPI.hasPaidMediaKey() ? 'PAID KEY' : 'FREE KEY'}</span>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px">
+              <div class="gem-media-stat-box">
+                <div class="gem-media-stat-val">${Number(u.monthPaidImages) || 0}</div>
+                <div class="gem-media-stat-lbl">Images generated</div>
+              </div>
+              <div class="gem-media-stat-box">
+                <div class="gem-media-stat-val">${Number(u.monthPaidVideos) || 0}</div>
+                <div class="gem-media-stat-lbl">Videos / GIFs</div>
+              </div>
+            </div>
+          </div>
+          <button type="button" class="gem-set-row" onclick="App.navigate('library','media')">
+            <div class="gem-set-row-left"><i data-lucide="images"></i><span>Saved Media (Library → Media)</span></div>
+            <i data-lucide="chevron-right" class="gem-set-chev"></i>
+          </button>
+        </div>
+
         <div class="gem-api-highlight-card">
           <div style="min-width:0;flex:1">
             <div class="gem-api-hl-title">${MD.escapeHtml(tier.label)} <span style="opacity:0.65;font-weight:400">${MD.escapeHtml(maskedLast4)}</span></div>
@@ -897,8 +923,12 @@ const SettingsUI = {
               <span>Primary Key</span>
               ${primaryKey ? `<span style="font-size:11.5px;color:#81c995;font-weight:600">✓ ${MD.escapeHtml(SecureVault.maskLast4(primaryKey))}</span>` : '<span style="font-size:11.5px;color:var(--text-muted)">Empty</span>'}
             </label>
-            <div style="display:flex;gap:6px">
+            <div style="display:flex;gap:6px;align-items:center">
               <input id="acc-key1" type="password" class="input" value="" autocomplete="off" placeholder="${primaryKey ? `Saved (${MD.escapeHtml(SecureVault.maskLast4(primaryKey))})` : 'AIzaSy...'}" />
+              <select id="acc-key1-tier" class="select" style="width:82px;flex-shrink:0;padding:8px 6px;font-size:12.5px">
+                <option value="free" ${(api.primaryKeyTier || 'free') === 'free' ? 'selected' : ''}>FREE</option>
+                <option value="paid" ${api.primaryKeyTier === 'paid' ? 'selected' : ''}>PAID</option>
+              </select>
               <button type="button" class="btn btn-secondary btn-sm" onclick="SettingsUI.testApiKey('acc-key1')">Test</button>
               ${primaryKey ? `<button type="button" class="btn btn-danger btn-sm" title="Clear" onclick="SettingsUI.clearApiKeySlot('primaryKey')">✕</button>` : ''}
             </div>
@@ -909,8 +939,12 @@ const SettingsUI = {
               <span>Secondary / Backup Key</span>
               ${secondaryKey ? `<span style="font-size:11.5px;color:#81c995;font-weight:600">✓ ${MD.escapeHtml(SecureVault.maskLast4(secondaryKey))}</span>` : '<span style="font-size:11.5px;color:var(--text-muted)">Optional</span>'}
             </label>
-            <div style="display:flex;gap:6px">
+            <div style="display:flex;gap:6px;align-items:center">
               <input id="acc-key2" type="password" class="input" value="" autocomplete="off" placeholder="${secondaryKey ? `Saved (${MD.escapeHtml(SecureVault.maskLast4(secondaryKey))})` : 'Backup AIzaSy...'}" />
+              <select id="acc-key2-tier" class="select" style="width:82px;flex-shrink:0;padding:8px 6px;font-size:12.5px">
+                <option value="free" ${(api.secondaryKeyTier || 'free') === 'free' ? 'selected' : ''}>FREE</option>
+                <option value="paid" ${api.secondaryKeyTier === 'paid' ? 'selected' : ''}>PAID</option>
+              </select>
               <button type="button" class="btn btn-secondary btn-sm" onclick="SettingsUI.testApiKey('acc-key2')">Test</button>
               ${secondaryKey ? `<button type="button" class="btn btn-danger btn-sm" title="Clear" onclick="SettingsUI.clearApiKeySlot('secondaryKey')">✕</button>` : ''}
             </div>
@@ -1002,6 +1036,61 @@ const SettingsUI = {
             </div>
           </details>
 
+          <div style="margin-top:16px;padding-top:14px;border-top:1px solid rgba(255,255,255,0.08)">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px">
+              <div style="font-size:15px;font-weight:600">Media / Image &amp; Video Routing</div>
+              <span class="gem-usage-badge ${GeminiAPI.hasPaidMediaKey() ? 'pro' : 'free'}">${GeminiAPI.hasPaidMediaKey() ? 'PAID MEDIA' : 'FREE'}</span>
+            </div>
+            <div style="font-size:12px;color:var(--text-secondary);margin-bottom:10px;line-height:1.45">
+              सामान्य टेक्स्ट चॅटसाठी Free Key आणि फक्त Images / Animate साठी Paid Key निवडता येते (एकच Paid Key असेल तर ती सर्वत्र चालते).
+            </div>
+
+            <div class="field">
+              <label>Media Key Source (Images &amp; Animate साठी)</label>
+              <select id="acc-media-slot" class="select">
+                <option value="auto" ${(api.mediaKeySlot || 'auto') === 'auto' ? 'selected' : ''}>Auto (Paid Key ला प्राधान्य)</option>
+                <option value="dedicated" ${api.mediaKeySlot === 'dedicated' ? 'selected' : ''}>Dedicated Media Key (स्वतंत्र की)</option>
+                <option value="primary" ${api.mediaKeySlot === 'primary' ? 'selected' : ''}>Primary Key</option>
+                <option value="secondary" ${api.mediaKeySlot === 'secondary' ? 'selected' : ''}>Secondary / Backup Key</option>
+              </select>
+            </div>
+
+            <div class="field">
+              <label style="display:flex;justify-content:space-between;align-items:center">
+                <span>Dedicated Media API Key (Optional)</span>
+                ${api.mediaKey ? `<span style="font-size:11.5px;color:#81c995;font-weight:600">✓ ${MD.escapeHtml(SecureVault.maskLast4(api.mediaKey))}</span>` : '<span style="font-size:11.5px;color:var(--text-muted)">Optional</span>'}
+              </label>
+              <div style="display:flex;gap:6px;align-items:center">
+                <input id="acc-media-key" type="password" class="input" value="" autocomplete="off" placeholder="${api.mediaKey ? `Saved (${MD.escapeHtml(SecureVault.maskLast4(api.mediaKey))})` : 'Paid AIzaSy... (फक्त Media साठी)'}" />
+                <select id="acc-media-tier" class="select" style="width:82px;flex-shrink:0;padding:8px 6px;font-size:12.5px">
+                  <option value="paid" ${(api.mediaKeyTier || 'paid') === 'paid' ? 'selected' : ''}>PAID</option>
+                  <option value="free" ${api.mediaKeyTier === 'free' ? 'selected' : ''}>FREE</option>
+                </select>
+                ${api.mediaKey ? `<button type="button" class="btn btn-danger btn-sm" title="Clear" onclick="SettingsUI.clearApiKeySlot('mediaKey')">✕</button>` : ''}
+              </div>
+            </div>
+
+            <div class="field">
+              <label>Image Model ID (Editable)</label>
+              <input id="acc-image-model" type="text" class="input" value="${MD.escapeHtml(api.imageModelId || 'gemini-2.5-flash-image')}" placeholder="gemini-2.5-flash-image" />
+              <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
+                <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 9px;font-size:11px" onclick="document.getElementById('acc-image-model').value='gemini-2.5-flash-image'">gemini-2.5-flash-image</button>
+                <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 9px;font-size:11px" onclick="document.getElementById('acc-image-model').value='gemini-3-flash-image-preview'">gemini-3-flash-image</button>
+                <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 9px;font-size:11px" onclick="document.getElementById('acc-image-model').value='imagen-4.0-generate-001'">imagen-4.0</button>
+              </div>
+            </div>
+
+            <div class="field" style="margin-bottom:14px">
+              <label>Video / Animate Model ID (Editable)</label>
+              <input id="acc-video-model" type="text" class="input" value="${MD.escapeHtml(api.videoModelId || 'gemini-omni-1.2-flash')}" placeholder="gemini-omni-1.2-flash / veo-3.0-generate-001" />
+              <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
+                <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 9px;font-size:11px" onclick="document.getElementById('acc-video-model').value='gemini-omni-1.2-flash'">gemini-omni-1.2-flash</button>
+                <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 9px;font-size:11px" onclick="document.getElementById('acc-video-model').value='veo-2.0-generate-001'">veo-2.0</button>
+                <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 9px;font-size:11px" onclick="document.getElementById('acc-video-model').value='veo-3.0-generate-001'">veo-3.0</button>
+              </div>
+            </div>
+          </div>
+
           <button type="button" class="btn btn-primary btn-block" onclick="SettingsUI.saveAccount()">Save Keys &amp; Models</button>
         </div>
       </div>
@@ -1037,7 +1126,7 @@ const SettingsUI = {
   },
 
   clearApiKeySlot(field) {
-    const allowed = ['primaryKey', 'secondaryKey', 'openaiKey', 'anthropicKey', 'openRouterKey', 'sarvamKey', 'customKey'];
+    const allowed = ['primaryKey', 'secondaryKey', 'mediaKey', 'openaiKey', 'anthropicKey', 'openRouterKey', 'sarvamKey', 'customKey'];
     if (!allowed.includes(field)) return;
     if (!confirm('ही सेव्ह केलेली API Key सुरक्षितरीत्या काढून टाकायची का?')) return;
     Store.state.api[field] = '';
@@ -1063,14 +1152,30 @@ const SettingsUI = {
     const kOr = (document.getElementById('acc-openrouter-key')?.value || '').trim();
     const kSarv = (document.getElementById('acc-sarvam-key')?.value || '').trim();
     const kCust = (document.getElementById('acc-custom-key')?.value || '').trim();
-    const tryingNewSecret = Boolean(k1 || k2 || kOai || kAnt || kOr || kSarv || kCust);
+    const kMed = (document.getElementById('acc-media-key')?.value || '').trim();
+    const tryingNewSecret = Boolean(k1 || k2 || kMed || kOai || kAnt || kOr || kSarv || kCust);
 
     if (tryingNewSecret && typeof SecureVault !== 'undefined' && !SecureVault.canStoreSecretsSafely()) {
       return App.toast('⚠️ Android Keystore उपलब्ध नाही — सुरक्षेसाठी API Key सेव्ह केली नाही.', 4500);
     }
 
-    if (k1) { Store.state.api.primaryKey = k1; Store.state.api.keyTier = 'unknown'; }
-    if (k2) { Store.state.api.secondaryKey = k2; Store.state.api.keyTier = 'unknown'; }
+    if (k1) { Store.state.api.primaryKey = k1; }
+    if (k2) { Store.state.api.secondaryKey = k2; }
+    if (kMed) { Store.state.api.mediaKey = kMed; }
+    const k1Tier = document.getElementById('acc-key1-tier')?.value;
+    if (k1Tier === 'free' || k1Tier === 'paid') Store.state.api.primaryKeyTier = k1Tier;
+    const k2Tier = document.getElementById('acc-key2-tier')?.value;
+    if (k2Tier === 'free' || k2Tier === 'paid') Store.state.api.secondaryKeyTier = k2Tier;
+    const medTier = document.getElementById('acc-media-tier')?.value;
+    if (medTier === 'free' || medTier === 'paid') Store.state.api.mediaKeyTier = medTier;
+    const medSlot = document.getElementById('acc-media-slot')?.value;
+    if (medSlot) Store.state.api.mediaKeySlot = medSlot;
+    const imgModVal = (document.getElementById('acc-image-model')?.value || '').trim();
+    if (imgModVal) Store.state.api.imageModelId = imgModVal;
+    const vidModVal = (document.getElementById('acc-video-model')?.value || '').trim();
+    if (vidModVal) Store.state.api.videoModelId = vidModVal;
+    const chosenSlot = document.getElementById('acc-slot')?.value || 'primary';
+    Store.state.api.keyTier = chosenSlot === 'secondary' ? (Store.state.api.secondaryKeyTier || 'free') : (Store.state.api.primaryKeyTier || 'free');
     if (kOai) Store.state.api.openaiKey = kOai;
     if (kAnt) Store.state.api.anthropicKey = kAnt;
     if (kOr) Store.state.api.openRouterKey = kOr;

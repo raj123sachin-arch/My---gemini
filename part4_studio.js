@@ -475,12 +475,24 @@ const StudioUI = {
     } else {
       slot.innerHTML = `
         <div class="lib-media-wall">
-          ${items.map((m) => `
-            <button type="button" class="lib-media-tile" onclick="StudioUI.openLightbox('${m.id}', this.querySelector('img').src)">
-              <img src="${m.dataUrl}" alt="${MD.escapeHtml(m.name)}" loading="lazy" />
-            </button>
-          `).join('')}
+          ${items.map((m) => {
+            if (m.kind === 'video' || m.blobId) {
+              return `
+                <button type="button" class="lib-media-tile is-video" onclick="StudioUI.openVideoLightbox('${MD.escapeHtml(m.id)}', '${MD.escapeHtml(m.blobId || '')}', '${MD.escapeHtml(m.name || 'Animation')}', ${Boolean(m.isGifLoop)})">
+                  <div class="lib-vid-thumb-box">
+                    <i data-lucide="${m.isGifLoop ? 'repeat' : 'play'}"></i>
+                    <span class="lib-vid-badge">${m.isGifLoop ? 'GIF' : 'VIDEO'}</span>
+                  </div>
+                  <span class="lib-vid-caption">${MD.escapeHtml((m.name || 'Animation').slice(0, 26))}</span>
+                </button>`;
+            }
+            return `
+              <button type="button" class="lib-media-tile" onclick="StudioUI.openLightbox('${MD.escapeHtml(m.id)}', this.querySelector('img').src)">
+                <img src="${m.dataUrl}" alt="${MD.escapeHtml(m.name)}" loading="lazy" />
+              </button>`;
+          }).join('')}
         </div>`;
+      App.refreshIcons();
     }
 
     if (scrollToMedia) {
@@ -668,11 +680,33 @@ const StudioUI = {
     `);
   },
 
-  async deleteMediaItem(id) {
-    await MediaDB.del('media', id);
+  async openVideoLightbox(mediaId, blobId, title = 'Animation', isGifLoop = false) {
+    try {
+      const rec = blobId ? await MediaDB.get('blobs', blobId) : null;
+      if (!rec || !rec.blob) {
+        return App.toast('व्हिडिओ फाईल लोकल स्टोरेजमध्ये सापडली नाही.');
+      }
+      const objUrl = URL.createObjectURL(rec.blob);
+      App.openModal(title || 'Animation Preview', `
+        <video src="${objUrl}" controls autoplay ${isGifLoop ? 'loop' : ''} playsinline style="width:100%;max-height:56vh;border-radius:14px;background:#000;display:block;margin-bottom:12px"></video>
+        <div style="display:flex;gap:8px">
+          <a class="btn btn-primary" style="flex:1;text-decoration:none" href="${objUrl}" download="lavanya-animation.mp4">Download MP4</a>
+          <button class="btn btn-danger" onclick="StudioUI.deleteMediaItem('${MD.escapeHtml(mediaId)}', '${MD.escapeHtml(blobId)}')">Delete</button>
+        </div>
+      `);
+    } catch (_) {
+      App.toast('व्हिडिओ उघडताना त्रुटी आली.');
+    }
+  },
+
+  async deleteMediaItem(id, blobId = '') {
+    if (id) await MediaDB.del('media', id);
+    if (blobId) {
+      try { await MediaDB.del('blobs', blobId); } catch (_) {}
+    }
     App.closeModal();
     if (App.currentView === 'library') this.renderLibrary('home');
-    App.toast('Image removed');
+    App.toast('Media removed');
   },
 
   /* =========================================================================
