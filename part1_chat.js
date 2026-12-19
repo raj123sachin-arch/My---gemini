@@ -3547,7 +3547,7 @@ ${prevText}` }] }],
     menu.className = 'dropdown-menu';
     const hasChat = Boolean(chat && chat.messages && chat.messages.length > 0 && !this.isTempChat);
     menu.innerHTML = `
-      <button class="dropdown-item" onclick="App.closeAllSheets();ChatUI.toggleTempChat()"><i data-lucide="${this.isTempChat ? 'eye-off' : 'ghost'}"></i><span>${this.isTempChat ? 'Exit Temporary Chat' : 'Temporary Chat (Incognito)'}</span></button>
+      <button class="dropdown-item" onclick="App.closeAllSheets();ChatUI.toggleTempChat()"><i data-lucide="${this.isTempChat ? 'eye-off' : 'ghost'}"></i><span>${this.isTempChat ? 'Exit temporary chat' : 'Temporary chat'}</span></button>
       ${hasChat ? `
         <button class="dropdown-item" onclick="ChatUI.actionShare()"><i data-lucide="share-2"></i><span>Share conversation</span></button>
         <button class="dropdown-item" onclick="ChatUI.actionPin()"><i data-lucide="pin"></i><span>${chat?.pinned ? 'Unpin' : 'Pin'}</span></button>
@@ -3704,6 +3704,8 @@ ${prevText}` }] }],
 
   /* ---------- + Tools Bottom Sheet ---------- */
   openToolsSheet() {
+    const bs = document.getElementById('bottom-sheet');
+    if (bs) bs.classList.remove('is-account-sheet');
     const memOn = Store.state.settings.memoryEnabled;
     const personalIconSvg = `<svg class="sheet-mono-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="7.5" r="3.5"/><path d="M3.5 19.5a6.5 6.5 0 0 1 11.2-4.4"/><path d="M18.5 13.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7.7-1.8z"/></svg>`;
     App.openSheet(`

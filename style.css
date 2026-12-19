@@ -7234,3 +7234,219 @@ html, body {
 .md-muted-chev {
   color: var(--text-secondary) !important;
 }
+
+/* ============================================================================
+   v98 PART 2: PLUS SHEET, 3-DOTS MENU, SIDE DRAWER & PROFILE SHEET POLISH
+   Sections 4, 5, 6, 7 — Surface Contrast, Soft Squircles, FAB & Smooth Fades
+   ============================================================================ */
+
+/* --- 4. Plus (+) Bottom Sheet --- */
+.bottom-sheet {
+  background: #1b1d24 !important;
+  border: none !important;
+  border-radius: 30px 30px 0 0 !important;
+}
+.bottom-sheet .sheet-handle-bar {
+  background: #1b1d24 !important;
+  padding: 13px 0 9px;
+}
+.bottom-sheet .sheet-scroll-body {
+  padding: 2px 16px calc(38px + env(safe-area-inset-bottom)) !important;
+}
+.bottom-sheet .sheet-scroll-body::before {
+  background: linear-gradient(to bottom, #1b1d24 0%, transparent 100%) !important;
+}
+[data-theme="light"] .bottom-sheet,
+[data-theme="light"] .bottom-sheet .sheet-handle-bar {
+  background: #f2f5fa !important;
+}
+[data-theme="light"] .bottom-sheet .sheet-scroll-body::before {
+  background: linear-gradient(to bottom, #f2f5fa 0%, transparent 100%) !important;
+}
+
+.attach-row {
+  gap: 10px !important;
+  padding: 4px 2px 16px !important;
+}
+.attach-card {
+  min-width: 96px !important;
+  flex: 1 0 auto !important;
+  background: #262933 !important;
+  border: none !important;
+  border-radius: 22px !important;
+  padding: 15px 14px !important;
+  gap: 9px !important;
+  white-space: nowrap;
+}
+.attach-card:active,
+.attach-card:hover {
+  background: #2f3340 !important;
+}
+[data-theme="light"] .attach-card {
+  background: #ffffff !important;
+}
+[data-theme="light"] .attach-card:active,
+[data-theme="light"] .attach-card:hover {
+  background: #e6ecf5 !important;
+}
+
+.tools-sheet-list {
+  gap: 4px !important;
+}
+.tools-sheet-list .sheet-row {
+  padding: 14px 12px !important;
+  border-radius: 16px !important;
+}
+.tools-sheet-wrap {
+  padding-bottom: 10px;
+}
+
+/* --- 5. Three Dots (...) Overflow Popup Menu --- */
+.dropdown-menu:not(.model-dropdown-card) {
+  width: 224px !important;
+  background: #1e2028 !important;
+  border: none !important;
+  border-radius: 22px !important;
+  padding: 8px !important;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.64) !important;
+}
+[data-theme="light"] .dropdown-menu:not(.model-dropdown-card) {
+  background: #f4f7fc !important;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.16) !important;
+}
+.dropdown-item {
+  padding: 12.5px 14px !important;
+  border-radius: 14px !important;
+  font-size: 15px !important;
+  white-space: nowrap;
+}
+.dropdown-item span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* --- 6. Side Drawer: Floating Blue 'Chat' FAB, Smooth Bottom Fade & Crisp Pin --- */
+.sidebar-scroll {
+  padding-bottom: 0;
+}
+.sidebar-scroll::after {
+  height: 40px !important;
+  margin-top: -40px !important;
+  background: linear-gradient(to top, var(--bg-pure) 18%, rgba(0, 0, 0, 0) 100%) !important;
+}
+[data-theme="light"] .sidebar-scroll::after {
+  background: linear-gradient(to top, #ffffff 18%, rgba(255, 255, 255, 0) 100%) !important;
+}
+.sidebar-scroll > :last-child {
+  padding-bottom: 84px !important;
+}
+.sidebar-chat-fab {
+  position: absolute;
+  right: 16px;
+  bottom: calc(74px + env(safe-area-inset-bottom));
+  z-index: 12;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 13px 20px;
+  border-radius: 999px;
+  border: none;
+  background: #1a73e8;
+  color: #ffffff;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  box-shadow: 0 8px 24px rgba(26, 115, 232, 0.42), 0 2px 8px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+  transition: transform 0.14s ease, background 0.15s ease;
+}
+.sidebar-chat-fab:active {
+  transform: scale(0.95);
+  background: #155fc2;
+}
+.sidebar-chat-fab svg {
+  width: 18px;
+  height: 18px;
+  stroke-width: 2;
+}
+.pin-icon {
+  width: 15px !important;
+  height: 15px !important;
+  color: #d2d8e2 !important;
+  opacity: 0.95 !important;
+}
+[data-theme="light"] .pin-icon {
+  color: #464e59 !important;
+  opacity: 0.9 !important;
+}
+.sidebar-footer {
+  padding: 10px 14px calc(14px + env(safe-area-inset-bottom));
+  position: relative;
+  z-index: 8;
+}
+
+/* --- 7. Profile Menu (Sheet & Screen): Grouped Profile Card & Surface Contrast --- */
+.bottom-sheet.is-account-sheet,
+.bottom-sheet.is-account-sheet .sheet-handle-bar {
+  background: #121419 !important;
+}
+.bottom-sheet.is-account-sheet .sheet-scroll-body::before {
+  background: linear-gradient(to bottom, #121419 0%, transparent 100%) !important;
+}
+[data-theme="light"] .bottom-sheet.is-account-sheet,
+[data-theme="light"] .bottom-sheet.is-account-sheet .sheet-handle-bar {
+  background: #eef2f7 !important;
+}
+[data-theme="light"] .bottom-sheet.is-account-sheet .sheet-scroll-body::before {
+  background: linear-gradient(to bottom, #eef2f7 0%, transparent 100%) !important;
+}
+
+.gem-acc-card,
+.gem-acc-sheet-wrap .gem-set-group,
+#view-settings .gem-set-group {
+  background: #1d2028 !important;
+  border: none !important;
+  border-radius: 24px !important;
+}
+[data-theme="light"] .gem-acc-card,
+[data-theme="light"] .gem-acc-sheet-wrap .gem-set-group,
+[data-theme="light"] #view-settings .gem-set-group {
+  background: #ffffff !important;
+  border: none !important;
+}
+.gem-acc-inline-edit-wrap {
+  padding: 0 14px 14px;
+}
+.gem-acc-inline-edit-btn {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 11px 16px;
+  border-radius: 999px;
+  border: none;
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--text-primary);
+  font-size: 14.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.14s ease;
+}
+.gem-acc-inline-edit-btn:active,
+.gem-acc-inline-edit-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+.gem-acc-inline-edit-btn svg {
+  width: 17px;
+  height: 17px;
+  color: #8ab4f8;
+}
+[data-theme="light"] .gem-acc-inline-edit-btn {
+  background: #eef3fa;
+  color: #111418;
+}
+[data-theme="light"] .gem-acc-inline-edit-btn svg {
+  color: #1a73e8;
+}

@@ -355,6 +355,13 @@ const SettingsUI = {
           </button>
         </div>
 
+        <div class="gem-acc-inline-edit-wrap">
+          <button type="button" class="gem-acc-inline-edit-btn" onclick="SettingsUI.openEditProfileModal(${inSheet ? 'true' : 'false'})">
+            <i data-lucide="user-pen"></i>
+            <span>Edit your Lavanya profile</span>
+          </button>
+        </div>
+
         ${this._accountExpanded ? `
           <div class="gem-acc-expand">
             <button type="button" class="gem-acc-exp-row" onclick="SettingsUI.switchActiveKey('${otherSlot}')">
@@ -375,11 +382,6 @@ const SettingsUI = {
           </div>
         ` : ''}
       </div>
-
-      <button type="button" class="gem-acc-pill-btn" onclick="SettingsUI.openEditProfileModal(${inSheet ? 'true' : 'false'})">
-        <i data-lucide="user-pen" style="color:#8ab4f8"></i>
-        <span>Edit your Lavanya profile</span>
-      </button>
 
       <div class="gem-set-group" style="margin-top:12px">
         <button type="button" class="gem-set-row" onclick="${gotoUsage}">
@@ -424,6 +426,8 @@ const SettingsUI = {
         ${this._buildAccountCardHtml(true)}
       </div>
     `);
+    const bs = document.getElementById('bottom-sheet');
+    if (bs) bs.classList.add('is-account-sheet');
   },
 
   _renderAccount() {
