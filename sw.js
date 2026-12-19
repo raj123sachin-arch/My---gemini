@@ -1,5 +1,5 @@
-/* Lavanya AI Service Worker v100 — Network-First + Offline CDN Cache + Web Share Target */
-const CACHE_NAME = 'cherry-ai-cache-v100';
+/* Lavanya AI Service Worker v101 — Network-First + Offline CDN Cache + Web Share Target */
+const CACHE_NAME = 'cherry-ai-cache-v101';
 const CDN_CACHE = 'lavanya-cdn-cache-v1';
 const SHARE_CACHE = 'cherry-share-inbox-v1';
 

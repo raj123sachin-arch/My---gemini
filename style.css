@@ -7668,12 +7668,12 @@ html, body {
    v100 FINAL POLISH: VECTOR LOTUS HERO, SWIPE-DOWN SHEET, CALM AVATARS
    ============================================================================ */
 .gem-brand-symbol-wrap {
-  width: 66px !important;
-  height: 66px !important;
+  width: 50px !important;
+  height: 50px !important;
 }
 .gem-brand-symbol.gem-brand-svg {
-  width: 62px !important;
-  height: 62px !important;
+  width: 46px !important;
+  height: 46px !important;
   display: block;
   opacity: 1 !important;
   filter: none !important;
