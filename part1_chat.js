@@ -1330,6 +1330,7 @@ const ChatUI = {
       },
       {
         id: 'stippled-feat',
+        previewId: 'stippled',
         handle: '@stippled',
         name: 'Diagonal poster',
         glow: 'radial-gradient(120% 72% at 50% 34%, rgba(184, 62, 82, 0.54) 0%, rgba(46, 28, 38, 0.34) 54%, #090b0f 100%)',
@@ -1347,6 +1348,7 @@ const ChatUI = {
       },
       {
         id: 'softfable-feat',
+        previewId: 'softfable',
         handle: '@softfable',
         name: 'Soft fable',
         badge: 'Creator',
@@ -1409,6 +1411,7 @@ const ChatUI = {
       },
       {
         id: 'midnightgrain-r',
+        previewId: 'midnightgrain',
         handle: '@midnightgrain',
         name: 'Midnight grain',
         glow: 'radial-gradient(120% 72% at 50% 34%, rgba(44, 102, 118, 0.58) 0%, rgba(18, 34, 46, 0.36) 54%, #090b0f 100%)',
@@ -1558,6 +1561,7 @@ const ChatUI = {
       },
       {
         id: 'evergreen-des',
+        previewId: 'evergreenfable',
         handle: '@evergreenfable',
         name: 'Evergreen fable',
         badge: 'Holiday',
@@ -1844,6 +1848,29 @@ const ChatUI = {
     return cards[idx] || cards[0];
   },
 
+  _imsGetPreviewId(card) {
+    if (!card) return '';
+    return String(card.previewId || card.id || '').trim();
+  },
+
+  _imsOnPreviewError(imgEl) {
+    if (!imgEl) return;
+    const pid = imgEl.getAttribute('data-pid') || '';
+    const step = Number(imgEl.dataset.errStep || '0');
+    if (pid && step === 0) {
+      imgEl.dataset.errStep = '1';
+      imgEl.src = `./assets/studio_previews/${pid}.jpg`;
+      return;
+    }
+    if (pid && step === 1) {
+      imgEl.dataset.errStep = '2';
+      imgEl.src = `./assets/studio_previews/${pid}.png`;
+      return;
+    }
+    imgEl.onerror = null;
+    imgEl.style.display = 'none';
+  },
+
   _imsRenderCardArtwork(card) {
     if (card.isCustomOwn) {
       return `
@@ -1853,57 +1880,11 @@ const ChatUI = {
           <div class="ims-own-sub">Describe your style or drop in a reference photo</div>
         </div>`;
     }
-    if (card.art === 'checkerboard') {
-      return `
-        <div class="ims-art ims-art-checker">
-          <svg viewBox="0 0 240 320" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-            <defs>
-              <pattern id="imsChkPat" width="24" height="24" patternUnits="userSpaceOnUse">
-                <rect width="24" height="24" fill="#d9dee6"/>
-                <rect width="12" height="12" fill="#aeb6c2"/>
-                <rect x="12" y="12" width="12" height="12" fill="#aeb6c2"/>
-              </pattern>
-              <linearGradient id="imsCutSubj" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0%" stop-color="#3b82f6"/>
-                <stop offset="100%" stop-color="#1d4ed8"/>
-              </linearGradient>
-            </defs>
-            <rect width="240" height="320" fill="url(#imsChkPat)"/>
-            <circle cx="120" cy="112" r="38" fill="url(#imsCutSubj)" stroke="#ffffff" stroke-width="3" stroke-dasharray="6 4"/>
-            <path d="M58 240 C58 186 182 186 182 240 Z" fill="url(#imsCutSubj)" stroke="#ffffff" stroke-width="3" stroke-dasharray="6 4"/>
-          </svg>
-        </div>`;
-    }
-    const artSvgs = {
-      evergreen: `<svg viewBox="0 0 240 320" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="gEv" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#4e7580"/><stop offset="100%" stop-color="#22363e"/></linearGradient></defs><rect width="240" height="320" fill="url(#gEv)"/><circle cx="120" cy="148" r="76" fill="none" stroke="#9fc0b0" stroke-width="18" stroke-dasharray="10 7" opacity="0.82"/><circle cx="120" cy="148" r="52" fill="#dfe8e6" opacity="0.18"/><circle cx="120" cy="148" r="30" fill="#f3eee2" opacity="0.92"/><circle cx="88" cy="84" r="6" fill="#d9534f"/><circle cx="156" cy="96" r="5" fill="#d9534f"/><circle cx="152" cy="198" r="6" fill="#e8c26b"/></svg>`,
-      wrapped: `<svg viewBox="0 0 240 320" preserveAspectRatio="xMidYMid slice"><defs><pattern id="gWrap" width="32" height="32" patternUnits="userSpaceOnUse" patternTransform="rotate(34)"><rect width="32" height="32" fill="#f4efe4"/><rect width="12" height="32" fill="#c93d35"/><rect x="18" width="6" height="32" fill="#2e7d52"/></pattern></defs><rect width="240" height="320" fill="url(#gWrap)"/><circle cx="120" cy="154" r="58" fill="#181c22" opacity="0.82"/><circle cx="120" cy="154" r="46" fill="#f5efe3" opacity="0.95"/><circle cx="104" cy="148" r="6" fill="#1c2229"/><circle cx="136" cy="148" r="6" fill="#1c2229"/></svg>`,
-      midnight: `<svg viewBox="0 0 240 320" preserveAspectRatio="xMidYMid slice"><defs><radialGradient id="gMid" cx="72%" cy="32%" r="68%"><stop offset="0%" stop-color="#ef925c" stop-opacity="0.72"/><stop offset="42%" stop-color="#1f5868" stop-opacity="0.88"/><stop offset="100%" stop-color="#0a141c"/></radialGradient></defs><rect width="240" height="320" fill="url(#gMid)"/><circle cx="144" cy="112" r="44" fill="#ffe1c4" opacity="0.22"/><path d="M40 320 C68 205 178 188 214 320 Z" fill="#091118" opacity="0.78"/><circle cx="132" cy="128" r="28" fill="#0c1822" stroke="#f2a26b" stroke-width="2.5" opacity="0.92"/></svg>`,
-      diagonal: `<svg viewBox="0 0 240 320" preserveAspectRatio="xMidYMid slice"><rect width="240" height="320" fill="#edece6"/><polygon points="0,0 184,0 76,320 0,320" fill="#192432"/><polygon points="240,124 240,320 112,320" fill="#e14660"/><ellipse cx="122" cy="166" rx="74" ry="44" transform="rotate(-24 122 166)" fill="none" stroke="#18202c" stroke-width="2.5"/><ellipse cx="122" cy="166" rx="56" ry="32" transform="rotate(-24 122 166)" fill="none" stroke="#18202c" stroke-width="1.5"/><text x="20" y="62" fill="#f3f4f6" font-size="22" font-weight="700" font-family="sans-serif">MODERN</text><text x="20" y="88" fill="#f3f4f6" font-size="22" font-weight="700" font-family="sans-serif">POSTER</text></svg>`,
-      softfable: `<svg viewBox="0 0 240 320" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="gSf" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#f2b969"/><stop offset="55%" stop-color="#c97938"/><stop offset="100%" stop-color="#4d2f1e"/></linearGradient></defs><rect width="240" height="320" fill="url(#gSf)"/><circle cx="176" cy="72" r="52" fill="#fff1c4" opacity="0.34"/><circle cx="112" cy="148" r="56" fill="#fff6e6" opacity="0.22"/><path d="M0 245 Q120 198 240 240 L240 320 L0 320 Z" fill="#3a2316" opacity="0.62"/></svg>`,
-      studio: `<svg viewBox="0 0 240 320" preserveAspectRatio="xMidYMid slice"><defs><radialGradient id="gSt" cx="50%" cy="35%" r="72%"><stop offset="0%" stop-color="#a2aa9e"/><stop offset="65%" stop-color="#5a6357"/><stop offset="100%" stop-color="#2a3029"/></radialGradient></defs><rect width="240" height="320" fill="url(#gSt)"/><circle cx="120" cy="116" r="36" fill="#232824" opacity="0.72"/><path d="M52 280 C52 204 188 204 188 280 Z" fill="#1d221e" opacity="0.82"/></svg>`,
-      tarot: `<svg viewBox="0 0 240 320" preserveAspectRatio="xMidYMid slice"><rect width="240" height="320" fill="#141310"/><rect x="26" y="24" width="188" height="272" rx="16" fill="#e9dfc7" stroke="#c89e46" stroke-width="3"/><rect x="36" y="34" width="168" height="252" rx="10" fill="none" stroke="#315447" stroke-width="1.8"/><circle cx="120" cy="96" r="26" fill="#d9a53b"/><path d="M84 226 L120 132 L156 226 Z" fill="#31614c" opacity="0.9"/></svg>`,
-      tiny: `<svg viewBox="0 0 240 320" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="gTn" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#f2c49b"/><stop offset="100%" stop-color="#8f5438"/></linearGradient></defs><rect width="240" height="320" fill="url(#gTn)"/><ellipse cx="120" cy="242" rx="72" ry="18" fill="#3d2216" opacity="0.34"/><circle cx="120" cy="126" r="32" fill="#ffe7cf"/><rect x="92" y="162" width="56" height="72" rx="22" fill="#3a6ea5"/></svg>`,
-      cyanotype: `<svg viewBox="0 0 240 320" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="gCy" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#194e8a"/><stop offset="100%" stop-color="#0b2342"/></linearGradient></defs><rect width="240" height="320" fill="url(#gCy)"/><path d="M120 278 C118 205 104 162 84 110 M120 248 C134 196 154 162 172 126" stroke="#e4f0fb" stroke-width="2.5" fill="none" opacity="0.88"/><circle cx="84" cy="108" r="18" fill="#e4f0fb" opacity="0.85"/><circle cx="172" cy="124" r="14" fill="#e4f0fb" opacity="0.78"/><circle cx="124" cy="84" r="11" fill="#e4f0fb" opacity="0.72"/></svg>`,
-      typetree: `<svg viewBox="0 0 240 320" preserveAspectRatio="xMidYMid slice"><rect width="240" height="320" fill="#eef1f6"/><text x="20" y="198" fill="#1d4ed8" font-size="146" font-weight="800" font-family="sans-serif" letter-spacing="-8">27</text><rect x="20" y="232" width="200" height="8" rx="4" fill="#d9483b"/></svg>`,
-      brutalist: `<svg viewBox="0 0 240 320" preserveAspectRatio="xMidYMid slice"><rect width="240" height="320" fill="#8f948e"/><path d="M24 220 L118 52 L216 220 Z" fill="#c7e62e" opacity="0.88"/><text x="22" y="84" fill="#111315" font-size="36" font-weight="800" font-family="sans-serif">DESIGN</text><text x="22" y="122" fill="#111315" font-size="36" font-weight="800" font-family="sans-serif">STUDIO</text></svg>`,
-      punkcomic: `<svg viewBox="0 0 240 320" preserveAspectRatio="xMidYMid slice"><rect width="240" height="320" fill="#1ac4df"/><polygon points="120,160 0,0 72,0" fill="#ffe44d"/><polygon points="120,160 240,0 168,0" fill="#ffe44d"/><polygon points="120,160 240,210 240,120" fill="#f23c8c"/><polygon points="120,160 0,240 0,150" fill="#f23c8c"/><circle cx="120" cy="160" r="56" fill="#ffffff" stroke="#111315" stroke-width="5"/><text x="80" y="170" fill="#111315" font-size="28" font-weight="900" font-family="sans-serif">POP!</text></svg>`,
-      ledgergold: `<svg viewBox="0 0 240 320" preserveAspectRatio="xMidYMid slice"><rect width="240" height="320" fill="#f3eee2"/><path d="M40 0 V320 M80 0 V320 M120 0 V320 M160 0 V320 M200 0 V320 M0 80 H240 M0 160 H240 M0 240 H240" stroke="#dfd6c2" stroke-width="1"/><text x="48" y="142" fill="#b48938" font-size="76" font-family="Georgia,serif" font-weight="600">AI</text><text x="52" y="218" fill="#b48938" font-size="44" font-family="Georgia,serif">GOLD</text></svg>`,
-      character: `<svg viewBox="0 0 240 320" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="gCh" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#c2a786"/><stop offset="100%" stop-color="#7c664e"/></linearGradient></defs><rect width="240" height="320" fill="url(#gCh)"/><rect x="16" y="160" width="64" height="118" rx="10" fill="#f0ece4" opacity="0.22"/><rect x="88" y="160" width="64" height="118" rx="10" fill="#f0ece4" opacity="0.34"/><rect x="160" y="160" width="64" height="118" rx="10" fill="#f0ece4" opacity="0.22"/><circle cx="120" cy="94" r="34" fill="#2c241d" opacity="0.72"/></svg>`,
-      beaded: `<svg viewBox="0 0 240 320" preserveAspectRatio="xMidYMid slice"><rect width="240" height="320" fill="#171416"/><circle cx="84" cy="112" r="34" fill="#22a884" stroke="#f5c65c" stroke-width="5" stroke-dasharray="4 4"/><circle cx="158" cy="126" r="30" fill="#e05844" stroke="#ffd88a" stroke-width="5" stroke-dasharray="4 4"/><circle cx="122" cy="196" r="38" fill="#d94b8c" stroke="#f7d58b" stroke-width="5" stroke-dasharray="4 4"/></svg>`,
-      assemblage: `<svg viewBox="0 0 240 320" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="gAs" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#92c2bd"/><stop offset="100%" stop-color="#d8dee3"/></linearGradient></defs><rect width="240" height="320" fill="url(#gAs)"/><rect x="66" y="176" width="108" height="64" rx="28" fill="#3a7a5c"/><rect x="96" y="102" width="48" height="72" rx="10" fill="#e86f3a"/><circle cx="120" cy="84" r="22" fill="#f5e6cc"/></svg>`,
-      clay: `<svg viewBox="0 0 240 320" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="gCl" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#df976c"/><stop offset="100%" stop-color="#6b3d2b"/></linearGradient></defs><rect width="240" height="320" fill="url(#gCl)"/><rect x="52" y="96" width="136" height="136" rx="44" fill="#f7dec8" opacity="0.88"/><circle cx="100" cy="154" r="8" fill="#3b2218"/><circle cx="140" cy="154" r="8" fill="#3b2218"/></svg>`,
-      isometric: `<svg viewBox="0 0 240 320" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="gIso" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#3c6fd6"/><stop offset="100%" stop-color="#19274a"/></linearGradient></defs><rect width="240" height="320" fill="url(#gIso)"/><polygon points="120,76 196,120 120,164 44,120" fill="#9cc2ff"/><polygon points="44,120 120,164 120,248 44,204" fill="#5b8def"/><polygon points="196,120 120,164 120,248 196,204" fill="#315bc4"/></svg>`,
-      bloom: `<svg viewBox="0 0 240 320" preserveAspectRatio="xMidYMid slice"><defs><radialGradient id="gBl" cx="50%" cy="46%" r="58%"><stop offset="0%" stop-color="#ff8533"/><stop offset="48%" stop-color="#5c42e8"/><stop offset="100%" stop-color="#0b0c14"/></radialGradient></defs><rect width="240" height="320" fill="url(#gBl)"/><circle cx="120" cy="146" r="46" fill="#0d0e16" stroke="#ff9d4d" stroke-width="3"/></svg>`,
-      shadowplay: `<svg viewBox="0 0 240 320" preserveAspectRatio="xMidYMid slice"><rect width="240" height="320" fill="#c7bc8e"/><ellipse cx="122" cy="186" rx="64" ry="88" fill="#2b2d26" opacity="0.72"/><circle cx="136" cy="96" r="24" fill="#2c92b8"/><path d="M98 164 Q122 184 146 164" stroke="#f5d142" stroke-width="10" stroke-linecap="round" fill="none"/></svg>`,
-      inversion: `<svg viewBox="0 0 240 320" preserveAspectRatio="xMidYMid slice"><rect width="240" height="320" fill="#20242b"/><rect x="14" y="24" width="100" height="128" rx="10" fill="#cfd6df"/><rect x="126" y="24" width="100" height="128" rx="10" fill="#9ea8b8"/><rect x="14" y="164" width="100" height="128" rx="10" fill="#9ea8b8"/><rect x="126" y="164" width="100" height="128" rx="10" fill="#cfd6df"/></svg>`,
-      whimsical: `<svg viewBox="0 0 240 320" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="gWh" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#35315c"/><stop offset="52%" stop-color="#a56c8a"/><stop offset="100%" stop-color="#221f30"/></linearGradient></defs><rect width="240" height="320" fill="url(#gWh)"/><circle cx="64" cy="78" r="14" fill="#ffe9c7" opacity="0.88"/><polygon points="0,240 84,132 162,240" fill="#5e4362"/><polygon points="88,248 164,116 240,248" fill="#e89ca0" opacity="0.78"/></svg>`,
-      bringlife: `<svg viewBox="0 0 240 320" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="gBr" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#2e8ce0"/><stop offset="100%" stop-color="#132642"/></linearGradient></defs><rect width="240" height="320" fill="url(#gBr)"/><circle cx="120" cy="148" r="62" fill="none" stroke="#a8d4ff" stroke-width="2" opacity="0.45"/><circle cx="120" cy="148" r="40" fill="#ffffff" opacity="0.16"/><polygon points="108,128 144,148 108,168" fill="#ffffff" opacity="0.92"/></svg>`,
-      filmburn: `<svg viewBox="0 0 240 320" preserveAspectRatio="xMidYMid slice"><defs><radialGradient id="gFb" cx="78%" cy="42%" r="72%"><stop offset="0%" stop-color="#ff6a2b"/><stop offset="46%" stop-color="#8f1e14"/><stop offset="100%" stop-color="#140707"/></radialGradient></defs><rect width="240" height="320" fill="url(#gFb)"/><rect x="20" y="28" width="200" height="264" rx="14" fill="none" stroke="#ffb380" stroke-width="1.5" opacity="0.35"/><polygon points="108,132 144,152 108,172" fill="#ffe6d4" opacity="0.88"/></svg>`,
-      kaleidoscope: `<svg viewBox="0 0 240 320" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="gKl" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#b5bfa6"/><stop offset="100%" stop-color="#4e5844"/></linearGradient></defs><rect width="240" height="320" fill="url(#gKl)"/><circle cx="78" cy="116" r="46" fill="#ffffff" opacity="0.22"/><circle cx="120" cy="156" r="46" fill="#ffffff" opacity="0.34"/><circle cx="162" cy="196" r="46" fill="#ffffff" opacity="0.22"/></svg>`,
-      cinematicpan: `<svg viewBox="0 0 240 320" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="gCp" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#228fa3"/><stop offset="100%" stop-color="#0f2530"/></linearGradient></defs><rect width="240" height="320" fill="url(#gCp)"/><rect x="18" y="96" width="204" height="114" rx="14" fill="#ffffff" opacity="0.14" stroke="#8be0f0" stroke-width="1.5"/><path d="M58 153 H182 M162 135 L182 153 L162 171" stroke="#ffffff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>`,
-      parallax: `<svg viewBox="0 0 240 320" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="gPx" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#7c4dff"/><stop offset="100%" stop-color="#1f143d"/></linearGradient></defs><rect width="240" height="320" fill="url(#gPx)"/><rect x="36" y="70" width="168" height="176" rx="22" fill="#ffffff" opacity="0.12"/><rect x="54" y="88" width="132" height="140" rx="18" fill="#ffffff" opacity="0.18"/><rect x="74" y="108" width="92" height="100" rx="14" fill="#ffffff" opacity="0.26"/></svg>`
-    };
-    return `<div class="ims-art">${artSvgs[card.art] || artSvgs.evergreen}</div>`;
+    const pid = this._imsGetPreviewId(card);
+    return `
+      <div class="ims-art ims-art-photo" style="background:${card.swatch || '#171a21'}">
+        <img class="ims-preview-img" src="./assets/studio_previews/${MD.escapeHtml(pid)}.webp" data-pid="${MD.escapeHtml(pid)}" alt="${MD.escapeHtml(card.name)}" loading="eager" decoding="async" onerror="ChatUI._imsOnPreviewError(this)" />
+      </div>`;
   },
 
   cycleMainImgAspect() {
@@ -1957,7 +1938,7 @@ const ChatUI = {
     if (seg.mode === 'tabStyles') {
       options = this._imsGetTabCards()
         .filter((c) => !c.isCustomOwn && c.handle)
-        .map((c) => ({ value: c.handle, label: c.handle, sub: c.name, swatch: c.swatch, cardId: c.id }));
+        .map((c) => ({ value: c.handle, label: c.handle, sub: c.name, swatch: c.swatch, previewId: this._imsGetPreviewId(c), cardId: c.id }));
     } else if (seg.preset && this.IMS_DROPDOWN_PRESETS[seg.preset]) {
       options = this.IMS_DROPDOWN_PRESETS[seg.preset];
     }
@@ -2379,7 +2360,7 @@ const ChatUI = {
           const isSel = opt.value === this._imsOpenDropdown.current;
           return `
             <button type="button" class="ims-popup-item ${isSel ? 'selected' : ''}" onclick="ChatUI.selectImsDropdownOption('${this._imsOpenDropdown.slotKey}', '${MD.escapeHtml(opt.value)}', '${MD.escapeHtml(opt.cardId || '')}')">
-              ${opt.swatch ? `<span class="ims-popup-swatch" style="background:${opt.swatch}"></span>` : ''}
+              ${opt.swatch ? `<span class="ims-popup-swatch" style="background:${opt.swatch}">${opt.previewId ? `<img class="ims-popup-swatch-img" src="./assets/studio_previews/${MD.escapeHtml(opt.previewId)}.webp" data-pid="${MD.escapeHtml(opt.previewId)}" alt="" loading="lazy" onerror="ChatUI._imsOnPreviewError(this)" />` : ''}</span>` : ''}
               <span class="ims-popup-meta">
                 <span class="ims-popup-lbl">${MD.escapeHtml(opt.label)}</span>
                 ${opt.sub ? `<span class="ims-popup-sub">${MD.escapeHtml(opt.sub)}</span>` : ''}
