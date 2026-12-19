@@ -185,7 +185,9 @@ const ChatUI = {
     this.pendingAttachments = [];
     this.editingMsgIdx = null;
     this._pinnedTurn = null;
+    this.isAutoScrollEnabled = true;
     this._userScrolledUp = false;
+    this._isUserTouchingFeed = false;
     this._clearScrollTimers();
     this._visibleMsgLimit = 30;
     if (typeof GeminiAPI !== 'undefined') GeminiAPI._sessionThinkingOverride = null;
@@ -392,7 +394,7 @@ const ChatUI = {
   },
 
   handlePrimaryAction() {
-    if (this.isGenerating && this.abortController) {
+    if (this.isGenerating) {
       this.stopGeneration();
       return;
     }
@@ -2006,7 +2008,9 @@ const ChatUI = {
     }
   },
 
+  isAutoScrollEnabled: true,
   _userScrolledUp: false,
+  _isUserTouchingFeed: false,
   _scrollTimers: [],
   _lastSentUserMsgId: null,
   _lastScrollLockTs: 0,
@@ -2022,35 +2026,8 @@ const ChatUI = {
     });
   },
 
-  _applyActiveTurnStage(userMsgId, aiRowEl = null) {
-    if (!this.isGenerating) return 0;
-    const feed = document.getElementById('chat-feed');
-    if (!feed || !userMsgId) return 0;
-    const userEl = document.getElementById(`msg-row-${userMsgId}`);
-    const aiEl = aiRowEl
-      || document.getElementById('temp-gen-row')
-      || (this._pinnedTurn?.aiMsgId ? document.getElementById(`msg-row-ai-${this._pinnedTurn.aiMsgId}`) : null);
-    if (!userEl || !aiEl) return 0;
-
-    const feedH = feed.clientHeight || Math.round(window.innerHeight * 0.72);
-    const userH = userEl.offsetHeight || 60;
-    // Bounded stage height while generating (max 55% viewport) so there's never excessive blank void
-    const maxStage = Math.max(140, Math.round(feedH * 0.55));
-    const stageH = Math.max(120, Math.min(maxStage, Math.round(feedH - userH - 72)));
-    aiEl.style.minHeight = `${stageH}px`;
-    aiEl.setAttribute('data-turn-stage', '1');
-
-    const chat = this.getActiveChat();
-    const resolvedAiId = aiEl.id && aiEl.id.startsWith('msg-row-ai-')
-      ? aiEl.id.slice('msg-row-ai-'.length)
-      : (this._pinnedTurn?.aiMsgId || null);
-    this._pinnedTurn = {
-      chatId: chat ? chat.id : null,
-      userMsgId,
-      aiMsgId: resolvedAiId,
-      minHeightPx: stageH
-    };
-    return stageH;
+  _applyActiveTurnStage() {
+    return 0;
   },
 
   _clearScrollTimers() {
@@ -2061,6 +2038,7 @@ const ChatUI = {
   },
 
   _markUserManualScrollUp() {
+    this.isAutoScrollEnabled = false;
     this._userScrolledUp = true;
     this._pinnedTurn = null;
     this._clearScrollTimers();
@@ -2069,15 +2047,18 @@ const ChatUI = {
   _attachFeedScrollWatcher() {
     const feed = document.getElementById('chat-feed');
     if (!feed) return;
-    let pointerActive = false;
     let touchStartY = 0;
     let lastScrollTop = feed.scrollTop;
-    let scrollRafId = 0;
 
     feed.addEventListener('touchstart', (ev) => {
-      pointerActive = true;
+      this._isUserTouchingFeed = true;
+      this._clearScrollTimers();
       if (ev.touches && ev.touches.length > 0) {
         touchStartY = ev.touches[0].clientY;
+      }
+      const dist = feed.scrollHeight - feed.scrollTop - feed.clientHeight;
+      if (dist > 40) {
+        this._markUserManualScrollUp();
       }
       const bub = ev.target && ev.target.closest ? ev.target.closest('.user-bubble.editable[data-msg-idx]') : null;
       if (bub) {
@@ -2090,99 +2071,64 @@ const ChatUI = {
       this._cancelBubbleHold();
       if (ev.touches && ev.touches.length > 0) {
         const dy = ev.touches[0].clientY - touchStartY;
-        // Dragging finger downward scrolls content UP to older messages -> immediately disable all auto-scroll!
-        if (dy > 8) {
+        if (dy > 4) {
           this._markUserManualScrollUp();
         }
       }
     }, { passive: true });
 
     const endTouch = () => {
+      this._isUserTouchingFeed = false;
       this._cancelBubbleHold();
     };
     feed.addEventListener('touchend', endTouch, { passive: true });
     feed.addEventListener('touchcancel', endTouch, { passive: true });
 
     feed.addEventListener('wheel', (ev) => {
-      pointerActive = true;
       if (ev.deltaY < 0) {
         this._markUserManualScrollUp();
       }
     }, { passive: true });
 
     feed.addEventListener('scroll', () => {
-      if (scrollRafId) return;
-      scrollRafId = requestAnimationFrame(() => {
-        scrollRafId = 0;
-        const curTop = feed.scrollTop;
-        const distFromBottom = feed.scrollHeight - curTop - feed.clientHeight;
-        const scrollingUp = curTop < lastScrollTop - 2;
-        const scrollingDown = curTop > lastScrollTop + 2;
-        lastScrollTop = curTop;
+      // NEVER mutate scrollTop inside onScroll — only observe user scroll state!
+      const curTop = feed.scrollTop;
+      const distFromBottom = feed.scrollHeight - curTop - feed.clientHeight;
+      const movedUp = curTop < lastScrollTop - 2;
+      lastScrollTop = curTop;
 
-        if (scrollingUp && distFromBottom > 36) {
-          this._markUserManualScrollUp();
-        } else if (pointerActive && distFromBottom > 72 && (Date.now() - (this._lastScrollLockTs || 0) > 120)) {
-          this._markUserManualScrollUp();
-        } else if (distFromBottom <= 28 && (scrollingDown || !this._userScrolledUp)) {
-          this._userScrolledUp = false;
-        }
-      });
+      if (movedUp || distFromBottom > 40) {
+        this.isAutoScrollEnabled = false;
+        this._userScrolledUp = true;
+        this._clearScrollTimers();
+      } else if (distFromBottom <= 20 && !this._isUserTouchingFeed) {
+        this.isAutoScrollEnabled = true;
+        this._userScrolledUp = false;
+      }
     }, { passive: true });
-
-    if (!this._vvBound && typeof window !== 'undefined' && window.visualViewport) {
-      this._vvBound = true;
-      window.visualViewport.addEventListener('resize', () => {
-        // Never snap scroll when user is manually reading older messages or when idle!
-        if (this.isGenerating && !this._userScrolledUp) {
-          this._scrollFeedNow(this._lastSentUserMsgId, Boolean(this._pinnedTurn));
-        }
-      });
-    }
   },
 
-  _scrollFeedNow(anchorUserMsgId = null, preferUserTopIfTall = false, allowWhenScrolledUp = false) {
-    if (this._userScrolledUp && !allowWhenScrolledUp) return;
+  _scrollFeedNow(anchorUserMsgId = null, preferUserTopIfTall = false, allowOneTime = false) {
+    if (this._isUserTouchingFeed) return;
+    if ((!this.isAutoScrollEnabled || this._userScrolledUp) && !allowOneTime) return;
     const feed = document.getElementById('chat-feed');
     if (!feed) return;
-    const targetUserId = anchorUserMsgId || (this._pinnedTurn && this._pinnedTurn.userMsgId) || null;
-    if (preferUserTopIfTall && targetUserId && this.isGenerating) {
-      const userEl = document.getElementById(`msg-row-${targetUserId}`);
-      if (userEl) {
-        if (this._pinnedTurn && this._pinnedTurn.userMsgId === targetUserId) {
-          this._applyActiveTurnStage(targetUserId);
-        }
-        const feedH = feed.clientHeight || 0;
-        const userTop = Math.max(0, userEl.offsetTop - 10);
-        const userH = userEl.offsetHeight || 0;
-        if (feedH > 220 && userH > feedH - 160) {
-          feed.scrollTop = Math.max(0, (userEl.offsetTop + userH) - (feedH - 160));
-        } else {
-          feed.scrollTop = userTop;
-        }
-        return;
-      }
-    }
     feed.scrollTop = feed.scrollHeight;
   },
 
   _applyPostRenderScroll(opts = {}) {
     this._clearScrollTimers();
-    const anchorId = opts.anchorUserMsgId || this._lastSentUserMsgId || null;
-    const preferTop = Boolean(opts.preferUserTopIfTall);
-    if (this._userScrolledUp && !opts.force) return;
+    if (this._isUserTouchingFeed) return;
+    if ((!this.isAutoScrollEnabled || this._userScrolledUp) && !opts.force) return;
     this._lastScrollLockTs = Date.now();
-    this._scrollFeedNow(anchorId, preferTop, Boolean(opts.force));
-    // Delayed reflow anchors MUST respect manual scroll-up immediately (NEVER use opts.force here!)
+    // Strictly ONE-TIME scroll to bottom — zero delayed 120ms/320ms snap-back timers!
+    this._scrollFeedNow(null, false, Boolean(opts.force));
     requestAnimationFrame(() => {
-      if (!this._userScrolledUp) this._scrollFeedNow(anchorId, preferTop);
+      if (!this._isUserTouchingFeed && this.isAutoScrollEnabled && !this._userScrolledUp) {
+        const feed = document.getElementById('chat-feed');
+        if (feed) feed.scrollTop = feed.scrollHeight;
+      }
     });
-    this._scrollTimers.push(setTimeout(() => {
-      if (!this._userScrolledUp) this._scrollFeedNow(anchorId, preferTop);
-    }, 120));
-    this._scrollTimers.push(setTimeout(() => {
-      if (!this._userScrolledUp) this._scrollFeedNow(anchorId, preferTop);
-    }, 320));
   },
 
   _renderMessage(m, idx) {
@@ -2500,19 +2446,7 @@ const ChatUI = {
       if (bodyEl) {
         ChatUI._paintStreamBlocks(bodyEl, txt);
       }
-      if (!ChatUI._userScrolledUp) {
-        const feed = document.getElementById('chat-feed');
-        if (feed && bodyEl && ChatUI._pinnedTurn) {
-          const feedRect = feed.getBoundingClientRect();
-          const bodyRect = bodyEl.getBoundingClientRect();
-          const overflow = bodyRect.bottom - (feedRect.bottom - 30);
-          if (overflow > 0) {
-            feed.scrollTop += overflow + 8;
-          }
-        } else if (feed) {
-          feed.scrollTop = feed.scrollHeight;
-        }
-      }
+      // Never forcibly pull scroll down during streaming — user scrolls freely!
       if (typeof onPaintCb === 'function') onPaintCb(txt);
     };
 
@@ -2662,20 +2596,8 @@ const ChatUI = {
       this._hydrateChatMedia();
       this.syncSendButton();
 
-      // Strictly respect manual scroll-up: never snap back down if user scrolled up!
-      if (this._userScrolledUp) {
-        feed.scrollTop = Math.min(prevScrollTop, Math.max(0, feed.scrollHeight - feed.clientHeight));
-      } else {
-        const endEl = freshRow.querySelector('.ai-actions') || freshRow.lastElementChild;
-        if (endEl) {
-          const feedRect = feed.getBoundingClientRect();
-          const endRect = endEl.getBoundingClientRect();
-          const overflow = endRect.bottom - (feedRect.bottom - 14);
-          if (overflow > 0) {
-            feed.scrollTop = feed.scrollTop + overflow + 10;
-          }
-        }
-      }
+      // Preserve exact scroll position on stream completion (zero jump / zero snap-back!)
+      feed.scrollTop = Math.min(prevScrollTop, Math.max(0, feed.scrollHeight - feed.clientHeight));
       return true;
     } catch (_) {
       return false;
@@ -2886,9 +2808,7 @@ ${prevText}` }] }],
     if (textEl && textEl.textContent !== headline) {
       const wasEmpty = !textEl.textContent;
       textEl.textContent = headline;
-      if (wasEmpty && !this._userScrolledUp) {
-        this._scrollFeedNow(this._lastSentUserMsgId, Boolean(this._pinnedTurn));
-      }
+      // Never snap scroll on live thought update
     }
   },
 
@@ -5305,7 +5225,11 @@ ${recentTurns}`;
     const hadPendingAtts = this.pendingAttachments.length > 0;
     const userMsgId = Store.uid('m');
     this._lastSentUserMsgId = userMsgId;
+    this.isAutoScrollEnabled = true;
     this._userScrolledUp = false;
+    this._isUserTouchingFeed = false;
+    this._pinnedTurn = null;
+    this._clearScrollTimers();
     const userMsgObj = {
       id: userMsgId,
       role: 'user',
@@ -5317,6 +5241,7 @@ ${recentTurns}`;
     chat.updatedAt = Date.now();
     this.pendingAttachments = [];
     this.isGenerating = true;
+    this.abortController = new AbortController();
     if (!this.isTempChat) Store.save();
     this.renderSidebarChats();
 
@@ -5332,6 +5257,8 @@ ${recentTurns}`;
     );
     if (canAppendUserInPlace) {
       this._clearTurnStages(existingFeed);
+      const staleTemp = document.getElementById('temp-gen-row');
+      if (staleTemp) staleTemp.remove();
       const userIdx = chat.messages.length - 1;
       existingFeed.insertAdjacentHTML('beforeend', this._renderMessage(userMsgObj, userIdx) + `
         <div class="msg-row-ai is-streaming" id="temp-gen-row">
@@ -5342,14 +5269,11 @@ ${recentTurns}`;
         </div>`);
       App.refreshIcons();
       this._syncUserBubbleShapes(existingFeed);
-      this._setSendButtonGenerating(false);
-      this._applyActiveTurnStage(userMsgId, document.getElementById('temp-gen-row'));
-      this._applyPostRenderScroll({ anchorUserMsgId: userMsgId, preferUserTopIfTall: true, force: true });
+      this._setSendButtonGenerating(true);
+      this._applyPostRenderScroll({ force: true });
     } else {
-      this._pinnedTurn = { chatId: chat.id, userMsgId, aiMsgId: null, minHeightPx: 0 };
       this.render();
-      this._applyActiveTurnStage(userMsgId);
-      this._applyPostRenderScroll({ anchorUserMsgId: userMsgId, preferUserTopIfTall: true, force: true });
+      this._applyPostRenderScroll({ force: true });
     }
 
     try {
@@ -5638,11 +5562,18 @@ Supported types: "bar", "line", "pie", "doughnut". Keep labels concise and numbe
           text: '',
           modelLabel: activeLabel,
           autoPersona: detectedPersona ? { id: detectedPersona.id, icon: detectedPersona.icon, label: detectedPersona.label } : null,
+          isStreaming: true,
+          isComplete: false,
           ts: Date.now()
         };
+        if (this.abortController && this.abortController.signal && this.abortController.signal.aborted) {
+          const ab = new Error('Aborted');
+          ab.name = 'AbortError';
+          throw ab;
+        }
         chat.messages.push(aiMsg);
         this.streamingMsgId = aiMsg.id;
-        this.abortController = new AbortController();
+        if (!this.abortController) this.abortController = new AbortController();
         this._liveThoughtHeadline = '';
 
         // Upgrade #temp-gen-row IN-PLACE so the 3 dancing dots keep animating seamlessly with ZERO feed wipe!
@@ -6018,18 +5949,24 @@ Supported types: "bar", "line", "pie", "doughnut". Keep labels concise and numbe
         }
       }
 
+      const strayTemp = document.getElementById('temp-gen-row');
+      if (strayTemp) strayTemp.remove();
+
       if (!updatedInPlace) {
         const feedBefore = document.getElementById('chat-feed');
         const savedScrollTop = feedBefore ? feedBefore.scrollTop : 0;
-        const wasScrolledUp = this._userScrolledUp;
+        const prevAuto = this.isAutoScrollEnabled;
+        const prevUp = this._userScrolledUp;
+        this._userScrolledUp = true;
+        this.isAutoScrollEnabled = false;
         this.render();
         this._clearTurnStages();
-        if (wasScrolledUp) {
-          const feedAfter = document.getElementById('chat-feed');
-          if (feedAfter) feedAfter.scrollTop = Math.min(savedScrollTop, Math.max(0, feedAfter.scrollHeight - feedAfter.clientHeight));
-        } else {
-          this._applyPostRenderScroll({ anchorUserMsgId: userMsgId, preferUserTopIfTall: false, force: false });
+        const feedAfter = document.getElementById('chat-feed');
+        if (feedAfter) {
+          feedAfter.scrollTop = Math.min(savedScrollTop, Math.max(0, feedAfter.scrollHeight - feedAfter.clientHeight));
         }
+        this.isAutoScrollEnabled = prevAuto;
+        this._userScrolledUp = prevUp;
       }
       this.syncSendButton();
     }
@@ -6048,6 +5985,12 @@ Supported types: "bar", "line", "pie", "doughnut". Keep labels concise and numbe
     }
     if (this.abortController) {
       try { this.abortController.abort(); } catch (_) {}
+    } else if (this.isGenerating) {
+      this.isGenerating = false;
+      this.streamingMsgId = null;
+      const stray = document.getElementById('temp-gen-row');
+      if (stray) stray.remove();
+      this.syncSendButton();
     }
   }
 };

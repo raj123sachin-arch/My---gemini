@@ -2744,6 +2744,40 @@ ${savedSummary}`
     };
   },
 
+  async _fetchWithTimeout(url, options = {}, timeoutMs = 45000) {
+    const extSignal = options && options.signal ? options.signal : null;
+    if (extSignal && extSignal.aborted) {
+      const ab = new Error('Aborted');
+      ab.name = 'AbortError';
+      throw ab;
+    }
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    if (!ctrl) return fetch(url, options);
+    let timedOut = false;
+    const onExtAbort = () => { try { ctrl.abort(); } catch (_) {} };
+    if (extSignal) extSignal.addEventListener('abort', onExtAbort, { once: true });
+    const tid = setTimeout(() => {
+      timedOut = true;
+      try { ctrl.abort(); } catch (_) {}
+    }, timeoutMs);
+    try {
+      const opts = { ...options, signal: ctrl.signal };
+      return await fetch(url, opts);
+    } catch (err) {
+      if (timedOut) {
+        const te = new Error('Server response timed out (45s). कृपया पुन्हा प्रयत्न कर.');
+        te.name = 'StreamTimeout';
+        throw te;
+      }
+      throw err;
+    } finally {
+      clearTimeout(tid);
+      if (extSignal) {
+        try { extSignal.removeEventListener('abort', onExtAbort); } catch (_) {}
+      }
+    }
+  },
+
   async _readChunkWithTimeout(reader, timeoutMs = 45000) {
     let timerId = null;
     try {
@@ -2802,12 +2836,12 @@ ${savedSummary}`
   },
 
   async _fetchCompatWithReasoningFallback(url, headers, bodyObj, signal = null) {
-    let res = await fetch(url, {
+    let res = await this._fetchWithTimeout(url, {
       method: 'POST',
       headers,
       body: JSON.stringify(bodyObj),
       ...(signal ? { signal } : {})
-    });
+    }, 45000);
     if (!res.ok && (res.status === 400 || res.status === 422) && 'reasoning_effort' in bodyObj) {
       const errPeek = await res.clone().text().catch(() => '');
       if (/reasoning_effort|extra_forbidden|unexpected|not supported|invalid/i.test(errPeek)) {
@@ -3324,7 +3358,7 @@ ${savedSummary}`
       }
     }
 
-    const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+    const res = await this._fetchWithTimeout('https://openrouter.ai/api/v1/chat/completions', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -3334,7 +3368,7 @@ ${savedSummary}`
       },
       body: JSON.stringify({ model, messages, temperature, stream: true }),
       signal
-    });
+    }, 45000);
 
     if (!res.ok) {
       let errMsg = `OpenRouter HTTP ${res.status}`;
@@ -3468,12 +3502,12 @@ ${savedSummary}`
         let payload = buildPayload();
 
         try {
-          let res = await fetch(url, {
+          let res = await this._fetchWithTimeout(url, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(payload),
             signal
-          });
+          }, 45000);
 
           if (!res.ok && res.status === 503 && !(signal && signal.aborted)) {
             await new Promise((r) => setTimeout(r, 1400));

@@ -7810,18 +7810,64 @@ html, body {
 }
 
 /* ============================================================================
-   v103 BUGFIX: ZERO SCROLL SNAP-BACK + CLEAN ACTION BAR & SPACER CONTAINMENT
+   v104 CRITICAL FIX: ZERO MESSAGE OVERLAP (flex-shrink: 0) + ZERO SCROLL SNAP
    ============================================================================ */
 .chat-feed {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 18px !important;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
   overflow-anchor: none !important;
   scroll-snap-type: none !important;
 }
 .msg-row-ai,
-.msg-row-user {
+.msg-row-user,
+.chat-load-older-wrap {
+  position: relative !important;
+  flex: 0 0 auto !important;
+  flex-shrink: 0 !important;
+  width: 100% !important;
+  height: auto !important;
+  min-height: auto !important;
+  max-height: none !important;
+  float: none !important;
+  margin-top: 0 !important;
+  margin-bottom: 0 !important;
+  transform: none !important;
   content-visibility: visible !important;
   contain-intrinsic-size: auto !important;
   contain: none !important;
 }
-.msg-row-ai:not(.is-streaming) {
-  min-height: 0 !important;
+.msg-row-user {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: flex-end !important;
+  gap: 6px !important;
+}
+.msg-row-ai {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 8px !important;
+}
+.user-bubble-wrap {
+  position: relative !important;
+  width: 100% !important;
+  display: flex !important;
+  justify-content: flex-end !important;
+  align-items: center !important;
+  gap: 6px !important;
+  float: none !important;
+}
+.user-bubble {
+  position: relative !important;
+  float: none !important;
+  height: auto !important;
+  max-height: none !important;
+}
+.ai-body {
+  position: relative !important;
+  width: 100% !important;
+  height: auto !important;
+  max-height: none !important;
 }
