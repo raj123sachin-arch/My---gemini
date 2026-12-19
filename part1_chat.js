@@ -406,9 +406,29 @@ const ChatUI = {
     }
   },
 
+  _stopOutlineSvg() {
+    return '<svg class="stop-outline-svg" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4.5" y="4.5" width="15" height="15" rx="3.5"/></svg>';
+  },
+
+  _syncUserBubbleShapes(scopeEl = null) {
+    const root = scopeEl || document.getElementById('chat-feed');
+    if (!root) return;
+    const bubbles = root.querySelectorAll('.user-bubble');
+    bubbles.forEach((b) => {
+      const txt = b.textContent || '';
+      const hasBreak = txt.includes('\n');
+      const h = b.offsetHeight || 0;
+      // 1-line bubble (17px * 1.52 ~ 26px + 20-24px padding = 46-50px); 2-line is ~72px+
+      const isSingle = !hasBreak && (h > 0 ? h <= 56 : txt.trim().length <= 28);
+      b.classList.toggle('is-single-line', isSingle);
+    });
+  },
+
   syncSendButton() {
     const btn = document.getElementById('btn-send');
     if (!btn || this.isGenerating) return;
+    const micBtn = document.getElementById('btn-mic');
+    if (micBtn) micBtn.classList.remove('is-hidden');
     const inp = document.getElementById('chat-input');
     const typedText = (inp && inp.value || '').trim();
     const magicBtn = document.getElementById('btn-magic-enhance');
@@ -444,17 +464,15 @@ const ChatUI = {
 
   _setSendButtonGenerating(canStop = false) {
     const btn = document.getElementById('btn-send');
+    const micBtn = document.getElementById('btn-mic');
+    const magicBtn = document.getElementById('btn-magic-enhance');
+    if (micBtn) micBtn.classList.add('is-hidden');
+    if (magicBtn) magicBtn.classList.add('is-hidden');
     if (!btn) return;
-    const isToolCard = ['canvas', 'research', 'guided', 'video', 'music'].includes(this.activeToolMode);
     btn.dataset.mode = 'stop';
     btn.title = 'Stop';
-    if (isToolCard) {
-      btn.className = canStop ? 'prompt-send-btn stopping' : 'prompt-send-btn muted';
-    } else {
-      btn.className = canStop ? 'prompt-send-btn stopping' : 'prompt-send-btn muted';
-    }
-    btn.innerHTML = `<i data-lucide="${canStop ? 'square' : 'loader-2'}"></i>`;
-    App.refreshIcons();
+    btn.className = 'prompt-send-btn stopping';
+    btn.innerHTML = this._stopOutlineSvg();
   },
 
   toggleResearchSources() {
@@ -1823,11 +1841,11 @@ const ChatUI = {
 
     const primaryIsSend = this.pendingAttachments.length > 0;
     const primaryBtnClass = this.isGenerating
-      ? (this.abortController ? 'stopping' : 'muted')
+      ? 'stopping'
       : (primaryIsSend ? '' : 'live-idle');
-    const primaryBtnIcon = this.isGenerating
-      ? (this.abortController ? 'square' : 'loader-2')
-      : (primaryIsSend ? 'arrow-up' : 'audio-lines');
+    const primaryBtnContent = this.isGenerating
+      ? this._stopOutlineSvg()
+      : `<i data-lucide="${primaryIsSend ? 'arrow-up' : 'audio-lines'}"></i>`;
     const primaryBtnMode = this.isGenerating ? 'stop' : (primaryIsSend ? 'send' : 'live');
     const primaryBtnTitle = this.isGenerating
       ? 'Stop'
@@ -1891,9 +1909,9 @@ const ChatUI = {
           const whiteXSvg = `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.7" stroke-linecap="round" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>`;
           const gIconSvg = `<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.24 10.285V14.4h6.806c-.275 1.765-2.056 5.174-6.806 5.174-4.095 0-7.439-3.389-7.439-7.574s3.345-7.574 7.439-7.574c2.33 0 3.891.989 4.785 1.849l3.254-3.138C18.189 1.186 15.479 0 12.24 0c-6.635 0-12 5.365-12 12s5.365 12 12 12c6.926 0 11.52-4.869 11.52-11.726 0-.788-.085-1.39-.189-1.989H12.24z"/></svg>`;
           const toolSendClass = this.isGenerating
-            ? (this.abortController ? 'stopping' : 'muted')
+            ? 'stopping'
             : (primaryIsSend ? 'tool-send-active' : 'tool-send-idle');
-          const toolSendIcon = this.isGenerating ? (this.abortController ? 'square' : 'loader-2') : 'arrow-up';
+          const toolSendContent = this.isGenerating ? this._stopOutlineSvg() : '<i data-lucide="arrow-up"></i>';
           const researchBottom = this.activeToolMode === 'research'
             ? `<div class="img-comp-bottom-pills">
                  <button type="button" class="img-param-pill ${this._researchSourcesOn ? 'sources-on' : ''}" onclick="ChatUI.toggleResearchSources()">
@@ -1946,9 +1964,9 @@ const ChatUI = {
               <div class="img-comp-controls">
                 <button type="button" class="icon-btn prompt-plus-btn" title="Add tools &amp; files" onclick="ChatUI.openToolsSheet()"><i data-lucide="plus"></i></button>
                 <div class="img-comp-right-btns">
-                  <button type="button" class="icon-btn sm mic-btn ${this.isRecording ? 'recording' : ''}" id="btn-mic" title="Voice input" onclick="ChatUI.toggleVoiceInput()"><i data-lucide="mic"></i></button>
+                  <button type="button" class="icon-btn sm mic-btn ${this.isRecording ? 'recording' : ''} ${this.isGenerating ? 'is-hidden' : ''}" id="btn-mic" title="Voice input" onclick="ChatUI.toggleVoiceInput()"><i data-lucide="mic"></i></button>
                   <button type="button" class="prompt-send-btn ${toolSendClass}" id="btn-send" data-mode="${this.isGenerating ? 'stop' : 'send'}" title="${this.isGenerating ? 'Stop' : 'Send'}" onclick="ChatUI.handlePrimaryAction()">
-                    <i data-lucide="${toolSendIcon}"></i>
+                    ${toolSendContent}
                   </button>
                 </div>
               </div>
@@ -1960,11 +1978,13 @@ const ChatUI = {
           <div class="prompt-pill-row">
             <button type="button" class="icon-btn prompt-plus-btn" title="Add tools &amp; files" onclick="ChatUI.openToolsSheet()"><i data-lucide="plus"></i></button>
             <textarea id="chat-input" class="prompt-textarea" rows="1" lang="mr" autocomplete="on" autocorrect="on" autocapitalize="sentences" spellcheck="true" enterkeyhint="enter" placeholder="Ask Lavanya" oninput="ChatUI.autoGrow(this)" onkeydown="ChatUI.handleKeydown(event)"></textarea>
-            <button type="button" class="icon-btn sm magic-enhance-btn is-hidden" id="btn-magic-enhance" title="Magic Prompt Enhancer" onclick="ProTools.enhancePrompt()"><i data-lucide="sparkles"></i></button>
-            <button type="button" class="icon-btn sm mic-btn ${this.isRecording ? 'recording' : ''}" id="btn-mic" title="Voice input" onclick="ChatUI.toggleVoiceInput()"><i data-lucide="mic"></i></button>
-            <button type="button" class="prompt-send-btn ${primaryBtnClass}" id="btn-send" data-mode="${primaryBtnMode}" title="${primaryBtnTitle}" onclick="ChatUI.handlePrimaryAction()">
-              <i data-lucide="${primaryBtnIcon}"></i>
-            </button>
+            <div class="prompt-pill-actions">
+              <button type="button" class="icon-btn sm magic-enhance-btn is-hidden" id="btn-magic-enhance" title="Magic Prompt Enhancer" onclick="ProTools.enhancePrompt()"><i data-lucide="sparkles"></i></button>
+              <button type="button" class="icon-btn sm mic-btn ${this.isRecording ? 'recording' : ''} ${this.isGenerating ? 'is-hidden' : ''}" id="btn-mic" title="Voice input" onclick="ChatUI.toggleVoiceInput()"><i data-lucide="mic"></i></button>
+              <button type="button" class="prompt-send-btn ${primaryBtnClass}" id="btn-send" data-mode="${primaryBtnMode}" title="${primaryBtnTitle}" onclick="ChatUI.handlePrimaryAction()">
+                ${primaryBtnContent}
+              </button>
+            </div>
           </div>
         </div>`}
       </div>
@@ -1976,6 +1996,9 @@ const ChatUI = {
       this._ensureLavanyaSymbol();
     }
     this._attachFeedScrollWatcher();
+    if (!isHome) {
+      this._syncUserBubbleShapes();
+    }
     if (!isHome && this.editingMsgIdx === null) {
       this._applyPostRenderScroll();
     }
@@ -2160,7 +2183,7 @@ const ChatUI = {
               <button type="button" class="user-bubble-edit-trigger" title="Copy or Edit" onclick="ChatUI.openUserMsgMenu(${idx}, this, event)">
                 <i data-lucide="pencil"></i>
               </button>
-              <div class="user-bubble editable" data-msg-idx="${idx}" title="Hold to Copy or Edit" oncontextmenu="ChatUI.openUserMsgMenu(${idx}, this, event)">${MD.escapeHtml(m.text)}</div>
+              <div class="user-bubble editable ${(!String(m.text || '').includes('\n') && String(m.text || '').trim().length <= 28) ? 'is-single-line' : ''}" data-msg-idx="${idx}" title="Hold to Copy or Edit" oncontextmenu="ChatUI.openUserMsgMenu(${idx}, this, event)">${MD.escapeHtml(m.text)}</div>
             </div>
           ` : ''}
         </div>
@@ -2238,7 +2261,7 @@ const ChatUI = {
     const bodyContent = hasCouncilGroup
       ? ProTools.renderCouncilGroupHtml(m.councilGroup, idx, isStreamingThis)
       : (isStreamingThis
-          ? (m.text ? `${this._renderStreamingHtml(m.text)}<span class="stream-cursor"></span>` : '')
+          ? (m.text ? `${this._renderStreamingHtml(m.text)}` : '')
           : `${toolBadgesHtml}${toolCardsHtml}${MD.render(m.text || '')}${imgHtml}${videoHtml}${audioHtml}`);
 
     const fb = m.feedback || null;
@@ -2377,9 +2400,9 @@ const ChatUI = {
     // Active block: avoid expensive highlight/full-doc re-render; render only trailing block
     const isUnclosedFence = ((active.match(/```/g) || []).length % 2) === 1;
     if (isUnclosedFence) {
-      activeWrap.innerHTML = `<pre class="stream-raw-code"><code>${MD.escapeHtml(active)}</code></pre><span class="stream-cursor"></span>`;
+      activeWrap.innerHTML = `<pre class="stream-raw-code"><code>${MD.escapeHtml(active)}</code></pre>`;
     } else {
-      activeWrap.innerHTML = `${this._renderStreamingHtml(active)}<span class="stream-cursor"></span>`;
+      activeWrap.innerHTML = `${this._renderStreamingHtml(active)}`;
     }
   },
 
@@ -2718,7 +2741,7 @@ ${prevText}` }] }],
           targetMsg.text = partial;
           if (partial && partial.trim()) this._clearLiveThought(targetMsg.id);
           const el = document.getElementById(`stream-body-${targetMsg.id}`);
-          if (el) el.innerHTML = `${this._renderStreamingHtml(partial)}<span class="stream-cursor"></span>`;
+          if (el) el.innerHTML = `${this._renderStreamingHtml(partial)}`;
         },
         onThought: (th) => {
           this._paintLiveThought(targetMsg.id, th);
@@ -3238,13 +3261,33 @@ ${prevText}` }] }],
 
   autoGrow(el) {
     if (!el) return;
-    el.style.height = 'auto';
-    const nextH = Math.min(el.scrollHeight, 160);
-    el.style.height = nextH + 'px';
+    const val = el.value || '';
     const cap = el.closest && el.closest('.prompt-capsule.single-line-pill');
+    el.style.height = 'auto';
+    let nextH = Math.min(el.scrollHeight, 168);
+
     if (cap) {
-      cap.classList.toggle('is-multiline', nextH > 50 || (el.value || '').includes('\n'));
+      const wasMulti = cap.classList.contains('is-multiline');
+      if (!wasMulti) {
+        // Switch from Single-line Pill to Two-Row Full-Width as soon as text wraps to 2+ lines
+        if (nextH > 50 || val.includes('\n')) {
+          cap.classList.add('is-multiline');
+          // Re-measure height at the new full width so the box fits snugly with zero extra gap
+          el.style.height = 'auto';
+          nextH = Math.min(el.scrollHeight, 168);
+        }
+      } else {
+        // Stay in Two-Row until input is cleared or clearly short enough for single-line (zero ping-pong flicker!)
+        const shouldCollapse = val.trim().length === 0 || (!val.includes('\n') && val.length <= 16 && nextH <= 48);
+        if (shouldCollapse) {
+          cap.classList.remove('is-multiline');
+          el.style.height = 'auto';
+          nextH = Math.min(el.scrollHeight, 168);
+        }
+      }
     }
+
+    el.style.height = nextH + 'px';
     this.syncSendButton();
     if (typeof ConnectorsUI !== 'undefined' && el && el.id === 'chat-input') {
       ConnectorsUI.updateAtMentionMenu(el);
@@ -5227,6 +5270,7 @@ ${recentTurns}`;
           </div>
         </div>`);
       App.refreshIcons();
+      this._syncUserBubbleShapes(existingFeed);
       this._setSendButtonGenerating(false);
       this._applyActiveTurnStage(userMsgId, document.getElementById('temp-gen-row'));
       this._applyPostRenderScroll({ anchorUserMsgId: userMsgId, preferUserTopIfTall: true, force: true });

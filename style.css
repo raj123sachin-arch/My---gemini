@@ -7702,3 +7702,109 @@ html, body {
 .gem-acc-avatar {
   border: none !important;
 }
+
+/* ============================================================================
+   v102: CALM STREAMING, MINIMAL STOP BUTTON, ADAPTIVE 2-ROW INPUT & PILL BUBBLE
+   ============================================================================ */
+
+/* 1. Minimal Outline Rounded-Square Stop Button & Clean Hidden Mic during Streaming */
+.prompt-send-btn.stopping {
+  background: transparent !important;
+  color: #eff1f4 !important;
+  border: none !important;
+  box-shadow: none !important;
+  transition: opacity 0.14s ease, transform 0.12s ease;
+}
+.prompt-send-btn.stopping:active {
+  opacity: 0.72;
+  transform: scale(0.92);
+}
+[data-theme="light"] .prompt-send-btn.stopping {
+  background: transparent !important;
+  color: #1f2937 !important;
+}
+.prompt-send-btn.stopping .stop-outline-svg {
+  width: 21px;
+  height: 21px;
+  display: block;
+}
+.mic-btn.is-hidden {
+  display: none !important;
+}
+
+/* 2. Soft Opacity Fade-in for Streaming Words & Settled Lines (Zero Blinking Cursor!) */
+.stream-cursor {
+  display: none !important;
+}
+.stream-word-in {
+  animation: lavanyaSoftWordFade 0.22s ease-out both !important;
+}
+.stream-block-frozen {
+  animation: lavanyaSoftBlockFade 0.24s ease-out both;
+}
+@keyframes lavanyaSoftWordFade {
+  from { opacity: 0.28; }
+  to { opacity: 1; }
+}
+@keyframes lavanyaSoftBlockFade {
+  from { opacity: 0.72; }
+  to { opacity: 1; }
+}
+
+/* 3. Adaptive Single-Line Pill -> Full-Width Two-Row Layout (Zero Focus/IME Loss!) */
+.prompt-pill-row {
+  width: 100%;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 4px;
+}
+.prompt-pill-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+/* Multi-line or Attachments Active -> Automatically morph into Two-Row Full-Width Layout */
+#view-chat .prompt-capsule.single-line-pill.is-multiline,
+#view-chat .prompt-capsule.single-line-pill.has-attachments {
+  border-radius: 26px !important;
+  padding: 10px 10px 8px 14px !important;
+}
+#view-chat .prompt-capsule.single-line-pill.is-multiline .prompt-pill-row,
+#view-chat .prompt-capsule.single-line-pill.has-attachments .prompt-pill-row {
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  row-gap: 6px;
+}
+#view-chat .prompt-capsule.single-line-pill.is-multiline .prompt-textarea,
+#view-chat .prompt-capsule.single-line-pill.has-attachments .prompt-textarea {
+  order: 0;
+  flex: 1 0 100% !important;
+  width: 100% !important;
+  min-height: 32px !important;
+  padding: 2px 2px 4px !important;
+}
+#view-chat .prompt-capsule.single-line-pill.is-multiline .prompt-plus-btn,
+#view-chat .prompt-capsule.single-line-pill.has-attachments .prompt-plus-btn {
+  order: 1;
+  margin-left: -6px;
+}
+#view-chat .prompt-capsule.single-line-pill.is-multiline .prompt-pill-actions,
+#view-chat .prompt-capsule.single-line-pill.has-attachments .prompt-pill-actions {
+  order: 2;
+  margin-left: auto;
+  gap: 4px;
+}
+
+/* 4. User Message Bubble: Full Pill Radius for Single-Line, Soft Rounded for Multi-Line */
+.user-bubble {
+  border-radius: 24px !important;
+  padding: 11px 18px;
+}
+.user-bubble.is-single-line {
+  border-radius: 999px !important;
+  padding: 10px 18px;
+}

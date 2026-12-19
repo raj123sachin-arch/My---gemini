@@ -6684,14 +6684,16 @@ const App = {
       style.id = 'core-or-styles';
       style.textContent = `
         #chat-feed, .chat-feed, #chat-messages, .chat-messages, .messages-container { padding-top: 10px !important; }
-        .stream-cursor {
-          display: inline-block; width: 7px; height: 15px; margin-left: 3px;
-          vertical-align: text-bottom; border-radius: 2px;
-          background: var(--accent, #8ab4f8);
-          animation: streamBlink 0.85s steps(2, start) infinite;
+        .prompt-send-btn.stopping {
+          background: transparent !important;
+          color: #eff1f4 !important;
+          border: none !important;
+          box-shadow: none !important;
         }
-        @keyframes streamBlink { 0%, 100% { opacity: 1; } 50% { opacity: 0.15; } }
-        .prompt-send-btn.stopping { background: #ea4335 !important; color: #fff !important; }
+        [data-theme="light"] .prompt-send-btn.stopping {
+          background: transparent !important;
+          color: #1f2937 !important;
+        }
         .or-input {
           width: 100%; box-sizing: border-box; padding: 10px 12px; border-radius: 10px;
           border: 1px solid rgba(255,255,255,0.18); background: rgba(255,255,255,0.06);
