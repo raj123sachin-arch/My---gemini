@@ -6279,7 +6279,7 @@ const App = {
       if (!targetEl) return;
       const topBar = targetEl.querySelector('.top-bar');
       if (!topBar) return;
-      if (topBar.querySelector('[data-lucide="arrow-left"], .auto-back-btn')) return;
+      if (topBar.querySelector('button[onclick*="openSidebar"], [data-lucide="arrow-left"], .auto-back-btn')) return;
 
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -7671,13 +7671,111 @@ const App = {
     this.navigate('chat', null, { fromBack: true });
   },
 
-  openSheet(html) {
+  _bindBottomSheetGestures(sheet) {
+    if (!sheet || sheet._swipeBound) return;
+    sheet._swipeBound = true;
+    let startY = 0;
+    let startX = 0;
+    let startTs = 0;
+    let dragging = false;
+    let lockedHorizontal = false;
+    let lastDy = 0;
+
+    sheet.addEventListener('touchstart', (e) => {
+      if (!e.touches || e.touches.length !== 1) return;
+      const t = e.touches[0];
+      const onHandle = Boolean(e.target && e.target.closest && e.target.closest('.sheet-handle-bar'));
+      const scrollBody = sheet.querySelector('.sheet-scroll-body');
+      const atScrollTop = !scrollBody || scrollBody.scrollTop <= 2;
+      if (!onHandle && !atScrollTop) {
+        dragging = false;
+        return;
+      }
+      startY = t.clientY;
+      startX = t.clientX;
+      startTs = Date.now();
+      dragging = true;
+      lockedHorizontal = false;
+      lastDy = 0;
+    }, { passive: true });
+
+    sheet.addEventListener('touchmove', (e) => {
+      if (!dragging || !e.touches || e.touches.length !== 1) return;
+      const t = e.touches[0];
+      const dy = t.clientY - startY;
+      const dx = Math.abs(t.clientX - startX);
+      if (lastDy === 0 && dx > 12 && dx > Math.abs(dy)) {
+        lockedHorizontal = true;
+        dragging = false;
+        return;
+      }
+      if (lockedHorizontal) return;
+      if (dy <= 0) {
+        if (lastDy > 0) {
+          sheet.style.transform = '';
+          lastDy = 0;
+        }
+        return;
+      }
+      const scrollBody = sheet.querySelector('.sheet-scroll-body');
+      const onHandle = Boolean(e.target && e.target.closest && e.target.closest('.sheet-handle-bar'));
+      if (!onHandle && scrollBody && scrollBody.scrollTop > 2) {
+        dragging = false;
+        return;
+      }
+      if (e.cancelable) e.preventDefault();
+      lastDy = dy;
+      sheet.style.transition = 'none';
+      sheet.style.transform = `translate3d(0, ${Math.round(dy)}px, 0)`;
+      const bd = document.getElementById('sheet-backdrop');
+      if (bd) {
+        const alpha = Math.max(0.15, 1 - dy / 380);
+        bd.style.opacity = String(alpha);
+      }
+    }, { passive: false });
+
+    const finishDrag = () => {
+      if (!dragging) return;
+      dragging = false;
+      const dt = Math.max(1, Date.now() - startTs);
+      const velocity = lastDy / dt;
+      const bd = document.getElementById('sheet-backdrop');
+      if (lastDy >= 76 || (lastDy >= 32 && velocity > 0.42)) {
+        sheet.style.transition = 'transform 0.18s cubic-bezier(0.4, 0, 1, 1)';
+        sheet.style.transform = 'translate3d(0, 105%, 0)';
+        if (bd) bd.style.opacity = '0';
+        setTimeout(() => {
+          this.closeAllSheets();
+        }, 175);
+      } else {
+        sheet.style.transition = 'transform 0.2s cubic-bezier(0.22, 1, 0.36, 1)';
+        sheet.style.transform = '';
+        if (bd) bd.style.opacity = '';
+        setTimeout(() => { sheet.style.transition = ''; }, 210);
+      }
+      lastDy = 0;
+    };
+
+    sheet.addEventListener('touchend', finishDrag, { passive: true });
+    sheet.addEventListener('touchcancel', finishDrag, { passive: true });
+  },
+
+  openSheet(html, opts = {}) {
     const sheet = document.getElementById('bottom-sheet');
     const bd = document.getElementById('sheet-backdrop');
     if (sheet.classList.contains('hidden')) this._pushHistory('sheet');
-    sheet.innerHTML = `<div class="sheet-handle-bar"><div class="sheet-handle"></div></div><div class="sheet-scroll-body">${html}</div>`;
+    sheet.style.transform = '';
+    sheet.style.transition = '';
+    if (bd) bd.style.opacity = '';
+    sheet.classList.remove('is-account-sheet', 'no-handle');
+    if (opts && opts.hideHandle) sheet.classList.add('no-handle');
+    const handleHtml = (opts && opts.hideHandle)
+      ? ''
+      : '<div class="sheet-handle-bar" title="Swipe down or tap to close" onclick="App.closeAllSheets()"><div class="sheet-handle"></div></div>';
+    sheet.innerHTML = `${handleHtml}<div class="sheet-scroll-body">${html}</div>`;
     sheet.classList.remove('hidden');
     bd.classList.remove('hidden');
+    this._bindBottomSheetGestures(sheet);
     this.refreshIcons();
   },
 
@@ -7718,8 +7816,18 @@ const App = {
   },
 
   closeAllSheets() {
-    document.getElementById('bottom-sheet').classList.add('hidden');
-    document.getElementById('sheet-backdrop').classList.add('hidden');
+    const sheet = document.getElementById('bottom-sheet');
+    const bd = document.getElementById('sheet-backdrop');
+    if (sheet) {
+      sheet.classList.add('hidden');
+      sheet.classList.remove('is-account-sheet', 'no-handle');
+      sheet.style.transform = '';
+      sheet.style.transition = '';
+    }
+    if (bd) {
+      bd.classList.add('hidden');
+      bd.style.opacity = '';
+    }
     document.querySelectorAll('.dropdown-menu').forEach((m) => m.remove());
   },
 

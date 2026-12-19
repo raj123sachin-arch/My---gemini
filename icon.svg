@@ -1,11 +1,29 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="112" fill="#000000"/>
-  <defs>
-    <linearGradient id="g" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#4285F4"/>
-      <stop offset="50%" stop-color="#9B72CB"/>
-      <stop offset="100%" stop-color="#D96570"/>
-    </linearGradient>
-  </defs>
-  <path d="M256 64 C264 176 336 248 448 256 C336 264 264 336 256 448 C248 336 176 264 64 256 C176 248 248 176 256 64 Z" fill="url(#g)"/>
+  <rect width="512" height="512" rx="116" fill="#FFFFFF"/>
+  <g transform="translate(38 38) scale(1.703125)">
+    <defs>
+      <linearGradient id="lvCyanApp" x1="128" y1="16" x2="128" y2="134" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stop-color="#00E8FF"/>
+        <stop offset="55%" stop-color="#00A6F6"/>
+        <stop offset="100%" stop-color="#2252D8"/>
+      </linearGradient>
+      <linearGradient id="lvPurpApp" x1="128" y1="16" x2="128" y2="134" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stop-color="#D63AF9"/>
+        <stop offset="55%" stop-color="#9A3CE8"/>
+        <stop offset="100%" stop-color="#4A42D8"/>
+      </linearGradient>
+    </defs>
+    <g fill="url(#lvPurpApp)" fill-rule="evenodd" fill-opacity="0.88">
+      <path d="M 128 16 C 174 52 174 106 128 134 C 82 106 82 52 128 16 Z M 128 36 C 156 62 156 98 128 122 C 100 98 100 62 128 36 Z" transform="rotate(45 128 128)"/>
+      <path d="M 128 16 C 174 52 174 106 128 134 C 82 106 82 52 128 16 Z M 128 36 C 156 62 156 98 128 122 C 100 98 100 62 128 36 Z" transform="rotate(135 128 128)"/>
+      <path d="M 128 16 C 174 52 174 106 128 134 C 82 106 82 52 128 16 Z M 128 36 C 156 62 156 98 128 122 C 100 98 100 62 128 36 Z" transform="rotate(225 128 128)"/>
+      <path d="M 128 16 C 174 52 174 106 128 134 C 82 106 82 52 128 16 Z M 128 36 C 156 62 156 98 128 122 C 100 98 100 62 128 36 Z" transform="rotate(315 128 128)"/>
+    </g>
+    <g fill="url(#lvCyanApp)" fill-rule="evenodd" fill-opacity="0.90">
+      <path d="M 128 16 C 174 52 174 106 128 134 C 82 106 82 52 128 16 Z M 128 36 C 156 62 156 98 128 122 C 100 98 100 62 128 36 Z"/>
+      <path d="M 128 16 C 174 52 174 106 128 134 C 82 106 82 52 128 16 Z M 128 36 C 156 62 156 98 128 122 C 100 98 100 62 128 36 Z" transform="rotate(90 128 128)"/>
+      <path d="M 128 16 C 174 52 174 106 128 134 C 82 106 82 52 128 16 Z M 128 36 C 156 62 156 98 128 122 C 100 98 100 62 128 36 Z" transform="rotate(180 128 128)"/>
+      <path d="M 128 16 C 174 52 174 106 128 134 C 82 106 82 52 128 16 Z M 128 36 C 156 62 156 98 128 122 C 100 98 100 62 128 36 Z" transform="rotate(270 128 128)"/>
+    </g>
+  </g>
 </svg>

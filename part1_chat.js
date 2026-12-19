@@ -1524,6 +1524,8 @@ const ChatUI = {
   },
 
   _ensureLavanyaSymbol() {
+    const existingEl = document.getElementById('gem-hero-symbol');
+    if (existingEl && existingEl.tagName && existingEl.tagName.toLowerCase() === 'svg') return;
     if (this._lavanyaSymbolUrl) {
       const el = document.getElementById('gem-hero-symbol');
       if (el) {
@@ -1759,7 +1761,7 @@ const ChatUI = {
           <div class="gem-home-wrap">
             <div class="gem-hero">
               <div class="gem-brand-symbol-wrap" aria-hidden="true">
-                <img id="gem-hero-symbol" class="gem-brand-symbol ${this._lavanyaSymbolUrl ? 'ready' : ''}" src="${this._lavanyaSymbolUrl || './icon-192.png'}" alt="Lavanya AI">
+                <svg id="gem-hero-symbol" class="gem-brand-symbol gem-brand-svg ready" viewBox="0 0 256 256" fill="none" aria-hidden="true"><defs><linearGradient id="lvCyan0" x1="128" y1="16" x2="128" y2="134" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#00E8FF"/><stop offset="55%" stop-color="#00A6F6"/><stop offset="100%" stop-color="#2252D8"/></linearGradient><linearGradient id="lvPurp0" x1="128" y1="16" x2="128" y2="134" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#D63AF9"/><stop offset="55%" stop-color="#9A3CE8"/><stop offset="100%" stop-color="#4A42D8"/></linearGradient></defs><g fill="url(#lvPurp0)" fill-rule="evenodd" fill-opacity="0.86"><path d="M 128 16 C 174 52 174 106 128 134 C 82 106 82 52 128 16 Z M 128 36 C 156 62 156 98 128 122 C 100 98 100 62 128 36 Z" transform="rotate(45 128 128)"/><path d="M 128 16 C 174 52 174 106 128 134 C 82 106 82 52 128 16 Z M 128 36 C 156 62 156 98 128 122 C 100 98 100 62 128 36 Z" transform="rotate(135 128 128)"/><path d="M 128 16 C 174 52 174 106 128 134 C 82 106 82 52 128 16 Z M 128 36 C 156 62 156 98 128 122 C 100 98 100 62 128 36 Z" transform="rotate(225 128 128)"/><path d="M 128 16 C 174 52 174 106 128 134 C 82 106 82 52 128 16 Z M 128 36 C 156 62 156 98 128 122 C 100 98 100 62 128 36 Z" transform="rotate(315 128 128)"/></g><g fill="url(#lvCyan0)" fill-rule="evenodd" fill-opacity="0.88"><path d="M 128 16 C 174 52 174 106 128 134 C 82 106 82 52 128 16 Z M 128 36 C 156 62 156 98 128 122 C 100 98 100 62 128 36 Z"/><path d="M 128 16 C 174 52 174 106 128 134 C 82 106 82 52 128 16 Z M 128 36 C 156 62 156 98 128 122 C 100 98 100 62 128 36 Z" transform="rotate(90 128 128)"/><path d="M 128 16 C 174 52 174 106 128 134 C 82 106 82 52 128 16 Z M 128 36 C 156 62 156 98 128 122 C 100 98 100 62 128 36 Z" transform="rotate(180 128 128)"/><path d="M 128 16 C 174 52 174 106 128 134 C 82 106 82 52 128 16 Z M 128 36 C 156 62 156 98 128 122 C 100 98 100 62 128 36 Z" transform="rotate(270 128 128)"/></g></svg>
               </div>
               <h1 class="gem-greeting">${greet}</h1>
               ${noKeyPill}
@@ -3360,13 +3362,7 @@ ${prevText}` }] }],
           <i data-lucide="sliders-horizontal" style="width:16px;height:16px"></i>
         </button>
       </div>
-      <button type="button" class="md-item md-manage-row" onclick="App.closeAllSheets();App.navigate('settings','api_keys')">
-        <span class="md-item-ic"><i data-lucide="key-round"></i></span>
-        <div class="md-item-text">
-          <div class="md-item-title">Add / Manage API Keys</div>
-        </div>
-        <i data-lucide="chevron-right" class="md-check-icon sm md-muted-chev"></i>
-      </button>
+
     `;
 
     const pillEl = document.querySelector('#view-chat .model-pill') || document.querySelector('.model-pill');

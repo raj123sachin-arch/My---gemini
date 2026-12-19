@@ -420,12 +420,12 @@ const SettingsUI = {
     App.closeSidebar();
     App.openSheet(`
       <div class="gem-acc-sheet-wrap">
-        <div style="display:flex;justify-content:flex-end;margin:-4px 0 8px">
-          <button type="button" class="icon-btn sm" onclick="App.closeAllSheets()"><i data-lucide="x"></i></button>
+        <div style="display:flex;justify-content:flex-end;margin:6px 0 8px">
+          <button type="button" class="icon-btn sm" title="Close" onclick="App.closeAllSheets()"><i data-lucide="x"></i></button>
         </div>
         ${this._buildAccountCardHtml(true)}
       </div>
-    `);
+    `, { hideHandle: true });
     const bs = document.getElementById('bottom-sheet');
     if (bs) bs.classList.add('is-account-sheet');
   },

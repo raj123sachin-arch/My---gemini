@@ -7663,3 +7663,42 @@ html, body {
   background: #eef2f7 !important;
   border: none !important;
 }
+
+/* ============================================================================
+   v100 FINAL POLISH: VECTOR LOTUS HERO, SWIPE-DOWN SHEET, CALM AVATARS
+   ============================================================================ */
+.gem-brand-symbol-wrap {
+  width: 66px !important;
+  height: 66px !important;
+}
+.gem-brand-symbol.gem-brand-svg {
+  width: 62px !important;
+  height: 62px !important;
+  display: block;
+  opacity: 1 !important;
+  filter: none !important;
+}
+.sheet-handle-bar {
+  cursor: grab;
+  touch-action: none;
+  padding: 14px 0 10px !important;
+}
+.bottom-sheet.no-handle .sheet-scroll-body {
+  padding-top: 8px !important;
+}
+.bottom-sheet.no-handle .sheet-scroll-body::before {
+  display: none !important;
+}
+.calm-sidebar-avatar {
+  width: 34px !important;
+  height: 34px !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+.gem-acc-avatar-wrap {
+  background: transparent !important;
+  padding: 0 !important;
+}
+.gem-acc-avatar {
+  border: none !important;
+}
