@@ -1225,49 +1225,692 @@ const ChatUI = {
     this.render();
   },
 
-  _sidebarImgTemplateId: null,
-  _sidebarImgTab: 'create', // 'create' | 'animate'
-  _sidebarAnimTemplateId: null,
+  /* ==========================================================================
+     IMAGES STUDIO (v107 — Ground-Up Single-Row Snap Carousel + Dynamic Chips)
+     100% Preserves v106 Backend (Editable Models, 1:1/Standard, Paid Routing,
+     Async Video Polling, Zero Silent Auto-Retry, Library -> Media Local Save)
+     ========================================================================== */
+  _imsActiveTab: 'featured', // 'featured' | 'restyle' | 'design' | 'visualise' | 'creators' | 'animate'
+  _imsCardIdx: 0,
+  _imsCustomDetails: '',
+  _imsDetailsEditing: false,
+  _imsChipValues: {}, // { cardKey_slotKey: value }
+  _imsOpenDropdown: null, // { slotKey, title, options }
+  _imsShowControls: false,
   _imgStudioQuality: 'Standard', // 'Standard' | 'HD' | '2K'
-  _sidebarAnimFormat: 'MP4', // 'MP4' | 'GIF'
-  _sidebarShowControls: false,
-  _sidebarMediaJob: null, // { active, kind, status, startedAt, abortController }
-  _sidebarMediaResult: null, // { kind, id, mediaId, blobId, dataUrl, objectUrl, name, meta, isGifLoop, model, isPaid }
-  _sidebarMediaError: null, // { message, isBilling, kind, lastArgs }
+  _imsAnimFormat: 'MP4', // 'MP4' | 'GIF'
+  _sidebarMediaJob: null,
+  _sidebarMediaResult: null,
+  _sidebarMediaError: null,
+  _imsScrollRaf: 0,
 
-  SIDEBAR_IMAGE_TEMPLATES: [
-    { id: 'clay',       name: 'Clay',       thumbId: 'gothic-clay',   prompt: 'charming 3D handcrafted stop-motion clay figurine portrait, soft matte polymer clay texture, cozy warm studio lighting, miniature tactile details' },
-    { id: 'bento',      name: 'Bento',      thumbId: 'flat-lay',      prompt: 'whimsical miniature diorama inside a wooden Japanese bento box with sushi and tiny cozy details, macro tilt-shift photography' },
-    { id: 'bronze',     name: 'Bronze',     thumbId: 'mythic-fighter', prompt: 'heroic museum-grade ancient cast bronze bust statue with ornate engraved armor patina, dramatic warm gallery spotlight' },
-    { id: 'studio',     name: 'Studio',     thumbId: 'clean',         prompt: 'crisp editorial studio portrait on clean seamless grey backdrop, soft commercial key light, sharp 85mm photography' },
-    { id: 'sitcom',     name: 'Sitcom',     thumbId: 'technicolour',  prompt: '1990s retro TV sitcom kitchen set scene, vibrant nostalgic wardrobe, warm sitcom studio lights, 35mm television still' },
-    { id: 'paint',      name: 'Paint',      thumbId: 'oil-painting',  prompt: 'vibrant sunlit impressionist oil painting on textured canvas, rich expressive brushwork, golden outdoor daylight' },
-    { id: 'cinematic',  name: 'Cinematic',  thumbId: 'cinematic',     prompt: 'anamorphic widescreen movie still, moody teal and amber film color grade, shallow depth of field, 35mm grain' },
-    { id: 'steampunk',  name: 'Steampunk',  thumbId: 'steampunk',     prompt: 'Victorian steampunk portrait with polished brass goggles, copper clockwork gears, warm tungsten steam glow' },
-    { id: 'cyborg',     name: 'Cyborg',     thumbId: 'cyborg',        prompt: 'futuristic sci-fi cyborg artwork with sleek titanium plating and glowing cyan cybernetic accents' },
-    { id: 'sketch',     name: 'Sketch',     thumbId: 'sketch',        prompt: 'detailed hand-drawn graphite pencil and charcoal illustration on textured cream sketchbook paper' },
-    { id: 'retro',      name: 'Retro',      thumbId: 'old-cartoon',   prompt: 'classic 1930s vintage ink-and-paint cartoon illustration, warm cream backdrop, nostalgic cel-shaded charm' },
-    { id: 'monochrome', name: 'Monochrome', thumbId: 'monochrome',    prompt: 'timeless black and white silver-gelatin fine art portrait, deep contrast, Leica monochrome aesthetic' },
-    { id: 'surreal',    name: 'Surreal',    thumbId: 'surreal',       prompt: 'dreamlike surrealist fine art composition, floating clouds and poetic impossible architecture' },
-    { id: 'neon',       name: 'Neon',       thumbId: 'violet-edge',   prompt: 'bold dark neon portrait with electric violet and magenta rim light glow, sleek urban night vibe' }
+  IMS_TABS: [
+    { id: 'featured',  label: 'Featured' },
+    { id: 'restyle',   label: 'Restyle' },
+    { id: 'design',    label: 'Design' },
+    { id: 'visualise', label: 'Visualise' },
+    { id: 'creators',  label: 'By creators' },
+    { id: 'animate',   label: 'Animate' }
   ],
 
-  SIDEBAR_ANIMATE_TEMPLATES: [
-    { id: 'bring-life',    name: 'Bring to life', thumbId: 'cinematic',     prompt: 'bring this photo smoothly to life with subtle natural facial expression, gentle breathing motion, soft cinematic camera push-in' },
-    { id: 'cinematic-pan', name: 'Cinematic pan', thumbId: 'technicolour',  prompt: 'smooth slow cinematic camera pan across the scene with rich atmospheric depth, warm volumetric lighting, natural motion' },
-    { id: 'parallax-3d',   name: '3D Parallax',   thumbId: 'surreal',       prompt: '3D parallax depth zoom animation, foreground and background separating smoothly with gentle floating particles' },
-    { id: 'gif-loop',      name: 'Subtle loop',   thumbId: 'violet-edge',   prompt: 'seamless smooth looping animated GIF motion, gentle rhythmic ambient movement, crisp details', isGif: true },
-    { id: 'slow-mo',       name: 'Slow motion',   thumbId: 'mythic-fighter', prompt: 'dramatic ultra-smooth slow motion film shot, subtle cloth and wind movement, dynamic lighting' },
-    { id: 'nature-wind',   name: 'Gentle breeze', thumbId: 'oil-painting',  prompt: 'peaceful gentle breeze moving leaves, hair, and light rays softly across the scene, serene ambient atmosphere' },
-    { id: 'neon-pulse',    name: 'Neon pulse',    thumbId: 'cyborg',        prompt: 'sleek cyberpunk neon lights pulsing softly with subtle rain reflections and smooth camera drift' },
-    { id: 'dream-glow',    name: 'Dreamy glow',   thumbId: 'gothic-clay',   prompt: 'magical soft golden bokeh sparkles drifting gently with slow dreamy camera orbit' }
-  ],
+  IMS_DROPDOWN_PRESETS: {
+    designFormat: [
+      { value: 'a card', label: 'a card' },
+      { value: 'a poster', label: 'a poster' },
+      { value: 'an invitation', label: 'an invitation' },
+      { value: 'a sticker pack', label: 'a sticker pack' },
+      { value: 'a flyer', label: 'a flyer' },
+      { value: 'a logo', label: 'a logo' }
+    ],
+    cameraAngle: [
+      { value: '@lowangle', label: '@lowangle', sub: 'Dramatic low hero angle' },
+      { value: '@closeup', label: '@closeup', sub: 'Intimate cinematic close-up' },
+      { value: '@wideangle', label: '@wideangle', sub: 'Expansive 24mm wide frame' },
+      { value: '@aerial', label: '@aerial', sub: 'High bird-eye perspective' },
+      { value: '@overtheshoulder', label: '@overtheshoulder', sub: 'Storytelling depth frame' }
+    ],
+    characterRole: [
+      { value: 'The Professional', label: 'The Professional' },
+      { value: 'The Eccentric', label: 'The Eccentric' },
+      { value: 'The Wildcard', label: 'The Wildcard' },
+      { value: 'The Familiar', label: 'The Familiar' },
+      { value: 'The Adventurer', label: 'The Adventurer' },
+      { value: 'The Visionary', label: 'The Visionary' }
+    ]
+  },
+
+  IMS_CATALOG: {
+    featured: [
+      {
+        id: 'evergreenfable',
+        handle: '@evergreenfable',
+        name: 'Evergreen fable',
+        badge: 'Holiday',
+        glow: 'radial-gradient(120% 72% at 50% 34%, rgba(74, 118, 128, 0.56) 0%, rgba(28, 46, 54, 0.34) 54%, #090b0f 100%)',
+        swatch: 'linear-gradient(135deg, #4b7985, #223842)',
+        art: 'evergreen',
+        promptDesc: 'storybook gouache winter folklore illustration with soft evergreen pine wreath, vintage painterly grain, warm fairy-tale light',
+        segments: [
+          { t: 'text', v: 'Restyle ' },
+          { t: 'photo' },
+          { t: 'text', v: ' with ' },
+          { t: 'dropdown', key: 'style', mode: 'tabStyles', default: '@evergreenfable' }
+        ]
+      },
+      {
+        id: 'wrappedup',
+        handle: '@wrappedup',
+        name: 'Wrapped up',
+        badge: 'Holiday',
+        glow: 'radial-gradient(120% 72% at 50% 34%, rgba(164, 58, 52, 0.52) 0%, rgba(56, 32, 34, 0.32) 54%, #090b0f 100%)',
+        swatch: 'linear-gradient(135deg, #c9463e, #2f7a53)',
+        art: 'wrapped',
+        promptDesc: 'playful cozy festive gift-wrap portrait wrapped in crisp striped red, green and cream wrapping paper, editorial studio lighting',
+        segments: [
+          { t: 'text', v: 'Restyle ' },
+          { t: 'photo' },
+          { t: 'text', v: ' with ' },
+          { t: 'dropdown', key: 'style', mode: 'tabStyles', default: '@wrappedup' }
+        ]
+      },
+      {
+        id: 'midnightgrain',
+        handle: '@midnightgrain',
+        name: 'Midnight grain',
+        glow: 'radial-gradient(120% 72% at 50% 34%, rgba(44, 102, 118, 0.58) 0%, rgba(18, 34, 46, 0.36) 54%, #090b0f 100%)',
+        swatch: 'linear-gradient(135deg, #1b4d5c, #d97a4a)',
+        art: 'midnight',
+        promptDesc: 'atmospheric 35mm midnight film photography, deep teal shadows, warm amber rim backlight, fine analog film grain',
+        segments: [
+          { t: 'text', v: 'Change the camera angle of ' },
+          { t: 'photo' },
+          { t: 'text', v: ' to ' },
+          { t: 'dropdown', key: 'angle', preset: 'cameraAngle', default: '@lowangle' }
+        ]
+      },
+      {
+        id: 'stippled-feat',
+        handle: '@stippled',
+        name: 'Diagonal poster',
+        glow: 'radial-gradient(120% 72% at 50% 34%, rgba(184, 62, 82, 0.54) 0%, rgba(46, 28, 38, 0.34) 54%, #090b0f 100%)',
+        swatch: 'linear-gradient(135deg, #e14964, #1b2838)',
+        art: 'diagonal',
+        promptDesc: 'bold Swiss modernist graphic poster design, sharp diagonal geometry, stippled halftone texture, crisp editorial typography',
+        segments: [
+          { t: 'text', v: 'Create ' },
+          { t: 'dropdown', key: 'format', preset: 'designFormat', default: 'a poster' },
+          { t: 'text', v: ' in ' },
+          { t: 'dropdown', key: 'style', mode: 'tabStyles', default: '@stippled' },
+          { t: 'text', v: ' with ' },
+          { t: 'details' }
+        ]
+      },
+      {
+        id: 'softfable-feat',
+        handle: '@softfable',
+        name: 'Soft fable',
+        badge: 'Creator',
+        glow: 'radial-gradient(120% 72% at 50% 34%, rgba(176, 118, 58, 0.54) 0%, rgba(56, 38, 22, 0.34) 54%, #090b0f 100%)',
+        swatch: 'linear-gradient(135deg, #df9444, #5c3e26)',
+        art: 'softfable',
+        promptDesc: 'warm sunlit animated feature illustration, expressive soft brushwork, golden hour dappled foliage light, charming storytelling palette',
+        segments: [
+          { t: 'text', v: 'Create an image in ' },
+          { t: 'dropdown', key: 'style', mode: 'tabStyles', default: '@softfable' },
+          { t: 'text', v: ' with ' },
+          { t: 'details' }
+        ]
+      },
+      {
+        id: 'customstyle',
+        handle: '@customstyle',
+        name: 'Create your own style',
+        isCustomOwn: true,
+        glow: 'radial-gradient(120% 72% at 50% 34%, rgba(56, 78, 138, 0.44) 0%, rgba(20, 26, 46, 0.30) 54%, #090b0f 100%)',
+        swatch: 'linear-gradient(135deg, #2d3448, #161a24)',
+        art: 'ownstyle',
+        promptDesc: 'custom user-defined artistic style',
+        segments: [
+          { t: 'text', v: 'Create a style with ' },
+          { t: 'photo' },
+          { t: 'text', v: ' and ' },
+          { t: 'details' }
+        ]
+      }
+    ],
+    restyle: [
+      {
+        id: 'removebg',
+        handle: '@removebg',
+        name: 'Remove background',
+        glow: 'radial-gradient(120% 72% at 50% 34%, rgba(92, 106, 128, 0.42) 0%, rgba(26, 30, 38, 0.30) 54%, #090b0f 100%)',
+        swatch: 'linear-gradient(135deg, #cfd6e0, #687385)',
+        art: 'checkerboard',
+        promptDesc: 'cleanly remove the entire background from the uploaded photo, keep only the main subject with crisp hair and edge cutouts on a pure clean transparent or solid white backdrop',
+        segments: [
+          { t: 'text', v: 'Remove the background from ' },
+          { t: 'photo' }
+        ]
+      },
+      {
+        id: 'studiophoto',
+        handle: '@studiophoto',
+        name: 'Studio photoshoot',
+        glow: 'radial-gradient(120% 72% at 50% 34%, rgba(102, 114, 96, 0.52) 0%, rgba(34, 38, 34, 0.32) 54%, #090b0f 100%)',
+        swatch: 'linear-gradient(135deg, #7b8a76, #313830)',
+        art: 'studio',
+        promptDesc: 'clean editorial studio portrait on soft neutral backdrop, commercial softbox key lighting, crisp 85mm lens sharpness',
+        segments: [
+          { t: 'text', v: 'Restyle ' },
+          { t: 'photo' },
+          { t: 'text', v: ' with ' },
+          { t: 'dropdown', key: 'style', mode: 'tabStyles', default: '@studiophoto' }
+        ]
+      },
+      {
+        id: 'midnightgrain-r',
+        handle: '@midnightgrain',
+        name: 'Midnight grain',
+        glow: 'radial-gradient(120% 72% at 50% 34%, rgba(44, 102, 118, 0.58) 0%, rgba(18, 34, 46, 0.36) 54%, #090b0f 100%)',
+        swatch: 'linear-gradient(135deg, #1b4d5c, #d97a4a)',
+        art: 'midnight',
+        promptDesc: 'cinematic low-light film frame with subtle film grain and directional rim light',
+        segments: [
+          { t: 'text', v: 'Change the camera angle of ' },
+          { t: 'photo' },
+          { t: 'text', v: ' to ' },
+          { t: 'dropdown', key: 'angle', preset: 'cameraAngle', default: '@lowangle' }
+        ]
+      },
+      {
+        id: 'tarotcard',
+        handle: '@illustration',
+        name: 'Tarot card',
+        glow: 'radial-gradient(120% 72% at 50% 34%, rgba(164, 128, 56, 0.54) 0%, rgba(48, 38, 20, 0.34) 54%, #090b0f 100%)',
+        swatch: 'linear-gradient(135deg, #d8ad4c, #2f5b4f)',
+        art: 'tarot',
+        promptDesc: 'ornate vintage hand-inked tarot card illustration on cream parchment with gold sun motif, botanical frame, fine linework',
+        segments: [
+          { t: 'text', v: 'Restyle ' },
+          { t: 'photo' },
+          { t: 'text', v: ' with ' },
+          { t: 'dropdown', key: 'style', mode: 'tabStyles', default: '@illustration' }
+        ]
+      },
+      {
+        id: 'tinyfigures',
+        handle: '@tinyfigures',
+        name: 'Tiny figures',
+        glow: 'radial-gradient(120% 72% at 50% 34%, rgba(182, 114, 72, 0.52) 0%, rgba(48, 32, 24, 0.32) 54%, #090b0f 100%)',
+        swatch: 'linear-gradient(135deg, #e09160, #5b4032)',
+        art: 'tiny',
+        promptDesc: 'miniature tilt-shift collectible figurine aesthetic with soft studio depth of field, charming tactile matte finish',
+        segments: [
+          { t: 'text', v: 'Restyle ' },
+          { t: 'photo' },
+          { t: 'text', v: ' with ' },
+          { t: 'dropdown', key: 'style', mode: 'tabStyles', default: '@tinyfigures' }
+        ]
+      },
+      {
+        id: 'cyanotype',
+        handle: '@cyanotype',
+        name: 'Cyanotype',
+        glow: 'radial-gradient(120% 72% at 50% 34%, rgba(36, 92, 152, 0.58) 0%, rgba(14, 34, 62, 0.36) 54%, #090b0f 100%)',
+        swatch: 'linear-gradient(135deg, #1b5c9e, #0a2548)',
+        art: 'cyanotype',
+        promptDesc: 'Prussian blue botanical cyanotype sun-print on handmade cotton paper, delicate ivory silhouettes and organic exposure texture',
+        segments: [
+          { t: 'text', v: 'Restyle ' },
+          { t: 'photo' },
+          { t: 'text', v: ' with ' },
+          { t: 'dropdown', key: 'style', mode: 'tabStyles', default: '@cyanotype' }
+        ]
+      }
+    ],
+    design: [
+      {
+        id: 'stippled',
+        handle: '@stippled',
+        name: 'Diagonal',
+        glow: 'radial-gradient(120% 72% at 50% 34%, rgba(184, 62, 82, 0.54) 0%, rgba(46, 28, 38, 0.34) 54%, #090b0f 100%)',
+        swatch: 'linear-gradient(135deg, #e14964, #1b2838)',
+        art: 'diagonal',
+        promptDesc: 'modern Swiss graphic poster with crisp diagonal red and navy blocks, stippled ink grain, bold geometric wireframe motif',
+        segments: [
+          { t: 'text', v: 'Create ' },
+          { t: 'dropdown', key: 'format', preset: 'designFormat', default: 'a card' },
+          { t: 'text', v: ' in ' },
+          { t: 'dropdown', key: 'style', mode: 'tabStyles', default: '@stippled' },
+          { t: 'text', v: ' with ' },
+          { t: 'details' }
+        ]
+      },
+      {
+        id: 'typetree',
+        handle: '@typetree',
+        name: 'Elastic type',
+        badge: 'Holiday',
+        glow: 'radial-gradient(120% 72% at 50% 34%, rgba(62, 92, 188, 0.56) 0%, rgba(28, 34, 64, 0.34) 54%, #090b0f 100%)',
+        swatch: 'linear-gradient(135deg, #2758d8, #e5e8ef)',
+        art: 'typetree',
+        promptDesc: 'bold stretched editorial typography graphic design in royal cobalt blue on textured warm off-white stock with crisp accent lines',
+        segments: [
+          { t: 'text', v: 'Create ' },
+          { t: 'dropdown', key: 'format', preset: 'designFormat', default: 'a card' },
+          { t: 'text', v: ' in ' },
+          { t: 'dropdown', key: 'style', mode: 'tabStyles', default: '@typetree' },
+          { t: 'text', v: ' with ' },
+          { t: 'details' }
+        ]
+      },
+      {
+        id: 'risostack',
+        handle: '@risostack',
+        name: 'Silver brutalist',
+        glow: 'radial-gradient(120% 72% at 50% 34%, rgba(146, 152, 54, 0.52) 0%, rgba(44, 46, 20, 0.34) 54%, #090b0f 100%)',
+        swatch: 'linear-gradient(135deg, #b8cf36, #7a807c)',
+        art: 'brutalist',
+        promptDesc: 'acid-lime and metallic silver brutalist exhibition poster, bold condensed display type, layered risograph ink overprint',
+        segments: [
+          { t: 'text', v: 'Create ' },
+          { t: 'dropdown', key: 'format', preset: 'designFormat', default: 'a poster' },
+          { t: 'text', v: ' in ' },
+          { t: 'dropdown', key: 'style', mode: 'tabStyles', default: '@risostack' },
+          { t: 'text', v: ' with ' },
+          { t: 'details' }
+        ]
+      },
+      {
+        id: 'rubyshadow',
+        handle: '@rubyshadow',
+        name: 'Punk comic',
+        glow: 'radial-gradient(120% 72% at 50% 34%, rgba(42, 146, 168, 0.56) 0%, rgba(62, 26, 56, 0.34) 54%, #090b0f 100%)',
+        swatch: 'linear-gradient(135deg, #1ac4df, #f23c8c)',
+        art: 'punkcomic',
+        promptDesc: 'vibrant pop-art punk comic poster with electric cyan sunburst rays, magenta accents, bold halftone dots and black ink outlines',
+        segments: [
+          { t: 'text', v: 'Create ' },
+          { t: 'dropdown', key: 'format', preset: 'designFormat', default: 'a card' },
+          { t: 'text', v: ' in ' },
+          { t: 'dropdown', key: 'style', mode: 'tabStyles', default: '@rubyshadow' },
+          { t: 'text', v: ' with ' },
+          { t: 'details' }
+        ]
+      },
+      {
+        id: 'whisperpress',
+        handle: '@whisperpress',
+        name: 'Ledger gold',
+        badge: 'Holiday',
+        glow: 'radial-gradient(120% 72% at 50% 34%, rgba(164, 126, 62, 0.54) 0%, rgba(52, 40, 22, 0.34) 54%, #090b0f 100%)',
+        swatch: 'linear-gradient(135deg, #caa04a, #f2ede0)',
+        art: 'ledgergold',
+        promptDesc: 'refined luxury letterpress stationery on fine cream ledger grid paper with embossed antique gold serif typography and delicate botanical accents',
+        segments: [
+          { t: 'text', v: 'Create ' },
+          { t: 'dropdown', key: 'format', preset: 'designFormat', default: 'an invitation' },
+          { t: 'text', v: ' in ' },
+          { t: 'dropdown', key: 'style', mode: 'tabStyles', default: '@whisperpress' },
+          { t: 'text', v: ' with ' },
+          { t: 'details' }
+        ]
+      },
+      {
+        id: 'evergreen-des',
+        handle: '@evergreenfable',
+        name: 'Evergreen fable',
+        badge: 'Holiday',
+        glow: 'radial-gradient(120% 72% at 50% 34%, rgba(74, 118, 128, 0.56) 0%, rgba(28, 46, 54, 0.34) 54%, #090b0f 100%)',
+        swatch: 'linear-gradient(135deg, #4b7985, #223842)',
+        art: 'evergreen',
+        promptDesc: 'charming gouache storybook greeting card design with winter foliage border and cozy painterly palette',
+        segments: [
+          { t: 'text', v: 'Create ' },
+          { t: 'dropdown', key: 'format', preset: 'designFormat', default: 'a card' },
+          { t: 'text', v: ' in ' },
+          { t: 'dropdown', key: 'style', mode: 'tabStyles', default: '@evergreenfable' },
+          { t: 'text', v: ' with ' },
+          { t: 'details' }
+        ]
+      }
+    ],
+    visualise: [
+      {
+        id: 'createchar',
+        handle: '@character',
+        name: 'Create character',
+        glow: 'radial-gradient(120% 72% at 50% 34%, rgba(148, 122, 92, 0.54) 0%, rgba(44, 36, 28, 0.34) 54%, #090b0f 100%)',
+        swatch: 'linear-gradient(135deg, #b89872, #5e4b38)',
+        art: 'character',
+        promptDesc: 'clean multi-angle character design turnaround sheet (front, three-quarter, and back views) on warm neutral studio backdrop, consistent outfit and facial likeness',
+        segments: [
+          { t: 'text', v: 'Create a character named ' },
+          { t: 'dropdown', key: 'role', preset: 'characterRole', default: 'The Professional' },
+          { t: 'text', v: ' from ' },
+          { t: 'photo' }
+        ]
+      },
+      {
+        id: 'beadedpatch',
+        handle: '@beadedpatch',
+        name: 'Beaded patch',
+        glow: 'radial-gradient(120% 72% at 50% 34%, rgba(144, 72, 96, 0.52) 0%, rgba(36, 20, 28, 0.34) 54%, #090b0f 100%)',
+        swatch: 'linear-gradient(135deg, #e07b42, #22a884)',
+        art: 'beaded',
+        promptDesc: 'intricate handcrafted glass-bead embroidered couture patch with metallic thread edging and sparkling tactile bead texture on deep matte charcoal fabric',
+        segments: [
+          { t: 'text', v: 'Visualise ' },
+          { t: 'photo' },
+          { t: 'text', v: ' as ' },
+          { t: 'dropdown', key: 'style', mode: 'tabStyles', default: '@beadedpatch' },
+          { t: 'text', v: ' with ' },
+          { t: 'details' }
+        ]
+      },
+      {
+        id: 'assemblage',
+        handle: '@assemblage',
+        name: 'Assemblage',
+        glow: 'radial-gradient(120% 72% at 50% 34%, rgba(92, 134, 132, 0.52) 0%, rgba(28, 42, 44, 0.34) 54%, #090b0f 100%)',
+        swatch: 'linear-gradient(135deg, #74b3a7, #d6dce0)',
+        art: 'assemblage',
+        promptDesc: 'playful sculptural studio assemblage art piece combining soft plush, glossy acrylic blocks, and tactile everyday objects on clean gallery pedestal',
+        segments: [
+          { t: 'text', v: 'Visualise ' },
+          { t: 'photo' },
+          { t: 'text', v: ' as ' },
+          { t: 'dropdown', key: 'style', mode: 'tabStyles', default: '@assemblage' },
+          { t: 'text', v: ' with ' },
+          { t: 'details' }
+        ]
+      },
+      {
+        id: 'claymini',
+        handle: '@claymini',
+        name: 'Clay miniature',
+        glow: 'radial-gradient(120% 72% at 50% 34%, rgba(168, 108, 78, 0.54) 0%, rgba(46, 30, 24, 0.34) 54%, #090b0f 100%)',
+        swatch: 'linear-gradient(135deg, #d88356, #6e4536)',
+        art: 'clay',
+        promptDesc: 'hand-sculpted stop-motion polymer clay diorama with soft fingerprint texture, warm miniature studio lighting, shallow macro focus',
+        segments: [
+          { t: 'text', v: 'Visualise ' },
+          { t: 'photo' },
+          { t: 'text', v: ' as ' },
+          { t: 'dropdown', key: 'style', mode: 'tabStyles', default: '@claymini' },
+          { t: 'text', v: ' with ' },
+          { t: 'details' }
+        ]
+      },
+      {
+        id: 'isometric',
+        handle: '@isometric',
+        name: 'Isometric diorama',
+        glow: 'radial-gradient(120% 72% at 50% 34%, rgba(72, 114, 184, 0.54) 0%, rgba(24, 34, 58, 0.34) 54%, #090b0f 100%)',
+        swatch: 'linear-gradient(135deg, #4b86e8, #2d3e6e)',
+        art: 'isometric',
+        promptDesc: 'clean 3D isometric cutaway miniature room diorama, crisp architectural geometry, soft global illumination and pastel studio palette',
+        segments: [
+          { t: 'text', v: 'Visualise ' },
+          { t: 'photo' },
+          { t: 'text', v: ' as ' },
+          { t: 'dropdown', key: 'style', mode: 'tabStyles', default: '@isometric' },
+          { t: 'text', v: ' with ' },
+          { t: 'details' }
+        ]
+      }
+    ],
+    creators: [
+      {
+        id: 'softfable',
+        handle: '@softfable',
+        name: 'Soft fable',
+        badge: 'Creator style',
+        glow: 'radial-gradient(120% 72% at 50% 34%, rgba(176, 118, 58, 0.54) 0%, rgba(56, 38, 22, 0.34) 54%, #090b0f 100%)',
+        swatch: 'linear-gradient(135deg, #df9444, #5c3e26)',
+        art: 'softfable',
+        promptDesc: 'warm sunlit animated illustration with expressive painterly lighting, golden hour shadows, soft storybook warmth',
+        segments: [
+          { t: 'text', v: 'Create an image in ' },
+          { t: 'dropdown', key: 'style', mode: 'tabStyles', default: '@softfable' },
+          { t: 'text', v: ' with ' },
+          { t: 'details' }
+        ]
+      },
+      {
+        id: 'bloomaura',
+        handle: '@bloomaura',
+        name: 'Bloom aura',
+        badge: 'Creator style',
+        glow: 'radial-gradient(120% 72% at 50% 34%, rgba(154, 72, 168, 0.56) 0%, rgba(44, 24, 62, 0.36) 54%, #090b0f 100%)',
+        swatch: 'linear-gradient(135deg, #ff7a3d, #6842f5)',
+        art: 'bloom',
+        promptDesc: 'luminous radiant silhouette portrait with vibrant electric orange and cobalt radial light rays on deep velvet midnight background',
+        segments: [
+          { t: 'text', v: 'Restyle ' },
+          { t: 'photo' },
+          { t: 'text', v: ' with ' },
+          { t: 'dropdown', key: 'style', mode: 'tabStyles', default: '@bloomaura' }
+        ]
+      },
+      {
+        id: 'shadowplay',
+        handle: '@shadowplay',
+        name: 'Shadow play',
+        badge: 'Creator style',
+        glow: 'radial-gradient(120% 72% at 50% 34%, rgba(146, 134, 78, 0.52) 0%, rgba(44, 42, 26, 0.34) 54%, #090b0f 100%)',
+        swatch: 'linear-gradient(135deg, #c2b470, #3e4532)',
+        art: 'shadowplay',
+        promptDesc: 'clever conceptual sunlight shadow photography interacting with real physical props on textured urban pavement, sharp midday sun',
+        segments: [
+          { t: 'text', v: 'Restyle ' },
+          { t: 'photo' },
+          { t: 'text', v: ' with ' },
+          { t: 'dropdown', key: 'style', mode: 'tabStyles', default: '@shadowplay' }
+        ]
+      },
+      {
+        id: 'inversiongrid',
+        handle: '@inversiongrid',
+        name: 'Inversion grid',
+        badge: 'Creator style',
+        glow: 'radial-gradient(120% 72% at 50% 34%, rgba(110, 118, 128, 0.50) 0%, rgba(34, 38, 44, 0.34) 54%, #090b0f 100%)',
+        swatch: 'linear-gradient(135deg, #dfe4ec, #232730)',
+        art: 'inversion',
+        promptDesc: 'avant-garde monochrome 2x2 photographic grid with crisp white architectural hairline overlay and subtle motion blur energy',
+        segments: [
+          { t: 'text', v: 'Restyle ' },
+          { t: 'photo' },
+          { t: 'text', v: ' with ' },
+          { t: 'dropdown', key: 'style', mode: 'tabStyles', default: '@inversiongrid' }
+        ]
+      },
+      {
+        id: 'whimsical',
+        handle: '@whimsical',
+        name: 'Whimsical peaks',
+        badge: 'Creator style',
+        glow: 'radial-gradient(120% 72% at 50% 34%, rgba(114, 88, 146, 0.56) 0%, rgba(36, 28, 52, 0.36) 54%, #090b0f 100%)',
+        swatch: 'linear-gradient(135deg, #e08ea0, #3b3564)',
+        art: 'whimsical',
+        promptDesc: 'dreamlike twilight alpine landscape with rose-gold mountain peaks, crescent moon, starry violet sky and painterly clouds',
+        segments: [
+          { t: 'text', v: 'Create an image in ' },
+          { t: 'dropdown', key: 'style', mode: 'tabStyles', default: '@whimsical' },
+          { t: 'text', v: ' with ' },
+          { t: 'details' }
+        ]
+      }
+    ],
+    animate: [
+      {
+        id: 'bringtolife',
+        handle: '@bringtolife',
+        name: 'Bring to life',
+        isAnim: true,
+        glow: 'radial-gradient(120% 72% at 50% 34%, rgba(62, 118, 168, 0.56) 0%, rgba(22, 38, 58, 0.36) 54%, #090b0f 100%)',
+        swatch: 'linear-gradient(135deg, #3294e6, #183a64)',
+        art: 'bringlife',
+        promptDesc: 'smoothly bring this photo to life with natural subtle movement, soft cinematic camera push-in, realistic lighting continuity',
+        segments: [
+          { t: 'text', v: 'Animate ' },
+          { t: 'photo' },
+          { t: 'text', v: ' with ' },
+          { t: 'details' }
+        ]
+      },
+      {
+        id: 'filmburn',
+        handle: '@filmburn',
+        name: 'Film burn',
+        isAnim: true,
+        isGif: true,
+        glow: 'radial-gradient(120% 72% at 50% 34%, rgba(164, 62, 34, 0.58) 0%, rgba(54, 18, 14, 0.36) 54%, #090b0f 100%)',
+        swatch: 'linear-gradient(135deg, #df4c22, #38110c)',
+        art: 'filmburn',
+        promptDesc: 'warm analogue 35mm film burn GIF animation with glowing crimson-amber light leaks, gentle nostalgic flicker and organic motion',
+        segments: [
+          { t: 'text', v: 'Turn ' },
+          { t: 'photo' },
+          { t: 'text', v: ' into an analogue film GIF with ' },
+          { t: 'details' }
+        ]
+      },
+      {
+        id: 'kaleidoscope',
+        handle: '@kaleidoscope',
+        name: 'Kaleidoscope',
+        isAnim: true,
+        isGif: true,
+        glow: 'radial-gradient(120% 72% at 50% 34%, rgba(118, 128, 102, 0.54) 0%, rgba(36, 42, 32, 0.34) 54%, #090b0f 100%)',
+        swatch: 'linear-gradient(135deg, #98a882, #3c4634)',
+        art: 'kaleidoscope',
+        promptDesc: 'nostalgic early-2000s layered motion-echo looping GIF with dreamy mist, repeating ghosted frames and rhythmic camera drift',
+        segments: [
+          { t: 'text', v: 'Create a GIF like ' },
+          { t: 'photo' },
+          { t: 'text', v: ' was taken in 2004 with ' },
+          { t: 'details' }
+        ]
+      },
+      {
+        id: 'cinematicpan',
+        handle: '@cinematicpan',
+        name: 'Cinematic pan',
+        isAnim: true,
+        glow: 'radial-gradient(120% 72% at 50% 34%, rgba(52, 122, 134, 0.56) 0%, rgba(20, 42, 48, 0.36) 54%, #090b0f 100%)',
+        swatch: 'linear-gradient(135deg, #2ca4b5, #173c46)',
+        art: 'cinematicpan',
+        promptDesc: 'ultra-smooth slow cinematic dolly pan across the scene with atmospheric depth and subtle ambient motion',
+        segments: [
+          { t: 'text', v: 'Animate ' },
+          { t: 'photo' },
+          { t: 'text', v: ' with ' },
+          { t: 'dropdown', key: 'style', mode: 'tabStyles', default: '@cinematicpan' },
+          { t: 'text', v: ' and ' },
+          { t: 'details' }
+        ]
+      },
+      {
+        id: 'parallax3d',
+        handle: '@parallax3d',
+        name: '3D Parallax',
+        isAnim: true,
+        glow: 'radial-gradient(120% 72% at 50% 34%, rgba(118, 72, 178, 0.56) 0%, rgba(34, 22, 58, 0.36) 54%, #090b0f 100%)',
+        swatch: 'linear-gradient(135deg, #8b5cf6, #281a4a)',
+        art: 'parallax',
+        promptDesc: 'smooth 3D depth-parallax zoom animation separating foreground and background layers with gentle atmospheric particles',
+        segments: [
+          { t: 'text', v: 'Animate ' },
+          { t: 'photo' },
+          { t: 'text', v: ' with ' },
+          { t: 'dropdown', key: 'style', mode: 'tabStyles', default: '@parallax3d' },
+          { t: 'text', v: ' and ' },
+          { t: 'details' }
+        ]
+      }
+    ]
+  },
+
+  _imsGetTabCards(tabId = null) {
+    const t = tabId || this._imsActiveTab || 'featured';
+    return this.IMS_CATALOG[t] || this.IMS_CATALOG.featured;
+  },
+
+  _imsGetActiveCard() {
+    const cards = this._imsGetTabCards();
+    const idx = Math.max(0, Math.min(this._imsCardIdx || 0, cards.length - 1));
+    this._imsCardIdx = idx;
+    return cards[idx] || cards[0];
+  },
+
+  _imsRenderCardArtwork(card) {
+    if (card.isCustomOwn) {
+      return `
+        <div class="ims-art ims-art-own">
+          <div class="ims-own-icon"><i data-lucide="image-plus"></i></div>
+          <div class="ims-own-title">Create your own style</div>
+          <div class="ims-own-sub">Describe your style or drop in a reference photo</div>
+        </div>`;
+    }
+    if (card.art === 'checkerboard') {
+      return `
+        <div class="ims-art ims-art-checker">
+          <svg viewBox="0 0 240 320" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+            <defs>
+              <pattern id="imsChkPat" width="24" height="24" patternUnits="userSpaceOnUse">
+                <rect width="24" height="24" fill="#d9dee6"/>
+                <rect width="12" height="12" fill="#aeb6c2"/>
+                <rect x="12" y="12" width="12" height="12" fill="#aeb6c2"/>
+              </pattern>
+              <linearGradient id="imsCutSubj" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stop-color="#3b82f6"/>
+                <stop offset="100%" stop-color="#1d4ed8"/>
+              </linearGradient>
+            </defs>
+            <rect width="240" height="320" fill="url(#imsChkPat)"/>
+            <circle cx="120" cy="112" r="38" fill="url(#imsCutSubj)" stroke="#ffffff" stroke-width="3" stroke-dasharray="6 4"/>
+            <path d="M58 240 C58 186 182 186 182 240 Z" fill="url(#imsCutSubj)" stroke="#ffffff" stroke-width="3" stroke-dasharray="6 4"/>
+          </svg>
+        </div>`;
+    }
+    const artSvgs = {
+      evergreen: `<svg viewBox="0 0 240 320" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="gEv" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#4e7580"/><stop offset="100%" stop-color="#22363e"/></linearGradient></defs><rect width="240" height="320" fill="url(#gEv)"/><circle cx="120" cy="148" r="76" fill="none" stroke="#9fc0b0" stroke-width="18" stroke-dasharray="10 7" opacity="0.82"/><circle cx="120" cy="148" r="52" fill="#dfe8e6" opacity="0.18"/><circle cx="120" cy="148" r="30" fill="#f3eee2" opacity="0.92"/><circle cx="88" cy="84" r="6" fill="#d9534f"/><circle cx="156" cy="96" r="5" fill="#d9534f"/><circle cx="152" cy="198" r="6" fill="#e8c26b"/></svg>`,
+      wrapped: `<svg viewBox="0 0 240 320" preserveAspectRatio="xMidYMid slice"><defs><pattern id="gWrap" width="32" height="32" patternUnits="userSpaceOnUse" patternTransform="rotate(34)"><rect width="32" height="32" fill="#f4efe4"/><rect width="12" height="32" fill="#c93d35"/><rect x="18" width="6" height="32" fill="#2e7d52"/></pattern></defs><rect width="240" height="320" fill="url(#gWrap)"/><circle cx="120" cy="154" r="58" fill="#181c22" opacity="0.82"/><circle cx="120" cy="154" r="46" fill="#f5efe3" opacity="0.95"/><circle cx="104" cy="148" r="6" fill="#1c2229"/><circle cx="136" cy="148" r="6" fill="#1c2229"/></svg>`,
+      midnight: `<svg viewBox="0 0 240 320" preserveAspectRatio="xMidYMid slice"><defs><radialGradient id="gMid" cx="72%" cy="32%" r="68%"><stop offset="0%" stop-color="#ef925c" stop-opacity="0.72"/><stop offset="42%" stop-color="#1f5868" stop-opacity="0.88"/><stop offset="100%" stop-color="#0a141c"/></radialGradient></defs><rect width="240" height="320" fill="url(#gMid)"/><circle cx="144" cy="112" r="44" fill="#ffe1c4" opacity="0.22"/><path d="M40 320 C68 205 178 188 214 320 Z" fill="#091118" opacity="0.78"/><circle cx="132" cy="128" r="28" fill="#0c1822" stroke="#f2a26b" stroke-width="2.5" opacity="0.92"/></svg>`,
+      diagonal: `<svg viewBox="0 0 240 320" preserveAspectRatio="xMidYMid slice"><rect width="240" height="320" fill="#edece6"/><polygon points="0,0 184,0 76,320 0,320" fill="#192432"/><polygon points="240,124 240,320 112,320" fill="#e14660"/><ellipse cx="122" cy="166" rx="74" ry="44" transform="rotate(-24 122 166)" fill="none" stroke="#18202c" stroke-width="2.5"/><ellipse cx="122" cy="166" rx="56" ry="32" transform="rotate(-24 122 166)" fill="none" stroke="#18202c" stroke-width="1.5"/><text x="20" y="62" fill="#f3f4f6" font-size="22" font-weight="700" font-family="sans-serif">MODERN</text><text x="20" y="88" fill="#f3f4f6" font-size="22" font-weight="700" font-family="sans-serif">POSTER</text></svg>`,
+      softfable: `<svg viewBox="0 0 240 320" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="gSf" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#f2b969"/><stop offset="55%" stop-color="#c97938"/><stop offset="100%" stop-color="#4d2f1e"/></linearGradient></defs><rect width="240" height="320" fill="url(#gSf)"/><circle cx="176" cy="72" r="52" fill="#fff1c4" opacity="0.34"/><circle cx="112" cy="148" r="56" fill="#fff6e6" opacity="0.22"/><path d="M0 245 Q120 198 240 240 L240 320 L0 320 Z" fill="#3a2316" opacity="0.62"/></svg>`,
+      studio: `<svg viewBox="0 0 240 320" preserveAspectRatio="xMidYMid slice"><defs><radialGradient id="gSt" cx="50%" cy="35%" r="72%"><stop offset="0%" stop-color="#a2aa9e"/><stop offset="65%" stop-color="#5a6357"/><stop offset="100%" stop-color="#2a3029"/></radialGradient></defs><rect width="240" height="320" fill="url(#gSt)"/><circle cx="120" cy="116" r="36" fill="#232824" opacity="0.72"/><path d="M52 280 C52 204 188 204 188 280 Z" fill="#1d221e" opacity="0.82"/></svg>`,
+      tarot: `<svg viewBox="0 0 240 320" preserveAspectRatio="xMidYMid slice"><rect width="240" height="320" fill="#141310"/><rect x="26" y="24" width="188" height="272" rx="16" fill="#e9dfc7" stroke="#c89e46" stroke-width="3"/><rect x="36" y="34" width="168" height="252" rx="10" fill="none" stroke="#315447" stroke-width="1.8"/><circle cx="120" cy="96" r="26" fill="#d9a53b"/><path d="M84 226 L120 132 L156 226 Z" fill="#31614c" opacity="0.9"/></svg>`,
+      tiny: `<svg viewBox="0 0 240 320" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="gTn" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#f2c49b"/><stop offset="100%" stop-color="#8f5438"/></linearGradient></defs><rect width="240" height="320" fill="url(#gTn)"/><ellipse cx="120" cy="242" rx="72" ry="18" fill="#3d2216" opacity="0.34"/><circle cx="120" cy="126" r="32" fill="#ffe7cf"/><rect x="92" y="162" width="56" height="72" rx="22" fill="#3a6ea5"/></svg>`,
+      cyanotype: `<svg viewBox="0 0 240 320" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="gCy" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#194e8a"/><stop offset="100%" stop-color="#0b2342"/></linearGradient></defs><rect width="240" height="320" fill="url(#gCy)"/><path d="M120 278 C118 205 104 162 84 110 M120 248 C134 196 154 162 172 126" stroke="#e4f0fb" stroke-width="2.5" fill="none" opacity="0.88"/><circle cx="84" cy="108" r="18" fill="#e4f0fb" opacity="0.85"/><circle cx="172" cy="124" r="14" fill="#e4f0fb" opacity="0.78"/><circle cx="124" cy="84" r="11" fill="#e4f0fb" opacity="0.72"/></svg>`,
+      typetree: `<svg viewBox="0 0 240 320" preserveAspectRatio="xMidYMid slice"><rect width="240" height="320" fill="#eef1f6"/><text x="20" y="198" fill="#1d4ed8" font-size="146" font-weight="800" font-family="sans-serif" letter-spacing="-8">27</text><rect x="20" y="232" width="200" height="8" rx="4" fill="#d9483b"/></svg>`,
+      brutalist: `<svg viewBox="0 0 240 320" preserveAspectRatio="xMidYMid slice"><rect width="240" height="320" fill="#8f948e"/><path d="M24 220 L118 52 L216 220 Z" fill="#c7e62e" opacity="0.88"/><text x="22" y="84" fill="#111315" font-size="36" font-weight="800" font-family="sans-serif">DESIGN</text><text x="22" y="122" fill="#111315" font-size="36" font-weight="800" font-family="sans-serif">STUDIO</text></svg>`,
+      punkcomic: `<svg viewBox="0 0 240 320" preserveAspectRatio="xMidYMid slice"><rect width="240" height="320" fill="#1ac4df"/><polygon points="120,160 0,0 72,0" fill="#ffe44d"/><polygon points="120,160 240,0 168,0" fill="#ffe44d"/><polygon points="120,160 240,210 240,120" fill="#f23c8c"/><polygon points="120,160 0,240 0,150" fill="#f23c8c"/><circle cx="120" cy="160" r="56" fill="#ffffff" stroke="#111315" stroke-width="5"/><text x="80" y="170" fill="#111315" font-size="28" font-weight="900" font-family="sans-serif">POP!</text></svg>`,
+      ledgergold: `<svg viewBox="0 0 240 320" preserveAspectRatio="xMidYMid slice"><rect width="240" height="320" fill="#f3eee2"/><path d="M40 0 V320 M80 0 V320 M120 0 V320 M160 0 V320 M200 0 V320 M0 80 H240 M0 160 H240 M0 240 H240" stroke="#dfd6c2" stroke-width="1"/><text x="48" y="142" fill="#b48938" font-size="76" font-family="Georgia,serif" font-weight="600">AI</text><text x="52" y="218" fill="#b48938" font-size="44" font-family="Georgia,serif">GOLD</text></svg>`,
+      character: `<svg viewBox="0 0 240 320" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="gCh" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#c2a786"/><stop offset="100%" stop-color="#7c664e"/></linearGradient></defs><rect width="240" height="320" fill="url(#gCh)"/><rect x="16" y="160" width="64" height="118" rx="10" fill="#f0ece4" opacity="0.22"/><rect x="88" y="160" width="64" height="118" rx="10" fill="#f0ece4" opacity="0.34"/><rect x="160" y="160" width="64" height="118" rx="10" fill="#f0ece4" opacity="0.22"/><circle cx="120" cy="94" r="34" fill="#2c241d" opacity="0.72"/></svg>`,
+      beaded: `<svg viewBox="0 0 240 320" preserveAspectRatio="xMidYMid slice"><rect width="240" height="320" fill="#171416"/><circle cx="84" cy="112" r="34" fill="#22a884" stroke="#f5c65c" stroke-width="5" stroke-dasharray="4 4"/><circle cx="158" cy="126" r="30" fill="#e05844" stroke="#ffd88a" stroke-width="5" stroke-dasharray="4 4"/><circle cx="122" cy="196" r="38" fill="#d94b8c" stroke="#f7d58b" stroke-width="5" stroke-dasharray="4 4"/></svg>`,
+      assemblage: `<svg viewBox="0 0 240 320" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="gAs" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#92c2bd"/><stop offset="100%" stop-color="#d8dee3"/></linearGradient></defs><rect width="240" height="320" fill="url(#gAs)"/><rect x="66" y="176" width="108" height="64" rx="28" fill="#3a7a5c"/><rect x="96" y="102" width="48" height="72" rx="10" fill="#e86f3a"/><circle cx="120" cy="84" r="22" fill="#f5e6cc"/></svg>`,
+      clay: `<svg viewBox="0 0 240 320" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="gCl" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#df976c"/><stop offset="100%" stop-color="#6b3d2b"/></linearGradient></defs><rect width="240" height="320" fill="url(#gCl)"/><rect x="52" y="96" width="136" height="136" rx="44" fill="#f7dec8" opacity="0.88"/><circle cx="100" cy="154" r="8" fill="#3b2218"/><circle cx="140" cy="154" r="8" fill="#3b2218"/></svg>`,
+      isometric: `<svg viewBox="0 0 240 320" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="gIso" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#3c6fd6"/><stop offset="100%" stop-color="#19274a"/></linearGradient></defs><rect width="240" height="320" fill="url(#gIso)"/><polygon points="120,76 196,120 120,164 44,120" fill="#9cc2ff"/><polygon points="44,120 120,164 120,248 44,204" fill="#5b8def"/><polygon points="196,120 120,164 120,248 196,204" fill="#315bc4"/></svg>`,
+      bloom: `<svg viewBox="0 0 240 320" preserveAspectRatio="xMidYMid slice"><defs><radialGradient id="gBl" cx="50%" cy="46%" r="58%"><stop offset="0%" stop-color="#ff8533"/><stop offset="48%" stop-color="#5c42e8"/><stop offset="100%" stop-color="#0b0c14"/></radialGradient></defs><rect width="240" height="320" fill="url(#gBl)"/><circle cx="120" cy="146" r="46" fill="#0d0e16" stroke="#ff9d4d" stroke-width="3"/></svg>`,
+      shadowplay: `<svg viewBox="0 0 240 320" preserveAspectRatio="xMidYMid slice"><rect width="240" height="320" fill="#c7bc8e"/><ellipse cx="122" cy="186" rx="64" ry="88" fill="#2b2d26" opacity="0.72"/><circle cx="136" cy="96" r="24" fill="#2c92b8"/><path d="M98 164 Q122 184 146 164" stroke="#f5d142" stroke-width="10" stroke-linecap="round" fill="none"/></svg>`,
+      inversion: `<svg viewBox="0 0 240 320" preserveAspectRatio="xMidYMid slice"><rect width="240" height="320" fill="#20242b"/><rect x="14" y="24" width="100" height="128" rx="10" fill="#cfd6df"/><rect x="126" y="24" width="100" height="128" rx="10" fill="#9ea8b8"/><rect x="14" y="164" width="100" height="128" rx="10" fill="#9ea8b8"/><rect x="126" y="164" width="100" height="128" rx="10" fill="#cfd6df"/></svg>`,
+      whimsical: `<svg viewBox="0 0 240 320" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="gWh" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#35315c"/><stop offset="52%" stop-color="#a56c8a"/><stop offset="100%" stop-color="#221f30"/></linearGradient></defs><rect width="240" height="320" fill="url(#gWh)"/><circle cx="64" cy="78" r="14" fill="#ffe9c7" opacity="0.88"/><polygon points="0,240 84,132 162,240" fill="#5e4362"/><polygon points="88,248 164,116 240,248" fill="#e89ca0" opacity="0.78"/></svg>`,
+      bringlife: `<svg viewBox="0 0 240 320" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="gBr" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#2e8ce0"/><stop offset="100%" stop-color="#132642"/></linearGradient></defs><rect width="240" height="320" fill="url(#gBr)"/><circle cx="120" cy="148" r="62" fill="none" stroke="#a8d4ff" stroke-width="2" opacity="0.45"/><circle cx="120" cy="148" r="40" fill="#ffffff" opacity="0.16"/><polygon points="108,128 144,148 108,168" fill="#ffffff" opacity="0.92"/></svg>`,
+      filmburn: `<svg viewBox="0 0 240 320" preserveAspectRatio="xMidYMid slice"><defs><radialGradient id="gFb" cx="78%" cy="42%" r="72%"><stop offset="0%" stop-color="#ff6a2b"/><stop offset="46%" stop-color="#8f1e14"/><stop offset="100%" stop-color="#140707"/></radialGradient></defs><rect width="240" height="320" fill="url(#gFb)"/><rect x="20" y="28" width="200" height="264" rx="14" fill="none" stroke="#ffb380" stroke-width="1.5" opacity="0.35"/><polygon points="108,132 144,152 108,172" fill="#ffe6d4" opacity="0.88"/></svg>`,
+      kaleidoscope: `<svg viewBox="0 0 240 320" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="gKl" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#b5bfa6"/><stop offset="100%" stop-color="#4e5844"/></linearGradient></defs><rect width="240" height="320" fill="url(#gKl)"/><circle cx="78" cy="116" r="46" fill="#ffffff" opacity="0.22"/><circle cx="120" cy="156" r="46" fill="#ffffff" opacity="0.34"/><circle cx="162" cy="196" r="46" fill="#ffffff" opacity="0.22"/></svg>`,
+      cinematicpan: `<svg viewBox="0 0 240 320" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="gCp" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#228fa3"/><stop offset="100%" stop-color="#0f2530"/></linearGradient></defs><rect width="240" height="320" fill="url(#gCp)"/><rect x="18" y="96" width="204" height="114" rx="14" fill="#ffffff" opacity="0.14" stroke="#8be0f0" stroke-width="1.5"/><path d="M58 153 H182 M162 135 L182 153 L162 171" stroke="#ffffff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>`,
+      parallax: `<svg viewBox="0 0 240 320" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="gPx" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#7c4dff"/><stop offset="100%" stop-color="#1f143d"/></linearGradient></defs><rect width="240" height="320" fill="url(#gPx)"/><rect x="36" y="70" width="168" height="176" rx="22" fill="#ffffff" opacity="0.12"/><rect x="54" y="88" width="132" height="140" rx="18" fill="#ffffff" opacity="0.18"/><rect x="74" y="108" width="92" height="100" rx="14" fill="#ffffff" opacity="0.26"/></svg>`
+    };
+    return `<div class="ims-art">${artSvgs[card.art] || artSvgs.evergreen}</div>`;
+  },
 
   cycleMainImgAspect() {
     const order = ['1:1', '3:4', '9:16', '16:9', '4:3'];
     const cur = this._imgStudioAspect || '1:1';
     this._imgStudioAspect = order[(order.indexOf(cur) + 1) % order.length];
-    if (typeof App !== 'undefined' && App.currentView === 'images') this.renderSidebarImagesPage();
+    if (typeof App !== 'undefined' && App.currentView === 'images') this._imsRefreshComposerOnly();
     else this.render();
   },
 
@@ -1275,87 +1918,143 @@ const ChatUI = {
     const order = ['Standard', 'HD', '2K'];
     const cur = this._imgStudioQuality || 'Standard';
     this._imgStudioQuality = order[(order.indexOf(cur) + 1) % order.length];
-    if (typeof App !== 'undefined' && App.currentView === 'images') this.renderSidebarImagesPage();
+    if (typeof App !== 'undefined' && App.currentView === 'images') this._imsRefreshComposerOnly();
     else this.render();
   },
 
-  setSidebarImgTab(tab) {
-    this._sidebarImgTab = tab === 'animate' ? 'animate' : 'create';
-    this._sidebarShowControls = false;
+  setImsTab(tabId) {
+    if (!this.IMS_CATALOG[tabId]) return;
+    this._imsActiveTab = tabId;
+    this._imsCardIdx = 0;
+    this._imsOpenDropdown = null;
+    this._imsShowControls = false;
+    this._imsDetailsEditing = false;
     this._sidebarMediaError = null;
     this.renderSidebarImagesPage();
   },
 
-  toggleSidebarMediaControls() {
-    this._sidebarShowControls = !this._sidebarShowControls;
-    this.renderSidebarImagesPage();
+  _imsGetChipValue(card, slotKey, defaultVal) {
+    const k = `${card.id}_${slotKey}`;
+    return this._imsChipValues[k] || defaultVal;
+  },
+
+  _imsSetChipValue(card, slotKey, val) {
+    const k = `${card.id}_${slotKey}`;
+    this._imsChipValues[k] = val;
+  },
+
+  toggleImsDropdown(slotKey, e = null) {
+    if (e) e.stopPropagation();
+    if (this._imsOpenDropdown && this._imsOpenDropdown.slotKey === slotKey) {
+      this._imsOpenDropdown = null;
+      this._imsRefreshComposerOnly();
+      return;
+    }
+    const card = this._imsGetActiveCard();
+    const seg = (card.segments || []).find((s) => s.t === 'dropdown' && s.key === slotKey);
+    if (!seg) return;
+    let options = [];
+    if (seg.mode === 'tabStyles') {
+      options = this._imsGetTabCards()
+        .filter((c) => !c.isCustomOwn && c.handle)
+        .map((c) => ({ value: c.handle, label: c.handle, sub: c.name, swatch: c.swatch, cardId: c.id }));
+    } else if (seg.preset && this.IMS_DROPDOWN_PRESETS[seg.preset]) {
+      options = this.IMS_DROPDOWN_PRESETS[seg.preset];
+    }
+    this._imsShowControls = false;
+    this._imsDetailsEditing = false;
+    this._imsOpenDropdown = { slotKey, options, current: this._imsGetChipValue(card, slotKey, seg.default) };
+    this._imsRefreshComposerOnly();
+  },
+
+  selectImsDropdownOption(slotKey, value, targetCardId = '') {
+    const card = this._imsGetActiveCard();
+    this._imsSetChipValue(card, slotKey, value);
+    this._imsOpenDropdown = null;
+
+    if (targetCardId) {
+      const cards = this._imsGetTabCards();
+      const idx = cards.findIndex((c) => c.id === targetCardId);
+      if (idx >= 0 && idx !== this._imsCardIdx) {
+        this._imsCardIdx = idx;
+        this._imsSetChipValue(cards[idx], slotKey, value);
+        this._imsScrollCarouselTo(idx, true);
+        this._imsSyncAmbientAndActiveCard();
+      }
+    }
+    this._imsRefreshComposerOnly();
+  },
+
+  toggleImsControls(e = null) {
+    if (e) e.stopPropagation();
+    this._imsOpenDropdown = null;
+    this._imsDetailsEditing = false;
+    this._imsShowControls = !this._imsShowControls;
+    this._imsRefreshComposerOnly();
   },
 
   setSidebarAspect(ratio) {
-    if (this._sidebarImgTab === 'animate') {
-      this._videoAspect = ratio;
-    } else {
-      this._imgStudioAspect = ratio;
-    }
-    this.renderSidebarImagesPage();
+    if (this._imsActiveTab === 'animate') this._videoAspect = ratio;
+    else this._imgStudioAspect = ratio;
+    this._imsRefreshComposerOnly();
   },
 
   setSidebarQuality(val) {
-    if (this._sidebarImgTab === 'animate') {
-      this._videoResolution = val;
-    } else {
-      this._imgStudioQuality = val;
-    }
-    this.renderSidebarImagesPage();
+    if (this._imsActiveTab === 'animate') this._videoResolution = val;
+    else this._imgStudioQuality = val;
+    this._imsRefreshComposerOnly();
   },
 
   setSidebarAnimDuration(dur) {
     this._videoDuration = dur;
-    this.renderSidebarImagesPage();
+    this._imsRefreshComposerOnly();
   },
 
   setSidebarAnimFormat(fmt) {
-    this._sidebarAnimFormat = fmt === 'GIF' ? 'GIF' : 'MP4';
-    this.renderSidebarImagesPage();
+    this._imsAnimFormat = fmt === 'GIF' ? 'GIF' : 'MP4';
+    this._imsRefreshComposerOnly();
   },
 
-  selectSidebarImageTemplate(tplId) {
-    if (this._sidebarImgTab === 'animate') {
-      if (!GeminiAPI.hasPaidMediaKey()) {
-        this._sidebarAnimTemplateId = tplId;
-        this.renderSidebarImagesPage();
-        App.toast('हे फीचर वापरण्यासाठी Paid API Key निवडा.', 3200);
-        return;
+  openImsDetailsEditor(e = null) {
+    if (e) e.stopPropagation();
+    this._imsOpenDropdown = null;
+    this._imsShowControls = false;
+    this._imsDetailsEditing = true;
+    this._imsRefreshComposerOnly();
+    setTimeout(() => {
+      const el = document.getElementById('ims-details-input');
+      if (el) {
+        el.focus();
+        el.setSelectionRange(el.value.length, el.value.length);
       }
-      this._sidebarAnimTemplateId = (this._sidebarAnimTemplateId === tplId) ? null : tplId;
-      const tpl = this.SIDEBAR_ANIMATE_TEMPLATES.find((t) => t.id === this._sidebarAnimTemplateId);
-      if (tpl && tpl.isGif) this._sidebarAnimFormat = 'GIF';
-      this.renderSidebarImagesPage();
-      setTimeout(() => document.getElementById('sb-img-input')?.focus(), 40);
-      return;
-    }
-    this._sidebarImgTemplateId = (this._sidebarImgTemplateId === tplId) ? null : tplId;
-    this.renderSidebarImagesPage();
-    setTimeout(() => document.getElementById('sb-img-input')?.focus(), 40);
+    }, 30);
   },
 
-  focusSidebarDetailsChip() {
-    const inp = document.getElementById('sb-img-input');
-    if (inp) {
-      if (!inp.value.trim()) {
-        inp.placeholder = 'उदा. स्लो कॅमेरा झूम, वाऱ्याची हलकी झुळूक, मऊ प्रकाश...';
-      }
-      inp.focus();
+  onImsDetailsInput(el) {
+    this._imsCustomDetails = el ? el.value : '';
+    const sendBtn = document.getElementById('ims-send-btn');
+    if (sendBtn) sendBtn.classList.toggle('is-ready', this._imsCanSubmit());
+  },
+
+  closeImsDetailsEditor() {
+    this._imsDetailsEditing = false;
+    this._imsRefreshComposerOnly();
+  },
+
+  closeImsPopovers() {
+    if (this._imsOpenDropdown || this._imsShowControls) {
+      this._imsOpenDropdown = null;
+      this._imsShowControls = false;
+      this._imsRefreshComposerOnly();
     }
   },
 
-  syncSidebarImgBtn() {
-    const inp = document.getElementById('sb-img-input');
-    const btn = document.getElementById('sb-img-send');
-    if (!btn) return;
-    const activeTpl = this._sidebarImgTab === 'animate' ? this._sidebarAnimTemplateId : this._sidebarImgTemplateId;
-    const hasVal = Boolean((inp?.value || '').trim()) || Boolean(activeTpl) || this.pendingAttachments.length > 0;
-    btn.className = hasVal ? 'prompt-send-btn tool-send-active' : 'prompt-send-btn tool-send-idle';
+  exitImagesStudio() {
+    this._imsOpenDropdown = null;
+    this._imsShowControls = false;
+    this._imsDetailsEditing = false;
+    this.activeToolMode = null;
+    if (typeof App !== 'undefined') App.navigate('chat', null, { fromBack: true });
   },
 
   cancelSidebarMediaJob() {
@@ -1370,7 +2069,7 @@ const ChatUI = {
     }
     this._sidebarMediaResult = null;
     this._sidebarMediaError = null;
-    this.renderSidebarImagesPage();
+    this._imsRefreshComposerOnly();
   },
 
   async retrySidebarMediaJob() {
@@ -1380,55 +2079,75 @@ const ChatUI = {
     await this._runSidebarMediaGeneration(last);
   },
 
-  async submitSidebarImagesPrompt() {
+  _imsCanSubmit() {
+    const card = this._imsGetActiveCard();
+    if (!card) return false;
+    const hasPhoto = this.pendingAttachments.some((a) => a.kind === 'image');
+    const hasDetails = Boolean((this._imsCustomDetails || '').trim());
+    if (card.id === 'removebg') return hasPhoto;
+    return hasPhoto || hasDetails || !card.isCustomOwn;
+  },
+
+  _imsBuildPromptText(card) {
+    const segs = card.segments || [];
+    const details = (this._imsCustomDetails || '').trim();
+    const parts = [];
+    for (const s of segs) {
+      if (s.t === 'text') parts.push(s.v);
+      else if (s.t === 'photo') parts.push('the uploaded photo');
+      else if (s.t === 'dropdown') parts.push(this._imsGetChipValue(card, s.key, s.default));
+      else if (s.t === 'details') parts.push(details || 'refined aesthetic composition');
+    }
+    const baseSentence = parts.join('').replace(/\s+/g, ' ').trim();
+    return card.promptDesc ? `${baseSentence}. Style direction: ${card.promptDesc}` : baseSentence;
+  },
+
+  async submitImsPrompt() {
     if (this._sidebarMediaJob && this._sidebarMediaJob.active) {
       App.toast('सध्याची प्रोसेस पूर्ण होऊ दे किंवा Cancel दाब.');
       return;
     }
-    const inp = document.getElementById('sb-img-input');
-    const raw = (inp?.value || '').trim();
-    const isAnim = this._sidebarImgTab === 'animate';
-    const tpl = isAnim
-      ? (this.SIDEBAR_ANIMATE_TEMPLATES || []).find((t) => t.id === this._sidebarAnimTemplateId) || null
-      : (this.SIDEBAR_IMAGE_TEMPLATES || []).find((t) => t.id === this._sidebarImgTemplateId) || null;
+    const card = this._imsGetActiveCard();
+    if (!card) return;
+    const isAnim = this._imsActiveTab === 'animate' || Boolean(card.isAnim);
 
     if (isAnim && !GeminiAPI.hasPaidMediaKey()) {
       this._sidebarMediaError = {
-        message: 'Animate (Video / GIF) फीचर वापरण्यासाठी Paid API Key निवडा.',
+        message: 'हे फीचर वापरण्यासाठी Paid API Key निवडा.',
         isBilling: true,
         kind: 'video',
         lastArgs: null
       };
-      this.renderSidebarImagesPage();
-      return;
-    }
-
-    if (!raw && !tpl && this.pendingAttachments.length === 0) {
-      App.toast(isAnim ? 'फोटो जोडा, अ‍ॅनिमेट कार्ड निवडा किंवा तपशील लिहा.' : 'टेम्प्लेट निवडा किंवा इमेजची कल्पना लिहा.');
+      this._imsRefreshComposerOnly();
       return;
     }
 
     const refPhotos = this.pendingAttachments.filter((a) => a.kind === 'image' && a.base64).map((a) => ({ ...a }));
-    const combinedPrompt = tpl
-      ? `${raw || (isAnim ? `Animate with ${tpl.name}` : `Create a stunning ${tpl.name} image`)}, ${tpl.prompt}`
-      : raw;
+    const details = (this._imsCustomDetails || '').trim();
+    if (card.id === 'removebg' && refPhotos.length === 0) {
+      App.toast('आधी + add photo वर टॅप करून फोटो निवडा.');
+      return;
+    }
+    if (card.isCustomOwn && refPhotos.length === 0 && !details) {
+      App.toast('फोटो जोडा किंवा add your details मध्ये स्टाइल लिहा.');
+      return;
+    }
 
+    const finalPrompt = this._imsBuildPromptText(card);
     const jobArgs = {
       kind: isAnim ? 'video' : 'image',
-      prompt: combinedPrompt,
-      displayTitle: raw || tpl?.name || (isAnim ? 'Animated Clip' : 'Generated Image'),
+      prompt: finalPrompt,
+      displayTitle: details ? `${card.name} • ${details}` : card.name,
       refPhotos,
       aspectRatio: isAnim ? (this._videoAspect || '16:9') : (this._imgStudioAspect || '1:1'),
       quality: isAnim ? (this._videoResolution || '720p') : (this._imgStudioQuality || 'Standard'),
       duration: this._videoDuration || '5s',
-      isGifLoop: isAnim && this._sidebarAnimFormat === 'GIF'
+      isGifLoop: isAnim && (this._imsAnimFormat === 'GIF' || Boolean(card.isGif))
     };
 
-    if (inp) inp.value = '';
-    this._sidebarImgTemplateId = null;
-    this._sidebarAnimTemplateId = null;
-    this._sidebarShowControls = false;
-    this.pendingAttachments = [];
+    this._imsOpenDropdown = null;
+    this._imsShowControls = false;
+    this._imsDetailsEditing = false;
     await this._runSidebarMediaGeneration(jobArgs);
   },
 
@@ -1446,7 +2165,7 @@ const ChatUI = {
       startedAt: Date.now(),
       abortController
     };
-    this.renderSidebarImagesPage();
+    this._imsRefreshComposerOnly();
 
     try {
       if (jobArgs.kind === 'video') {
@@ -1537,110 +2256,142 @@ const ChatUI = {
     } finally {
       this._sidebarMediaJob = null;
       if (typeof App !== 'undefined' && App.currentView === 'images') {
-        this.renderSidebarImagesPage();
+        this._imsRefreshComposerOnly();
       }
     }
   },
 
-  renderSidebarImagesPage() {
-    const pane = document.getElementById('view-images');
-    if (!pane) return;
+  _imsScrollCarouselTo(idx, smooth = false) {
+    const track = document.getElementById('ims-carousel-track');
+    if (!track) return;
+    const el = track.querySelector(`.ims-card[data-ims-idx="${idx}"]`);
+    if (!el) return;
+    const targetLeft = el.offsetLeft - Math.round((track.clientWidth - el.offsetWidth) / 2);
+    if (smooth && track.scrollTo) {
+      track.scrollTo({ left: Math.max(0, targetLeft), behavior: 'smooth' });
+    } else {
+      track.scrollLeft = Math.max(0, targetLeft);
+    }
+  },
 
-    const pDisp = GeminiAPI.getActiveProviderDisplay();
+  _imsSyncAmbientAndActiveCard() {
+    const card = this._imsGetActiveCard();
+    const bgEl = document.getElementById('ims-ambient-bg');
+    if (bgEl && card) {
+      bgEl.style.background = card.glow;
+    }
+    const track = document.getElementById('ims-carousel-track');
+    if (track) {
+      track.querySelectorAll('.ims-card').forEach((el) => {
+        const i = Number(el.getAttribute('data-ims-idx'));
+        el.classList.toggle('is-center', i === this._imsCardIdx);
+      });
+    }
+  },
+
+  _imsBindCarouselScroll() {
+    const track = document.getElementById('ims-carousel-track');
+    if (!track) return;
+    track.addEventListener('scroll', () => {
+      if (this._imsScrollRaf) return;
+      this._imsScrollRaf = requestAnimationFrame(() => {
+        this._imsScrollRaf = 0;
+        const centerX = track.scrollLeft + track.clientWidth / 2;
+        const cards = track.querySelectorAll('.ims-card');
+        let bestIdx = this._imsCardIdx;
+        let bestDist = Infinity;
+        cards.forEach((el) => {
+          const elCenter = el.offsetLeft + el.offsetWidth / 2;
+          const dist = Math.abs(elCenter - centerX);
+          if (dist < bestDist) {
+            bestDist = dist;
+            bestIdx = Number(el.getAttribute('data-ims-idx'));
+          }
+        });
+        if (bestIdx !== this._imsCardIdx) {
+          this._imsCardIdx = bestIdx;
+          this._imsOpenDropdown = null;
+          this._imsSyncAmbientAndActiveCard();
+          this._imsRefreshComposerOnly();
+        }
+      });
+    }, { passive: true });
+  },
+
+  _imsBuildComposerHtml() {
+    const card = this._imsGetActiveCard();
+    const isAnim = this._imsActiveTab === 'animate' || Boolean(card?.isAnim);
     const mediaInfo = typeof GeminiAPI !== 'undefined' && GeminiAPI.getMediaRoutingSummary
       ? GeminiAPI.getMediaRoutingSummary()
-      : { isPaid: false, slot: 'None', imageModelId: 'gemini-2.5-flash-image', videoModelId: 'gemini-omni-1.2-flash' };
-    const isAnim = this._sidebarImgTab === 'animate';
+      : { isPaid: false, imageModelId: 'gemini-2.5-flash-image', videoModelId: 'gemini-omni-1.2-flash' };
     const isPaidMedia = Boolean(mediaInfo.isPaid);
-    const tplList = isAnim ? this.SIDEBAR_ANIMATE_TEMPLATES : this.SIDEBAR_IMAGE_TEMPLATES;
-    const selTplId = isAnim ? this._sidebarAnimTemplateId : this._sidebarImgTemplateId;
-    const selTpl = (tplList || []).find((t) => t.id === selTplId) || null;
-    const hasPending = Boolean(selTpl) || this.pendingAttachments.length > 0;
     const activeAspect = isAnim ? (this._videoAspect || '16:9') : (this._imgStudioAspect || '1:1');
     const activeQuality = isAnim ? (this._videoResolution || '720p') : (this._imgStudioQuality || 'Standard');
+    const attachedPhoto = this.pendingAttachments.find((a) => a.kind === 'image') || null;
+    const detailsTxt = (this._imsCustomDetails || '').trim();
 
-    const cardsHtml = tplList.map((t) => {
-      const isSel = t.id === selTplId;
-      return `
-        <button type="button" class="sb-tpl-card ${isSel ? 'selected' : ''}" onclick="ChatUI.selectSidebarImageTemplate('${t.id}')">
-          <img class="sb-tpl-img" src="./vendor/studio-thumbs/${t.thumbId}.jpg" data-style-id="${t.thumbId}" alt="${MD.escapeHtml(t.name)}" loading="lazy" decoding="async" onerror="ChatUI._onStudioThumbError(this)">
-          <div class="sb-tpl-grad"></div>
-          ${isAnim ? `<span class="sb-anim-badge"><i data-lucide="${t.isGif ? 'repeat' : 'play'}"></i></span>` : ''}
-          ${isSel ? `<span class="img-style-check"><i data-lucide="check"></i></span>` : ''}
-          <span class="sb-tpl-name">${MD.escapeHtml(t.name)}</span>
-        </button>
-      `;
+    const sentenceHtml = (card.segments || []).map((seg) => {
+      if (seg.t === 'text') {
+        return `<span class="ims-txt">${MD.escapeHtml(seg.v)}</span>`;
+      }
+      if (seg.t === 'photo') {
+        if (attachedPhoto) {
+          return `
+            <span class="ims-chip ims-chip-photo has-photo" onclick="ChatUI.triggerPhotos()">
+              <img class="ims-chip-thumb" src="${attachedPhoto.dataUrl}" alt="" />
+              <span>photo</span>
+              <button type="button" class="ims-chip-clear" title="Remove photo" onclick="event.stopPropagation();ChatUI.removeAttachment('${attachedPhoto.id}');ChatUI._imsRefreshComposerOnly()">&times;</button>
+            </span>`;
+        }
+        return `
+          <button type="button" class="ims-chip ims-chip-dashed" onclick="ChatUI.triggerPhotos()">
+            <i data-lucide="image-plus"></i><span>add photo</span>
+          </button>`;
+      }
+      if (seg.t === 'dropdown') {
+        const curVal = this._imsGetChipValue(card, seg.key, seg.default);
+        const isOpen = this._imsOpenDropdown && this._imsOpenDropdown.slotKey === seg.key;
+        return `
+          <button type="button" class="ims-chip ims-chip-select ${isOpen ? 'open' : ''}" onclick="ChatUI.toggleImsDropdown('${seg.key}', event)">
+            <span>${MD.escapeHtml(curVal)}</span>
+            <i data-lucide="chevron-down"></i>
+          </button>`;
+      }
+      if (seg.t === 'details') {
+        return `
+          <button type="button" class="ims-chip ims-chip-dashed ${detailsTxt ? 'has-val' : ''}" onclick="ChatUI.openImsDetailsEditor(event)">
+            <i data-lucide="pencil"></i><span>${MD.escapeHtml(detailsTxt ? (detailsTxt.length > 24 ? detailsTxt.slice(0, 22) + '…' : detailsTxt) : 'add your details')}</span>
+          </button>`;
+      }
+      return '';
     }).join('');
 
-    const jobCardHtml = (this._sidebarMediaJob && this._sidebarMediaJob.active) ? `
-      <div class="sb-media-status-card">
-        <div class="sb-media-status-top">
-          <div class="sb-media-status-left">
-            <span class="gem-live-dots" aria-hidden="true"><span></span><span></span><span></span><span></span></span>
-            <div>
-              <div id="sb-media-job-status" class="sb-media-status-title">${MD.escapeHtml(this._sidebarMediaJob.status)}</div>
-              <div class="sb-media-status-sub">${isAnim ? MD.escapeHtml(mediaInfo.videoModelId) : MD.escapeHtml(mediaInfo.imageModelId)}${isPaidMedia ? ' • Paid Key' : ''}</div>
-            </div>
-          </div>
-          <button type="button" class="btn btn-secondary btn-sm" onclick="ChatUI.cancelSidebarMediaJob()">Cancel</button>
-        </div>
+    const detailsEditorHtml = this._imsDetailsEditing ? `
+      <div class="ims-details-editor" onclick="event.stopPropagation()">
+        <input id="ims-details-input" type="text" class="ims-details-input" value="${MD.escapeHtml(this._imsCustomDetails || '')}" placeholder="तुमचा तपशील लिहा (उदा. sunrise over mountains, festive lights)..." oninput="ChatUI.onImsDetailsInput(this)" onkeydown="if(event.key==='Enter'){event.preventDefault();ChatUI.closeImsDetailsEditor();}" />
+        <button type="button" class="ims-details-done" onclick="ChatUI.closeImsDetailsEditor()">Done</button>
       </div>
     ` : '';
 
-    const errCardHtml = this._sidebarMediaError ? `
-      <div class="sb-media-error-card">
-        <div class="sb-media-err-text">${MD.escapeHtml(this._sidebarMediaError.message)}</div>
-        <div class="sb-media-err-actions">
-          ${this._sidebarMediaError.lastArgs ? `<button type="button" class="btn btn-primary btn-sm" onclick="ChatUI.retrySidebarMediaJob()"><i data-lucide="rotate-cw" style="width:14px;height:14px"></i> Retry</button>` : ''}
-          ${this._sidebarMediaError.isBilling ? `<button type="button" class="btn btn-secondary btn-sm" onclick="App.navigate('settings','api_keys')">Add / Manage API Keys</button>` : ''}
-          <button type="button" class="btn btn-secondary btn-sm" onclick="ChatUI.dismissSidebarMediaResult()">Dismiss</button>
-        </div>
+    const dropdownPopupHtml = this._imsOpenDropdown ? `
+      <div class="ims-popup-menu" onclick="event.stopPropagation()">
+        ${this._imsOpenDropdown.options.map((opt) => {
+          const isSel = opt.value === this._imsOpenDropdown.current;
+          return `
+            <button type="button" class="ims-popup-item ${isSel ? 'selected' : ''}" onclick="ChatUI.selectImsDropdownOption('${this._imsOpenDropdown.slotKey}', '${MD.escapeHtml(opt.value)}', '${MD.escapeHtml(opt.cardId || '')}')">
+              ${opt.swatch ? `<span class="ims-popup-swatch" style="background:${opt.swatch}"></span>` : ''}
+              <span class="ims-popup-meta">
+                <span class="ims-popup-lbl">${MD.escapeHtml(opt.label)}</span>
+                ${opt.sub ? `<span class="ims-popup-sub">${MD.escapeHtml(opt.sub)}</span>` : ''}
+              </span>
+              ${isSel ? '<i data-lucide="check" class="ims-popup-chk"></i>' : ''}
+            </button>`;
+        }).join('')}
       </div>
     ` : '';
 
-    const resultCardHtml = this._sidebarMediaResult ? `
-      <div class="sb-media-result-card">
-        ${this._sidebarMediaResult.kind === 'video'
-          ? `<video class="sb-media-result-vid" src="${this._sidebarMediaResult.objectUrl}" controls autoplay ${this._sidebarMediaResult.isGifLoop ? 'loop' : ''} playsinline></video>`
-          : `<img class="sb-media-result-img" src="${this._sidebarMediaResult.dataUrl}" alt="${MD.escapeHtml(this._sidebarMediaResult.name)}" onclick="StudioUI.openLightbox('${MD.escapeHtml(this._sidebarMediaResult.mediaId)}', this.src)" />`
-        }
-        <div class="sb-media-result-foot">
-          <div style="min-width:0;flex:1">
-            <div class="sb-media-result-title">${MD.escapeHtml(this._sidebarMediaResult.name)}</div>
-            <div class="sb-media-result-meta">${MD.escapeHtml(this._sidebarMediaResult.meta)}</div>
-          </div>
-          <div style="display:flex;gap:6px;flex-shrink:0">
-            ${this._sidebarMediaResult.kind === 'video'
-              ? `<button type="button" class="btn btn-primary btn-sm" onclick="ChatUI.downloadChatMediaBlob('${MD.escapeHtml(this._sidebarMediaResult.blobId)}', 'lavanya-animation-${Date.now()}.mp4')">Download</button>`
-              : `<a class="btn btn-primary btn-sm" style="text-decoration:none" href="${this._sidebarMediaResult.dataUrl}" download="lavanya-image-${Date.now()}.png">Download</a>`
-            }
-            <button type="button" class="btn btn-secondary btn-sm" onclick="App.navigate('library','media')">Library</button>
-            <button type="button" class="icon-btn sm" title="Close preview" onclick="ChatUI.dismissSidebarMediaResult()"><i data-lucide="x"></i></button>
-          </div>
-        </div>
-      </div>
-    ` : '';
-
-    const freeAnimNoticeHtml = (isAnim && !isPaidMedia && !this._sidebarMediaError) ? `
-      <div class="sb-free-anim-banner">
-        <div class="sb-free-anim-text">हे फीचर वापरण्यासाठी Paid API Key निवडा</div>
-        <button type="button" class="sb-free-anim-btn" onclick="App.navigate('settings','api_keys')">Add / Manage API Keys</button>
-      </div>
-    ` : '';
-
-    const animQuickChipsHtml = isAnim ? `
-      <div class="sb-anim-chips-row">
-        <button type="button" class="sb-action-chip" onclick="ChatUI.triggerPhotos()">
-          <i data-lucide="image-plus"></i><span>Add photo</span>
-        </button>
-        <button type="button" class="sb-action-chip" onclick="ChatUI.focusSidebarDetailsChip()">
-          <i data-lucide="sparkles"></i><span>Add your details</span>
-        </button>
-      </div>
-    ` : '';
-
-    const controlsPanelHtml = this._sidebarShowControls ? `
-      <div class="sb-controls-sheet">
+    const controlsPopupHtml = this._imsShowControls ? `
+      <div class="ims-popup-menu ims-controls-pop" onclick="event.stopPropagation()">
         <div class="sb-ctrl-group">
           <span class="sb-ctrl-lbl">Aspect Ratio</span>
           <div class="sb-ctrl-pills">
@@ -1659,106 +2410,191 @@ const ChatUI = {
         </div>
         ${isAnim ? `
           <div class="sb-ctrl-group">
-            <span class="sb-ctrl-lbl">Duration &amp; Loop</span>
+            <span class="sb-ctrl-lbl">Duration &amp; Format</span>
             <div class="sb-ctrl-pills">
               ${['5s', '8s', '10s'].map((d) => `
                 <button type="button" class="sb-ctrl-pill ${(this._videoDuration || '5s') === d ? 'active' : ''}" onclick="ChatUI.setSidebarAnimDuration('${d}')">${d}</button>
               `).join('')}
-              <button type="button" class="sb-ctrl-pill ${this._sidebarAnimFormat === 'MP4' ? 'active' : ''}" onclick="ChatUI.setSidebarAnimFormat('MP4')">MP4</button>
-              <button type="button" class="sb-ctrl-pill ${this._sidebarAnimFormat === 'GIF' ? 'active' : ''}" onclick="ChatUI.setSidebarAnimFormat('GIF')">GIF Loop</button>
+              <button type="button" class="sb-ctrl-pill ${this._imsAnimFormat === 'MP4' ? 'active' : ''}" onclick="ChatUI.setSidebarAnimFormat('MP4')">MP4</button>
+              <button type="button" class="sb-ctrl-pill ${this._imsAnimFormat === 'GIF' ? 'active' : ''}" onclick="ChatUI.setSidebarAnimFormat('GIF')">GIF</button>
             </div>
           </div>
         ` : ''}
       </div>
     ` : '';
 
-    const chipRowHtml = (selTpl || this.pendingAttachments.length > 0)
-      ? `<div class="sb-img-chip-row">
-          ${selTpl ? `
-            <span class="img-comp-chip style-chip">
-              <img class="img-chip-mini-thumb" src="./vendor/studio-thumbs/${selTpl.thumbId}.jpg" data-style-id="${selTpl.thumbId}" alt="" onerror="ChatUI._onStudioThumbError(this)">
-              <span>${MD.escapeHtml(selTpl.name)}</span>
-              <button type="button" onclick="ChatUI.selectSidebarImageTemplate('${selTpl.id}')">&times;</button>
-            </span>
-          ` : ''}
-          ${this.pendingAttachments.filter((a) => a.kind === 'image').map((a) => `
-            <div class="pending-img-thumb" style="width:44px;height:44px">
-              <img src="${a.dataUrl}" alt="" style="width:44px;height:44px;border-radius:10px">
-              <button type="button" class="pending-img-remove" onclick="ChatUI.removeAttachment('${a.id}');ChatUI.renderSidebarImagesPage()">&times;</button>
+    const freeAnimBarHtml = (isAnim && !isPaidMedia && !this._sidebarMediaError) ? `
+      <div class="ims-free-anim-row">
+        <span>हे फीचर वापरण्यासाठी Paid API Key निवडा</span>
+        <button type="button" class="ims-free-anim-link" onclick="App.navigate('settings','api_keys')">Add / Manage API Keys</button>
+      </div>
+    ` : '';
+
+    const jobCardHtml = (this._sidebarMediaJob && this._sidebarMediaJob.active) ? `
+      <div class="ims-float-card">
+        <div class="sb-media-status-top">
+          <div class="sb-media-status-left">
+            <span class="gem-live-dots" aria-hidden="true"><span></span><span></span><span></span><span></span></span>
+            <div>
+              <div id="sb-media-job-status" class="sb-media-status-title">${MD.escapeHtml(this._sidebarMediaJob.status)}</div>
+              <div class="sb-media-status-sub">${isAnim ? MD.escapeHtml(mediaInfo.videoModelId) : MD.escapeHtml(mediaInfo.imageModelId)}${isPaidMedia ? ' • Paid Key' : ''}</div>
             </div>
-          `).join('')}
-        </div>`
-      : '';
-
-    pane.innerHTML = `
-      <header class="top-bar">
-        <div class="top-bar-left">
-          <button type="button" class="icon-btn" title="Menu" onclick="App.openSidebar()">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="9.5" x2="20" y2="9.5"/><line x1="4" y1="14.5" x2="20" y2="14.5"/></svg>
-          </button>
-          <button type="button" class="model-pill" onclick="ChatUI.openModelSelector(event)">
-            <span>${MD.escapeHtml(pDisp.title)}</span>
-            ${pDisp.sub ? `<span class="model-sub">${MD.escapeHtml(pDisp.sub)}</span>` : ''}
-            <i data-lucide="chevron-down"></i>
-          </button>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="ChatUI.cancelSidebarMediaJob()">Cancel</button>
         </div>
-        <div class="top-bar-right">
-          <button type="button" class="icon-btn" title="Saved Media" onclick="App.navigate('library','media')"><i data-lucide="images"></i></button>
-          <button type="button" class="icon-btn top-new-chat-btn" title="New chat" onclick="App.newChat()"><i data-lucide="square-pen"></i></button>
-        </div>
-      </header>
+      </div>
+    ` : '';
 
-      <div class="sb-img-body">
-        <div class="sb-img-hero">
-          <h1 class="sb-img-title">${isAnim ? 'Animate a photo<br>or bring an idea to motion' : 'Try a template<br>or describe an idea'}</h1>
-          <div class="sb-img-sub">${isAnim ? `Video &amp; GIF • ${MD.escapeHtml(mediaInfo.videoModelId)}` : `Images Studio • ${MD.escapeHtml(mediaInfo.imageModelId)}`}</div>
-          <div class="sb-studio-tabs">
-            <button type="button" class="sb-studio-tab ${!isAnim ? 'active' : ''}" onclick="ChatUI.setSidebarImgTab('create')">
-              <i data-lucide="image-plus"></i><span>Create</span>
-            </button>
-            <button type="button" class="sb-studio-tab ${isAnim ? 'active' : ''}" onclick="ChatUI.setSidebarImgTab('animate')">
-              <i data-lucide="clapperboard"></i><span>Animate</span>
-              ${isPaidMedia ? '<span class="paid-micro-badge">PAID</span>' : ''}
-            </button>
+    const errCardHtml = this._sidebarMediaError ? `
+      <div class="ims-float-card ims-err-card">
+        <div class="sb-media-err-text">${MD.escapeHtml(this._sidebarMediaError.message)}</div>
+        <div class="sb-media-err-actions">
+          ${this._sidebarMediaError.lastArgs ? `<button type="button" class="btn btn-primary btn-sm" onclick="ChatUI.retrySidebarMediaJob()"><i data-lucide="rotate-cw" style="width:14px;height:14px"></i> Retry</button>` : ''}
+          ${this._sidebarMediaError.isBilling ? `<button type="button" class="btn btn-secondary btn-sm" onclick="App.navigate('settings','api_keys')">Add / Manage API Keys</button>` : ''}
+          <button type="button" class="btn btn-secondary btn-sm" onclick="ChatUI.dismissSidebarMediaResult()">Close</button>
+        </div>
+      </div>
+    ` : '';
+
+    const resultCardHtml = this._sidebarMediaResult ? `
+      <div class="ims-float-card ims-result-card">
+        ${this._sidebarMediaResult.kind === 'video'
+          ? `<video class="sb-media-result-vid" src="${this._sidebarMediaResult.objectUrl}" controls autoplay ${this._sidebarMediaResult.isGifLoop ? 'loop' : ''} playsinline></video>`
+          : `<img class="sb-media-result-img" src="${this._sidebarMediaResult.dataUrl}" alt="${MD.escapeHtml(this._sidebarMediaResult.name)}" onclick="StudioUI.openLightbox('${MD.escapeHtml(this._sidebarMediaResult.mediaId)}', this.src)" />`
+        }
+        <div class="sb-media-result-foot">
+          <div style="min-width:0;flex:1">
+            <div class="sb-media-result-title">${MD.escapeHtml(this._sidebarMediaResult.name)}</div>
+            <div class="sb-media-result-meta">${MD.escapeHtml(this._sidebarMediaResult.meta)}</div>
+          </div>
+          <div style="display:flex;gap:6px;flex-shrink:0">
+            ${this._sidebarMediaResult.kind === 'video'
+              ? `<button type="button" class="btn btn-primary btn-sm" onclick="ChatUI.downloadChatMediaBlob('${MD.escapeHtml(this._sidebarMediaResult.blobId)}', 'lavanya-animation-${Date.now()}.mp4')">Download</button>`
+              : `<a class="btn btn-primary btn-sm" style="text-decoration:none" href="${this._sidebarMediaResult.dataUrl}" download="lavanya-image-${Date.now()}.png">Download</a>`
+            }
+            <button type="button" class="btn btn-secondary btn-sm" onclick="App.navigate('library','media')">Library</button>
+            <button type="button" class="icon-btn sm" title="Close" onclick="ChatUI.dismissSidebarMediaResult()"><i data-lucide="x"></i></button>
           </div>
         </div>
-
-        ${freeAnimNoticeHtml}
-        ${jobCardHtml}
-        ${errCardHtml}
-        ${resultCardHtml}
-
-        <div class="sb-tpl-carousel">
-          <div class="sb-tpl-grid">${cardsHtml}</div>
-        </div>
-
-        ${animQuickChipsHtml}
       </div>
+    ` : '';
 
-      <div class="sb-img-dock">
-        <div class="img-studio-glow" aria-hidden="true"></div>
-        ${controlsPanelHtml}
-        <div class="prompt-capsule sb-img-capsule ${hasPending ? 'has-attachments' : ''}">
-          ${chipRowHtml}
-          <div class="prompt-capsule-row">
-            <button type="button" class="icon-btn prompt-plus-btn" title="Upload photo" onclick="ChatUI.triggerPhotos()">
+    return `
+      ${jobCardHtml}
+      ${errCardHtml}
+      ${resultCardHtml}
+      ${dropdownPopupHtml}
+      ${controlsPopupHtml}
+      <div class="ims-composer-card" onclick="event.stopPropagation()">
+        ${freeAnimBarHtml}
+        <div class="ims-sentence-row">
+          ${sentenceHtml}
+        </div>
+        ${detailsEditorHtml}
+        <div class="ims-composer-controls">
+          <div class="ims-ctrl-left">
+            <button type="button" class="icon-btn sm ims-plus-btn" title="Add photo" onclick="ChatUI.triggerPhotos()">
               <i data-lucide="plus"></i>
             </button>
-            <input id="sb-img-input" type="text" class="sb-img-input" placeholder="${selTpl ? `Add details for ${selTpl.name}...` : (isAnim ? 'Describe motion or add photo...' : 'Describe an image...')}" oninput="ChatUI.syncSidebarImgBtn()" onkeydown="if(event.key==='Enter'){event.preventDefault();ChatUI.submitSidebarImagesPrompt();}" />
-            <button type="button" class="sb-ratio-chip ${this._sidebarShowControls ? 'active' : ''}" title="Aspect ratio &amp; quality" onclick="ChatUI.toggleSidebarMediaControls()">
-              <span>${MD.escapeHtml(activeAspect)}</span>
-              <span class="sb-ratio-dot">•</span>
-              <span>${MD.escapeHtml(activeQuality)}</span>
+            <span class="ims-mode-pill">
+              <i data-lucide="${isAnim ? 'clapperboard' : 'image'}"></i>
+              <span>${isAnim ? 'Animate' : 'Images'}</span>
+              <button type="button" class="ims-mode-x" title="Exit Images Studio" onclick="ChatUI.exitImagesStudio()">&times;</button>
+            </span>
+            <button type="button" class="ims-ratio-pill ${this._imsShowControls ? 'active' : ''}" title="Aspect ratio &amp; quality" onclick="ChatUI.toggleImsControls(event)">
+              <span>${MD.escapeHtml(activeAspect)} • ${MD.escapeHtml(activeQuality)}</span>
             </button>
-            ${isPaidMedia ? '<span class="paid-micro-badge dock-paid" title="Paid Media API Key active">PAID</span>' : ''}
-            <button type="button" id="sb-img-send" class="prompt-send-btn ${hasPending ? 'tool-send-active' : 'tool-send-idle'}" title="${isAnim ? 'Generate Animation' : 'Generate Image'}" onclick="ChatUI.submitSidebarImagesPrompt()">
-              <i data-lucide="arrow-up"></i>
-            </button>
+            ${isPaidMedia ? '<span class="paid-micro-badge">PAID</span>' : ''}
           </div>
+          <button type="button" id="ims-send-btn" class="ims-send-btn ${this._imsCanSubmit() ? 'is-ready' : ''}" title="${isAnim ? 'Generate Animation' : 'Generate Image'}" onclick="ChatUI.submitImsPrompt()">
+            <i data-lucide="arrow-up"></i>
+          </button>
         </div>
       </div>
     `;
+  },
+
+  _imsRefreshComposerOnly() {
+    const slot = document.getElementById('ims-composer-slot');
+    if (!slot) {
+      this.renderSidebarImagesPage();
+      return;
+    }
+    slot.innerHTML = this._imsBuildComposerHtml();
     App.refreshIcons();
+  },
+
+  renderSidebarImagesPage() {
+    const pane = document.getElementById('view-images');
+    if (!pane) return;
+
+    const pDisp = GeminiAPI.getActiveProviderDisplay();
+    const cards = this._imsGetTabCards();
+    const activeCard = this._imsGetActiveCard();
+
+    const tabsHtml = this.IMS_TABS.map((t) => `
+      <button type="button" class="ims-tab ${this._imsActiveTab === t.id ? 'active' : ''}" onclick="ChatUI.setImsTab('${t.id}')">
+        ${MD.escapeHtml(t.label)}
+      </button>
+    `).join('');
+
+    const carouselCardsHtml = cards.map((c, idx) => `
+      <div class="ims-card ${idx === this._imsCardIdx ? 'is-center' : ''}" data-ims-idx="${idx}" onclick="ChatUI._imsScrollCarouselTo(${idx}, true)">
+        ${this._imsRenderCardArtwork(c)}
+        ${c.badge ? `<span class="ims-card-badge">${MD.escapeHtml(c.badge)}</span>` : ''}
+        ${!c.isCustomOwn ? `
+          <div class="ims-card-scrim"></div>
+          <div class="ims-card-label">${MD.escapeHtml(c.name)}</div>
+        ` : ''}
+      </div>
+    `).join('');
+
+    pane.innerHTML = `
+      <div class="ims-shell" onclick="ChatUI.closeImsPopovers()">
+        <div id="ims-ambient-bg" class="ims-ambient-bg" style="background:${activeCard.glow}"></div>
+
+        <header class="top-bar ims-topbar">
+          <div class="top-bar-left">
+            <button type="button" class="icon-btn" title="Menu" onclick="App.openSidebar()">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="9.5" x2="20" y2="9.5"/><line x1="4" y1="14.5" x2="20" y2="14.5"/></svg>
+            </button>
+            <button type="button" class="model-pill" onclick="ChatUI.openModelSelector(event)">
+              <span>${MD.escapeHtml(pDisp.title)}</span>
+              ${pDisp.sub ? `<span class="model-sub">${MD.escapeHtml(pDisp.sub)}</span>` : ''}
+              <i data-lucide="chevron-down"></i>
+            </button>
+          </div>
+          <div class="top-bar-right">
+            <button type="button" class="icon-btn" title="Saved Media" onclick="App.navigate('library','media')"><i data-lucide="images"></i></button>
+            <button type="button" class="icon-btn top-new-chat-btn" title="New chat" onclick="App.newChat()"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/></svg></button>
+          </div>
+        </header>
+
+        <nav class="ims-tabs-bar" aria-label="Image Studio Categories">
+          ${tabsHtml}
+        </nav>
+
+        <div class="ims-stage">
+          <div id="ims-carousel-track" class="ims-carousel-track">
+            ${carouselCardsHtml}
+          </div>
+        </div>
+
+        <div id="ims-composer-slot" class="ims-composer-dock">
+          ${this._imsBuildComposerHtml()}
+        </div>
+      </div>
+    `;
+
+    App.refreshIcons();
+    this._imsBindCarouselScroll();
+    requestAnimationFrame(() => {
+      this._imsScrollCarouselTo(this._imsCardIdx, false);
+      const activeTabEl = pane.querySelector('.ims-tab.active');
+      if (activeTabEl && activeTabEl.scrollIntoView) {
+        activeTabEl.scrollIntoView({ behavior: 'auto', inline: 'center', block: 'nearest' });
+      }
+    });
   },
 
   _onStudioThumbError(imgEl) {
