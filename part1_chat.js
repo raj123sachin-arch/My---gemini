@@ -185,6 +185,8 @@ const ChatUI = {
     this.pendingAttachments = [];
     this.editingMsgIdx = null;
     this._pinnedTurn = null;
+    this._userScrolledUp = false;
+    this._clearScrollTimers();
     this._visibleMsgLimit = 30;
     if (typeof GeminiAPI !== 'undefined') GeminiAPI._sessionThinkingOverride = null;
     this.activeToolMode = chat.mode || null;
@@ -2021,6 +2023,7 @@ const ChatUI = {
   },
 
   _applyActiveTurnStage(userMsgId, aiRowEl = null) {
+    if (!this.isGenerating) return 0;
     const feed = document.getElementById('chat-feed');
     if (!feed || !userMsgId) return 0;
     const userEl = document.getElementById(`msg-row-${userMsgId}`);
@@ -2031,8 +2034,9 @@ const ChatUI = {
 
     const feedH = feed.clientHeight || Math.round(window.innerHeight * 0.72);
     const userH = userEl.offsetHeight || 60;
-    // Reserve full viewport space below user's newly sent bubble so Thinking dots & answer start near the TOP
-    const stageH = Math.max(180, Math.round(feedH - userH - 64));
+    // Bounded stage height while generating (max 55% viewport) so there's never excessive blank void
+    const maxStage = Math.max(140, Math.round(feedH * 0.55));
+    const stageH = Math.max(120, Math.min(maxStage, Math.round(feedH - userH - 72)));
     aiEl.style.minHeight = `${stageH}px`;
     aiEl.setAttribute('data-turn-stage', '1');
 
@@ -2056,36 +2060,72 @@ const ChatUI = {
     this._scrollTimers = [];
   },
 
+  _markUserManualScrollUp() {
+    this._userScrolledUp = true;
+    this._pinnedTurn = null;
+    this._clearScrollTimers();
+  },
+
   _attachFeedScrollWatcher() {
     const feed = document.getElementById('chat-feed');
     if (!feed) return;
     let pointerActive = false;
+    let touchStartY = 0;
+    let lastScrollTop = feed.scrollTop;
     let scrollRafId = 0;
-    const markPointer = () => { pointerActive = true; };
+
     feed.addEventListener('touchstart', (ev) => {
-      markPointer();
+      pointerActive = true;
+      if (ev.touches && ev.touches.length > 0) {
+        touchStartY = ev.touches[0].clientY;
+      }
       const bub = ev.target && ev.target.closest ? ev.target.closest('.user-bubble.editable[data-msg-idx]') : null;
       if (bub) {
         const bIdx = Number(bub.getAttribute('data-msg-idx'));
         if (!Number.isNaN(bIdx)) this._startBubbleHold(bIdx, bub, ev);
       }
     }, { passive: true });
-    const cancelHold = () => this._cancelBubbleHold();
-    feed.addEventListener('touchmove', cancelHold, { passive: true });
-    feed.addEventListener('touchend', cancelHold, { passive: true });
-    feed.addEventListener('touchcancel', cancelHold, { passive: true });
-    feed.addEventListener('wheel', markPointer, { passive: true });
+
+    feed.addEventListener('touchmove', (ev) => {
+      this._cancelBubbleHold();
+      if (ev.touches && ev.touches.length > 0) {
+        const dy = ev.touches[0].clientY - touchStartY;
+        // Dragging finger downward scrolls content UP to older messages -> immediately disable all auto-scroll!
+        if (dy > 8) {
+          this._markUserManualScrollUp();
+        }
+      }
+    }, { passive: true });
+
+    const endTouch = () => {
+      this._cancelBubbleHold();
+    };
+    feed.addEventListener('touchend', endTouch, { passive: true });
+    feed.addEventListener('touchcancel', endTouch, { passive: true });
+
+    feed.addEventListener('wheel', (ev) => {
+      pointerActive = true;
+      if (ev.deltaY < 0) {
+        this._markUserManualScrollUp();
+      }
+    }, { passive: true });
+
     feed.addEventListener('scroll', () => {
-      // Zero layout reads during normal reading/flinging when not actively generating!
-      if (!this.isGenerating && (Date.now() - (this._lastScrollLockTs || 0) > 1000)) return;
       if (scrollRafId) return;
       scrollRafId = requestAnimationFrame(() => {
         scrollRafId = 0;
-        const distFromBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight;
-        if (distFromBottom <= 64) {
+        const curTop = feed.scrollTop;
+        const distFromBottom = feed.scrollHeight - curTop - feed.clientHeight;
+        const scrollingUp = curTop < lastScrollTop - 2;
+        const scrollingDown = curTop > lastScrollTop + 2;
+        lastScrollTop = curTop;
+
+        if (scrollingUp && distFromBottom > 36) {
+          this._markUserManualScrollUp();
+        } else if (pointerActive && distFromBottom > 72 && (Date.now() - (this._lastScrollLockTs || 0) > 120)) {
+          this._markUserManualScrollUp();
+        } else if (distFromBottom <= 28 && (scrollingDown || !this._userScrolledUp)) {
           this._userScrolledUp = false;
-        } else if (pointerActive && (Date.now() - (this._lastScrollLockTs || 0) > 160)) {
-          this._userScrolledUp = true;
         }
       });
     }, { passive: true });
@@ -2093,21 +2133,23 @@ const ChatUI = {
     if (!this._vvBound && typeof window !== 'undefined' && window.visualViewport) {
       this._vvBound = true;
       window.visualViewport.addEventListener('resize', () => {
-        if (!this._userScrolledUp && (this.isGenerating || (Date.now() - (this._lastScrollLockTs || 0) < 900))) {
+        // Never snap scroll when user is manually reading older messages or when idle!
+        if (this.isGenerating && !this._userScrolledUp) {
           this._scrollFeedNow(this._lastSentUserMsgId, Boolean(this._pinnedTurn));
         }
       });
     }
   },
 
-  _scrollFeedNow(anchorUserMsgId = null, preferUserTopIfTall = false) {
+  _scrollFeedNow(anchorUserMsgId = null, preferUserTopIfTall = false, allowWhenScrolledUp = false) {
+    if (this._userScrolledUp && !allowWhenScrolledUp) return;
     const feed = document.getElementById('chat-feed');
     if (!feed) return;
     const targetUserId = anchorUserMsgId || (this._pinnedTurn && this._pinnedTurn.userMsgId) || null;
-    if (preferUserTopIfTall && targetUserId) {
+    if (preferUserTopIfTall && targetUserId && this.isGenerating) {
       const userEl = document.getElementById(`msg-row-${targetUserId}`);
       if (userEl) {
-        if (this.isGenerating && this._pinnedTurn && this._pinnedTurn.userMsgId === targetUserId) {
+        if (this._pinnedTurn && this._pinnedTurn.userMsgId === targetUserId) {
           this._applyActiveTurnStage(targetUserId);
         }
         const feedH = feed.clientHeight || 0;
@@ -2130,17 +2172,17 @@ const ChatUI = {
     const preferTop = Boolean(opts.preferUserTopIfTall);
     if (this._userScrolledUp && !opts.force) return;
     this._lastScrollLockTs = Date.now();
-    this._scrollFeedNow(anchorId, preferTop);
+    this._scrollFeedNow(anchorId, preferTop, Boolean(opts.force));
+    // Delayed reflow anchors MUST respect manual scroll-up immediately (NEVER use opts.force here!)
     requestAnimationFrame(() => {
-      if (!this._userScrolledUp || opts.force) this._scrollFeedNow(anchorId, preferTop);
+      if (!this._userScrolledUp) this._scrollFeedNow(anchorId, preferTop);
     });
-    // Re-anchor across Android soft-keyboard dismiss & SVG/image layout reflow
     this._scrollTimers.push(setTimeout(() => {
-      if (!this._userScrolledUp || opts.force) this._scrollFeedNow(anchorId, preferTop);
+      if (!this._userScrolledUp) this._scrollFeedNow(anchorId, preferTop);
     }, 120));
     this._scrollTimers.push(setTimeout(() => {
-      if (!this._userScrolledUp || opts.force) this._scrollFeedNow(anchorId, preferTop);
-    }, 340));
+      if (!this._userScrolledUp) this._scrollFeedNow(anchorId, preferTop);
+    }, 320));
   },
 
   _renderMessage(m, idx) {
@@ -2191,7 +2233,7 @@ const ChatUI = {
     }
 
     const msgId = m.id || `msg_${idx}`;
-    const isStreamingThis = this.isGenerating && this.streamingMsgId === msgId;
+    const isStreamingThis = Boolean(this.isGenerating && this.streamingMsgId === msgId && !m.isComplete);
     const hasAiImg = Boolean(m.mediaId || m.imageDataUrl);
     const cachedAiSrc = m.mediaId ? (this._mediaDataUrlCache[m.mediaId] || '') : '';
     const initAiSrc = cachedAiSrc || m.imageDataUrl || '';
@@ -2258,11 +2300,19 @@ const ChatUI = {
       : '';
 
     const hasCouncilGroup = Boolean(m.councilGroup && typeof ProTools !== 'undefined' && ProTools.renderCouncilGroupHtml);
+    let renderedMdHtml = '';
+    if (!hasCouncilGroup && !isStreamingThis) {
+      try {
+        renderedMdHtml = MD.render(m.text || '');
+      } catch (_) {
+        renderedMdHtml = `<p>${MD.escapeHtml(m.text || '').replace(/\n/g, '<br>')}</p>`;
+      }
+    }
     const bodyContent = hasCouncilGroup
       ? ProTools.renderCouncilGroupHtml(m.councilGroup, idx, isStreamingThis)
       : (isStreamingThis
           ? (m.text ? `${this._renderStreamingHtml(m.text)}` : '')
-          : `${toolBadgesHtml}${toolCardsHtml}${MD.render(m.text || '')}${imgHtml}${videoHtml}${audioHtml}`);
+          : `${toolBadgesHtml}${toolCardsHtml}${renderedMdHtml}${imgHtml}${videoHtml}${audioHtml}`);
 
     const fb = m.feedback || null;
     const actionsHtml = isStreamingThis
@@ -2300,7 +2350,7 @@ const ChatUI = {
           </button>
         </div>`;
 
-    const stageAttr = (this._pinnedTurn && this._pinnedTurn.aiMsgId === msgId && this._pinnedTurn.minHeightPx > 0)
+    const stageAttr = (isStreamingThis && this._pinnedTurn && this._pinnedTurn.aiMsgId === msgId && this._pinnedTurn.minHeightPx > 0)
       ? ` style="min-height:${this._pinnedTurn.minHeightPx}px" data-turn-stage="1"`
       : '';
     return `
@@ -2556,7 +2606,21 @@ const ChatUI = {
         draining = true;
         drainStartTs = performance.now();
         return new Promise((resolve) => {
+          let guardTimer = null;
+          const doneOnce = () => {
+            if (guardTimer) { clearTimeout(guardTimer); guardTimer = null; }
+            const r = resolveFinish;
+            resolveFinish = null;
+            if (r) r();
+          };
           resolveFinish = resolve;
+          guardTimer = setTimeout(() => {
+            if (!stopped && shownLen < targetText.length) {
+              shownLen = targetText.length;
+              paintNow(targetText);
+            }
+            doneOnce();
+          }, 760);
           schedule();
         });
       },
@@ -2580,40 +2644,37 @@ const ChatUI = {
       if (msgIdx < 0) return false;
 
       const prevScrollTop = feed.scrollTop;
-      const prevMinH = rowEl.style.minHeight || '';
-      const hadStage = rowEl.hasAttribute('data-turn-stage');
+      aiMsg.isStreaming = false;
+      aiMsg.isComplete = true;
 
       const tmp = document.createElement('div');
       tmp.innerHTML = this._renderMessage(aiMsg, msgIdx).trim();
       const freshRow = tmp.firstElementChild;
-      if (!freshRow) return false;
-      if (hadStage && prevMinH) {
-        freshRow.style.minHeight = prevMinH;
-        freshRow.setAttribute('data-turn-stage', '1');
-      }
+      if (!freshRow || !freshRow.querySelector('.ai-actions')) return false;
+
+      // Clear any leftover streaming min-height spacer so no empty black gap remains
+      freshRow.style.minHeight = '';
+      freshRow.removeAttribute('data-turn-stage');
       rowEl.replaceWith(freshRow);
+      this._clearTurnStages(feed);
 
       App.refreshIcons();
       this._hydrateChatMedia();
       this.syncSendButton();
 
-      // Zero scroll jump: stay pinned at top for short answers; only nudge down if action buttons sit below viewport
-      if (!this._userScrolledUp) {
+      // Strictly respect manual scroll-up: never snap back down if user scrolled up!
+      if (this._userScrolledUp) {
+        feed.scrollTop = Math.min(prevScrollTop, Math.max(0, feed.scrollHeight - feed.clientHeight));
+      } else {
         const endEl = freshRow.querySelector('.ai-actions') || freshRow.lastElementChild;
         if (endEl) {
           const feedRect = feed.getBoundingClientRect();
           const endRect = endEl.getBoundingClientRect();
           const overflow = endRect.bottom - (feedRect.bottom - 14);
           if (overflow > 0) {
-            feed.scrollTop = prevScrollTop + overflow + 10;
-          } else {
-            feed.scrollTop = prevScrollTop;
+            feed.scrollTop = feed.scrollTop + overflow + 10;
           }
-        } else {
-          feed.scrollTop = prevScrollTop;
         }
-      } else {
-        feed.scrollTop = prevScrollTop;
       }
       return true;
     } catch (_) {
@@ -2759,12 +2820,16 @@ ${prevText}` }] }],
       }
     } finally {
       delete targetMsg.thoughtText;
+      targetMsg.isStreaming = false;
+      targetMsg.isComplete = true;
       this._liveThoughtHeadline = '';
+      this._pinnedTurn = null;
       this.isGenerating = false;
       this.streamingMsgId = null;
       this.abortController = null;
       if (!this.isTempChat) Store.save();
       this.render();
+      this.syncSendButton();
     }
   },
 
@@ -4873,8 +4938,13 @@ ${prevText}` }] }],
       this._liveThoughtHeadline = '';
       if (this.streamingMsgId) {
         const curM = chat.messages.find((m) => m.id === this.streamingMsgId);
-        if (curM) delete curM.thoughtText;
+        if (curM) {
+          delete curM.thoughtText;
+          curM.isStreaming = false;
+          curM.isComplete = true;
+        }
       }
+      this._pinnedTurn = null;
       this.isGenerating = false;
       this.streamingMsgId = null;
       this.abortController = null;
@@ -4882,6 +4952,7 @@ ${prevText}` }] }],
       Store.save();
       this.renderSidebarChats();
       this.render();
+      this.syncSendButton();
     }
     return finalReply;
   },
@@ -5888,7 +5959,10 @@ Supported types: "bar", "line", "pie", "doughnut". Keep labels concise and numbe
         const msg = err.message === 'NO_API_KEY'
           ? 'API Key not configured yet. Tap **Settings → Manage account** to add your Gemini API key.'
           : `**API Error:** ${err.message}`;
-        if (activeStreamMsg && !activeStreamMsg.text.trim()) {
+        if (activeStreamMsg && activeStreamMsg.text && activeStreamMsg.text.trim()) {
+          // Stream dropped mid-reply: preserve partial reply cleanly & show inline notice so action bar still renders!
+          activeStreamMsg.text = `${activeStreamMsg.text.trim()}\n\n> ⚠️ कनेक्शन मध्येच तुटल्यामुळे उत्तर येथे थांबलं — हवं असल्यास पुन्हा प्रयत्न (Regenerate) कर.`;
+        } else if (activeStreamMsg) {
           activeStreamMsg.text = msg;
           activeStreamMsg.modelLabel = 'System';
         } else {
@@ -5897,6 +5971,8 @@ Supported types: "bar", "line", "pie", "doughnut". Keep labels concise and numbe
             role: 'model',
             text: msg,
             modelLabel: 'System',
+            isStreaming: false,
+            isComplete: true,
             ts: Date.now()
           });
         }
@@ -5904,28 +5980,58 @@ Supported types: "bar", "line", "pie", "doughnut". Keep labels concise and numbe
     } finally {
       if (this._activeStreamRafId) { cancelAnimationFrame(this._activeStreamRafId); this._activeStreamRafId = null; }
       if (this._activeStreamPacer) { this._activeStreamPacer.stop(); this._activeStreamPacer = null; }
+      this._clearScrollTimers();
       this._liveThoughtHeadline = '';
+      this._pinnedTurn = null;
+
       const finishedMsgId = this.streamingMsgId;
       const finishedMsg = finishedMsgId ? chat.messages.find((m) => m.id === finishedMsgId) : null;
-      if (finishedMsg) delete finishedMsg.thoughtText;
+      if (finishedMsg) {
+        delete finishedMsg.thoughtText;
+        finishedMsg.isStreaming = false;
+        finishedMsg.isComplete = true;
+      }
+      const lastChatMsg = chat.messages.length > 0 ? chat.messages[chat.messages.length - 1] : null;
+      if (lastChatMsg && lastChatMsg.role === 'model') {
+        delete lastChatMsg.thoughtText;
+        lastChatMsg.isStreaming = false;
+        lastChatMsg.isComplete = true;
+      }
+
       this.isGenerating = false;
       this.streamingMsgId = null;
       this.abortController = null;
       chat.updatedAt = Date.now();
       if (!this.isTempChat) Store.save();
       this.renderSidebarChats();
-      const updatedInPlace = finishedMsg && !finishedMsg.councilGroup
+
+      const hasExtraPushedMsg = Boolean(lastChatMsg && finishedMsg && lastChatMsg.id !== finishedMsg.id);
+      let updatedInPlace = (!hasExtraPushedMsg && finishedMsg && !finishedMsg.councilGroup)
         ? this._finalizeChatTurnInPlace(chat, finishedMsg)
         : false;
-      if (!updatedInPlace) {
-        this.render();
-        if (this._pinnedTurn && this._pinnedTurn.userMsgId === userMsgId) {
-          this._applyActiveTurnStage(userMsgId);
-        }
-        if (!this._userScrolledUp) {
-          this._applyPostRenderScroll({ anchorUserMsgId: userMsgId, preferUserTopIfTall: Boolean(this._pinnedTurn), force: true });
+
+      // Double-check the finalized DOM node actually rendered .ai-actions (never allow missing action bar!)
+      if (updatedInPlace && finishedMsg) {
+        const finalDomRow = document.getElementById(`msg-row-ai-${finishedMsg.id}`);
+        if (!finalDomRow || !finalDomRow.querySelector('.ai-actions') || finalDomRow.classList.contains('is-streaming')) {
+          updatedInPlace = false;
         }
       }
+
+      if (!updatedInPlace) {
+        const feedBefore = document.getElementById('chat-feed');
+        const savedScrollTop = feedBefore ? feedBefore.scrollTop : 0;
+        const wasScrolledUp = this._userScrolledUp;
+        this.render();
+        this._clearTurnStages();
+        if (wasScrolledUp) {
+          const feedAfter = document.getElementById('chat-feed');
+          if (feedAfter) feedAfter.scrollTop = Math.min(savedScrollTop, Math.max(0, feedAfter.scrollHeight - feedAfter.clientHeight));
+        } else {
+          this._applyPostRenderScroll({ anchorUserMsgId: userMsgId, preferUserTopIfTall: false, force: false });
+        }
+      }
+      this.syncSendButton();
     }
     const out = this._lastReplyText || '';
     this._lastReplyText = '';

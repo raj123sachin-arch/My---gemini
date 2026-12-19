@@ -488,7 +488,7 @@ button {
   flex: 1;
   overflow-y: auto;
   overflow-x: hidden;
-  overflow-anchor: auto;
+  overflow-anchor: none;
   -webkit-overflow-scrolling: touch;
   touch-action: pan-y;
   overscroll-behavior-y: contain;
@@ -7807,4 +7807,21 @@ html, body {
 .user-bubble.is-single-line {
   border-radius: 999px !important;
   padding: 10px 18px;
+}
+
+/* ============================================================================
+   v103 BUGFIX: ZERO SCROLL SNAP-BACK + CLEAN ACTION BAR & SPACER CONTAINMENT
+   ============================================================================ */
+.chat-feed {
+  overflow-anchor: none !important;
+  scroll-snap-type: none !important;
+}
+.msg-row-ai,
+.msg-row-user {
+  content-visibility: visible !important;
+  contain-intrinsic-size: auto !important;
+  contain: none !important;
+}
+.msg-row-ai:not(.is-streaming) {
+  min-height: 0 !important;
 }

@@ -2744,6 +2744,25 @@ ${savedSummary}`
     };
   },
 
+  async _readChunkWithTimeout(reader, timeoutMs = 45000) {
+    let timerId = null;
+    try {
+      return await Promise.race([
+        reader.read(),
+        new Promise((_, reject) => {
+          timerId = setTimeout(() => {
+            const err = new Error('Stream read timed out');
+            err.name = 'StreamTimeout';
+            try { reader.cancel().catch(() => {}); } catch (_) {}
+            reject(err);
+          }, timeoutMs);
+        })
+      ]);
+    } finally {
+      if (timerId) clearTimeout(timerId);
+    }
+  },
+
   _splitInlineThinkTags(rawText) {
     const s = String(rawText || '');
     const thoughts = [];
@@ -2911,44 +2930,46 @@ ${savedSummary}`
     let fullText = '';
     let fullThought = '';
 
+    const handleCompatLine = (rawLine) => {
+      const line = rawLine.trim();
+      if (!line.startsWith('data:')) return;
+      const payloadStr = line.slice(5).trim();
+      if (!payloadStr || payloadStr === '[DONE]') return;
+      try {
+        const parsed = JSON.parse(payloadStr);
+        const deltaObj = parsed?.choices?.[0]?.delta || {};
+        const rDelta = deltaObj.reasoning || deltaObj.reasoning_content || '';
+        if (typeof rDelta === 'string' && rDelta.length > 0) {
+          fullThought += rDelta;
+          if (onThought) onThought(fullThought);
+        }
+        const delta = deltaObj.content;
+        if (typeof delta === 'string' && delta.length > 0) {
+          fullText += delta;
+          const split = this._splitInlineThinkTags(fullText);
+          if (split.thought && onThought) onThought(fullThought ? `${fullThought}\n${split.thought}` : split.thought);
+          if (split.visible && onChunk) onChunk(split.visible);
+        }
+      } catch (_) {}
+    };
+
     try {
       while (true) {
-        const { value, done } = await reader.read();
+        const { value, done } = await this._readChunkWithTimeout(reader, 45000);
         if (done) break;
         buffer += decoder.decode(value, { stream: true });
         const lines = buffer.split(/\r?\n/);
         buffer = lines.pop() || '';
-        for (const rawLine of lines) {
-          const line = rawLine.trim();
-          if (!line.startsWith('data:')) continue;
-          const payloadStr = line.slice(5).trim();
-          if (!payloadStr || payloadStr === '[DONE]') continue;
-          try {
-            const parsed = JSON.parse(payloadStr);
-            const deltaObj = parsed?.choices?.[0]?.delta || {};
-            const rDelta = deltaObj.reasoning || deltaObj.reasoning_content || '';
-            if (typeof rDelta === 'string' && rDelta.length > 0) {
-              fullThought += rDelta;
-              if (onThought) onThought(fullThought);
-            }
-            const delta = deltaObj.content;
-            if (typeof delta === 'string' && delta.length > 0) {
-              fullText += delta;
-              const split = this._splitInlineThinkTags(fullText);
-              if (split.thought && onThought) onThought(fullThought ? `${fullThought}\n${split.thought}` : split.thought);
-              if (split.visible && onChunk) onChunk(split.visible);
-            }
-          } catch (_) {}
-        }
+        for (const rawLine of lines) handleCompatLine(rawLine);
       }
+      if (buffer.trim()) handleCompatLine(buffer);
     } catch (err) {
-      if (err?.name === 'AbortError') {
-        const vis = this._splitInlineThinkTags(fullText).visible.trim();
-        if (vis) {
-          Store.trackUsage();
-          return vis;
-        }
-        throw err;
+      const vis = this._splitInlineThinkTags(fullText).visible.trim();
+      if (vis) {
+        this.lastModelLabel = this.getActiveProviderDisplay().title;
+        this.lastWasFallback = false;
+        Store.trackUsage();
+        return vis;
       }
       throw err;
     }
@@ -3037,29 +3058,32 @@ ${savedSummary}`
     const decoder = new TextDecoder('utf-8');
     let buffer = '';
     let fullText = '';
+    const handleAntLine = (rawLine) => {
+      const line = rawLine.trim();
+      if (!line.startsWith('data:')) return;
+      const payloadStr = line.slice(5).trim();
+      if (!payloadStr || payloadStr === '[DONE]') return;
+      try {
+        const parsed = JSON.parse(payloadStr);
+        if (parsed.type === 'content_block_delta' && parsed.delta?.type === 'text_delta' && parsed.delta.text) {
+          fullText += parsed.delta.text;
+          if (onChunk) onChunk(fullText);
+        }
+      } catch (_) {}
+    };
     try {
       while (true) {
-        const { value, done } = await reader.read();
+        const { value, done } = await this._readChunkWithTimeout(reader, 45000);
         if (done) break;
         buffer += decoder.decode(value, { stream: true });
         const lines = buffer.split(/\r?\n/);
         buffer = lines.pop() || '';
-        for (const rawLine of lines) {
-          const line = rawLine.trim();
-          if (!line.startsWith('data:')) continue;
-          const payloadStr = line.slice(5).trim();
-          if (!payloadStr || payloadStr === '[DONE]') continue;
-          try {
-            const parsed = JSON.parse(payloadStr);
-            if (parsed.type === 'content_block_delta' && parsed.delta?.type === 'text_delta' && parsed.delta.text) {
-              fullText += parsed.delta.text;
-              if (onChunk) onChunk(fullText);
-            }
-          } catch (_) {}
-        }
+        for (const rawLine of lines) handleAntLine(rawLine);
       }
+      if (buffer.trim()) handleAntLine(buffer);
     } catch (err) {
-      if (err?.name === 'AbortError' && fullText.trim()) {
+      if (fullText.trim()) {
+        this.lastModelLabel = this.getActiveProviderDisplay().title;
         Store.trackUsage();
         return fullText.trim();
       }
@@ -3333,41 +3357,40 @@ ${savedSummary}`
     let fullText = '';
     let fullThought = '';
 
+    const handleOrLine = (rawLine) => {
+      const line = rawLine.trim();
+      if (!line.startsWith('data:')) return;
+      const payloadStr = line.slice(5).trim();
+      if (!payloadStr || payloadStr === '[DONE]') return;
+      try {
+        const parsed = JSON.parse(payloadStr);
+        const deltaObj = parsed?.choices?.[0]?.delta || {};
+        const rDelta = deltaObj.reasoning || deltaObj.reasoning_content || '';
+        if (typeof rDelta === 'string' && rDelta.length > 0) {
+          fullThought += rDelta;
+          if (onThought) onThought(fullThought);
+        }
+        const delta = deltaObj.content;
+        if (typeof delta === 'string' && delta.length > 0) {
+          fullText += delta;
+          if (onChunk) onChunk(fullText);
+        }
+      } catch (_) {}
+    };
     try {
       while (true) {
-        const { value, done } = await reader.read();
+        const { value, done } = await this._readChunkWithTimeout(reader, 45000);
         if (done) break;
         buffer += decoder.decode(value, { stream: true });
         const lines = buffer.split(/\r?\n/);
         buffer = lines.pop() || '';
-        for (const rawLine of lines) {
-          const line = rawLine.trim();
-          if (!line.startsWith('data:')) continue;
-          const payloadStr = line.slice(5).trim();
-          if (!payloadStr || payloadStr === '[DONE]') continue;
-          try {
-            const parsed = JSON.parse(payloadStr);
-            const deltaObj = parsed?.choices?.[0]?.delta || {};
-            const rDelta = deltaObj.reasoning || deltaObj.reasoning_content || '';
-            if (typeof rDelta === 'string' && rDelta.length > 0) {
-              fullThought += rDelta;
-              if (onThought) onThought(fullThought);
-            }
-            const delta = deltaObj.content;
-            if (typeof delta === 'string' && delta.length > 0) {
-              fullText += delta;
-              if (onChunk) onChunk(fullText);
-            }
-          } catch (_) {}
-        }
+        for (const rawLine of lines) handleOrLine(rawLine);
       }
+      if (buffer.trim()) handleOrLine(buffer);
     } catch (err) {
-      if (err?.name === 'AbortError') {
-        if (fullText.trim()) {
-          Store.trackUsage();
-          return fullText.trim();
-        }
-        throw err;
+      if (fullText.trim()) {
+        Store.trackUsage();
+        return fullText.trim();
       }
       throw err;
     }
@@ -3605,7 +3628,7 @@ ${savedSummary}`
 
         try {
           while (true) {
-            const { value, done } = await reader.read();
+            const { value, done } = await this._readChunkWithTimeout(reader, 45000);
             if (done) break;
             buffer += decoder.decode(value, { stream: true });
             const lines = buffer.split(/\r?\n/);
@@ -3623,12 +3646,11 @@ ${savedSummary}`
             if (tail && tail !== '[DONE]') processEventJson(tail);
           }
         } catch (streamErr) {
-          if (streamErr?.name === 'AbortError') {
-            if (fullText.trim()) {
-              this._recordUsageFromApi(model, streamUsageMeta, contents, fullSystem, fullText, fullThought);
-              return fullText.trim();
-            }
-            throw streamErr;
+          if (fullText.trim()) {
+            this.lastModelLabel = presetObj.shortLabel;
+            this.lastWasFallback = mIdx > 0;
+            this._recordUsageFromApi(model, streamUsageMeta, contents, fullSystem, fullText, fullThought);
+            return fullText.trim();
           }
           throw streamErr;
         }
@@ -7029,9 +7051,8 @@ const App = {
         }
         /* Stage 1 Polish (v43): KaTeX Math, Highlight.js Code Colors, Drafts Switcher & Scroll Containment */
         .msg-row-ai, .msg-row-user {
-          contain: layout style;
-          content-visibility: auto;
-          contain-intrinsic-size: 0 120px;
+          contain: none;
+          content-visibility: visible;
         }
         .chat-load-older-wrap {
           display: flex; justify-content: center; padding: 6px 0 14px;
