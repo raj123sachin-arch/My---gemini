@@ -6936,3 +6936,301 @@ html, body {
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
 }
+
+/* ============================================================================
+   v97 PART 1: PREMIUM VISUAL POLISH (Sections 0, 1, 2, 3 + Minimal Model Bar)
+   Surface Contrast over Borders | Single-line Pill | Crisp Hero | Bright Actions
+   ============================================================================ */
+
+/* --- 0. Global Surface Elevation & Soft Squircle Corners --- */
+.card,
+.sheet-panel,
+.bottom-sheet,
+.dropdown-menu {
+  background: #1a1c22;
+  border: none !important;
+  border-radius: 24px;
+}
+[data-theme="light"] .card,
+[data-theme="light"] .sheet-panel,
+[data-theme="light"] .bottom-sheet,
+[data-theme="light"] .dropdown-menu {
+  background: #f2f5fa;
+  border: none !important;
+}
+.sheet-panel,
+.bottom-sheet {
+  border-radius: 28px 28px 0 0;
+}
+
+/* --- 1. Refined Top Bar & Single-Line Pill Input Box --- */
+.model-pill {
+  font-size: 16.5px !important;
+  font-weight: 400 !important;
+  letter-spacing: -0.005em !important;
+  gap: 5px;
+}
+.model-pill .model-sub {
+  font-size: 14.5px !important;
+  font-weight: 400 !important;
+  opacity: 0.78;
+}
+.top-new-chat-btn svg {
+  opacity: 0.88;
+}
+
+#view-chat .prompt-dock {
+  padding: 6px 14px calc(22px + env(safe-area-inset-bottom)) !important;
+}
+#view-chat .prompt-capsule.single-line-pill {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+  min-height: 58px !important;
+  border-radius: 32px !important;
+  background: rgba(28, 30, 36, 0.96) !important;
+  border: none !important;
+  padding: 6px 8px 6px 10px !important;
+  gap: 4px !important;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.28);
+  transition: border-radius 0.16s ease, background 0.16s ease;
+}
+[data-theme="light"] #view-chat .prompt-capsule.single-line-pill {
+  background: #eef2f7 !important;
+  box-shadow: 0 2px 12px rgba(15, 23, 42, 0.08);
+}
+#view-chat .prompt-capsule.single-line-pill.is-multiline,
+#view-chat .prompt-capsule.single-line-pill.has-attachments {
+  border-radius: 26px !important;
+  padding: 8px 8px 8px 10px !important;
+}
+.prompt-pill-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+#view-chat .prompt-capsule.single-line-pill.is-multiline .prompt-pill-row {
+  align-items: flex-end;
+}
+#view-chat .prompt-capsule.single-line-pill .prompt-textarea {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px !important;
+  max-height: 160px !important;
+  padding: 10px 6px !important;
+  font-size: 17px !important;
+  line-height: 1.4 !important;
+  resize: none;
+  overflow-y: auto;
+}
+#view-chat .prompt-capsule.single-line-pill .prompt-textarea::placeholder {
+  font-size: 17px !important;
+  color: #9aa0a6;
+}
+#view-chat .prompt-capsule.single-line-pill .prompt-plus-btn {
+  width: 40px !important;
+  height: 40px !important;
+  flex-shrink: 0;
+}
+#view-chat .prompt-capsule.single-line-pill .prompt-send-btn {
+  width: 44px !important;
+  height: 44px !important;
+  flex-shrink: 0;
+}
+#view-chat .prompt-capsule.single-line-pill .mic-btn {
+  width: 36px !important;
+  height: 36px !important;
+  flex-shrink: 0;
+}
+#view-chat .magic-enhance-btn {
+  width: 34px !important;
+  height: 34px !important;
+  color: #c8dcff !important;
+  flex-shrink: 0;
+}
+[data-theme="light"] #view-chat .magic-enhance-btn {
+  color: #1a73e8 !important;
+}
+.magic-enhance-btn.is-hidden {
+  display: none !important;
+}
+
+/* --- 2. Home Screen: Crisp Vector Logo, Calm Solid Avatar, Airy Negative Space --- */
+.gem-brand-symbol-wrap {
+  width: 56px;
+  height: 56px;
+}
+.gem-brand-symbol {
+  width: 50px;
+  height: 50px;
+  filter: none !important;
+  image-rendering: -webkit-optimize-contrast;
+}
+.top-avatar-btn.calm-avatar {
+  width: 32px !important;
+  height: 32px !important;
+  border: none !important;
+  box-shadow: none !important;
+  margin-left: 6px;
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
+/* --- 3. Chat Screen: Bright Action Icons, Regenerate, Clear Edit Icon & Top Scroll Fade --- */
+.ai-actions {
+  gap: 4px;
+}
+.ai-actions-left {
+  gap: 2px;
+  flex-wrap: nowrap;
+}
+.ai-action-icon-btn {
+  width: 33px;
+  height: 33px;
+  color: #d0d6e0 !important;
+}
+[data-theme="light"] .ai-action-icon-btn {
+  color: #424954 !important;
+}
+.ai-action-icon-btn svg {
+  width: 17.5px;
+  height: 17.5px;
+  stroke-width: 1.85;
+}
+.user-bubble-edit-trigger {
+  color: #c6ccd6 !important;
+  opacity: 0.88 !important;
+}
+[data-theme="light"] .user-bubble-edit-trigger {
+  color: #4f5866 !important;
+  opacity: 0.85 !important;
+}
+
+/* Smooth Top Scroll Gradient Fade behind Header on Active Chat */
+#view-chat:not(.is-home) .top-bar {
+  position: relative;
+}
+#view-chat:not(.is-home) .top-bar::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  height: 22px;
+  background: linear-gradient(to bottom, var(--bg-pure) 0%, rgba(0, 0, 0, 0) 100%);
+  pointer-events: none;
+  z-index: 9;
+}
+[data-theme="light"] #view-chat:not(.is-home) .top-bar::after {
+  background: linear-gradient(to bottom, #ffffff 0%, rgba(255, 255, 255, 0) 100%);
+}
+
+/* --- 13. Minimal Borderless Model Selector Dropdown (Primary/Backup + Thinking + Offline) --- */
+.model-dropdown-card {
+  width: min(284px, calc(100vw - 24px)) !important;
+  background: #1c1e24 !important;
+  border: none !important;
+  border-radius: 24px !important;
+  padding: 8px !important;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.62) !important;
+}
+[data-theme="light"] .model-dropdown-card {
+  background: #f4f7fc !important;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.16) !important;
+}
+.model-dropdown-card .md-item {
+  justify-content: flex-start;
+  gap: 11px;
+  padding: 10px 11px;
+  border-radius: 15px;
+}
+.model-dropdown-card .md-item-ic {
+  width: 20px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #cfd5df;
+  flex-shrink: 0;
+}
+[data-theme="light"] .model-dropdown-card .md-item-ic {
+  color: #464e59;
+}
+.model-dropdown-card .md-item-ic svg {
+  width: 17px;
+  height: 17px;
+  stroke-width: 1.75;
+}
+.model-dropdown-card .md-item-text {
+  flex: 1;
+  min-width: 0;
+}
+.model-dropdown-card .md-item-title {
+  font-size: 14.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.model-dropdown-card .md-item-sub {
+  font-size: 12px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.md-subtle-pill {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: #b4bcc8;
+  background: rgba(255, 255, 255, 0.08);
+  padding: 3px 9px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+[data-theme="light"] .md-subtle-pill {
+  color: #4c5563;
+  background: rgba(15, 23, 42, 0.07);
+}
+.model-dropdown-card .md-think-trigger {
+  padding: 10px 11px;
+  border-radius: 15px;
+}
+.md-think-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 11px;
+}
+.model-dropdown-card .md-think-label {
+  font-size: 14.5px;
+  font-weight: 500;
+}
+.model-dropdown-card .md-think-sublist {
+  padding: 2px 4px 4px 30px;
+}
+.model-dropdown-card .md-divider {
+  background: rgba(255, 255, 255, 0.06);
+  margin: 4px 10px;
+}
+[data-theme="light"] .model-dropdown-card .md-divider {
+  background: rgba(15, 23, 42, 0.07);
+}
+.md-local-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.md-gear-btn {
+  color: #b8c0cc;
+  background: transparent !important;
+  border: none !important;
+  margin-right: 4px;
+}
+.md-manage-row {
+  padding-top: 9px !important;
+  padding-bottom: 9px !important;
+}
+.md-muted-chev {
+  color: var(--text-secondary) !important;
+}

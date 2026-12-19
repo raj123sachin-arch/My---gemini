@@ -2441,51 +2441,185 @@ ${savedSummary}`
   },
 
 
+  _formatThinkShortLabel(lvl) {
+    const clean = String(lvl || 'auto').toLowerCase();
+    if (clean === 'xhigh') return 'XHigh';
+    return clean.charAt(0).toUpperCase() + clean.slice(1);
+  },
+
+  getPrimaryAndBackupSlots() {
+    const api = Store.state.api || {};
+    const curProv = api.provider || 'gemini';
+    const preset = this.resolvePreset();
+    const hasGem1 = Boolean((api.primaryKey || '').trim());
+    const hasGem2 = Boolean((api.secondaryKey || '').trim());
+    const hasSarv = Boolean((api.sarvamKey || '').trim());
+    const hasCust = Boolean((api.customKey || '').trim() && (api.customEndpoint || '').trim() && (api.customModel || '').trim());
+    const hasOR = Boolean((api.openRouterKey || '').trim());
+    const hasOai = Boolean((api.openaiKey || '').trim());
+    const hasAnt = Boolean((api.anthropicKey || '').trim());
+
+    const extConfigured = [];
+    if (hasSarv) {
+      const rawMod = (api.sarvamModel || 'sarvam-105b').trim();
+      const suffix = rawMod.replace(/^sarvam[-_\s]*/i, '').trim().toUpperCase();
+      extConfigured.push({
+        configured: true,
+        provider: 'sarvam',
+        geminiSlot: null,
+        title: suffix ? `Sarvam ${suffix}` : 'Sarvam AI',
+        sub: rawMod,
+        isActive: curProv === 'sarvam'
+      });
+    }
+    if (hasCust) {
+      const cName = (api.customName || api.customModel || 'Custom AI').trim();
+      extConfigured.push({
+        configured: true,
+        provider: 'custom',
+        geminiSlot: null,
+        title: cName,
+        sub: (api.customModel || 'Custom API').trim(),
+        isActive: curProv === 'custom'
+      });
+    }
+    if (hasOR) {
+      const orMod = (api.openRouterModel || 'openrouter/free').split('/').pop().replace(':free', '');
+      extConfigured.push({
+        configured: true,
+        provider: 'openrouter',
+        geminiSlot: null,
+        title: orMod || 'OpenRouter',
+        sub: 'OpenRouter',
+        isActive: curProv === 'openrouter'
+      });
+    }
+    if (hasOai) {
+      const mod = (api.openaiModel || 'gpt-4o-mini').trim();
+      extConfigured.push({
+        configured: true,
+        provider: 'openai',
+        geminiSlot: null,
+        title: mod,
+        sub: 'OpenAI',
+        isActive: curProv === 'openai'
+      });
+    }
+    if (hasAnt) {
+      const mod = (api.anthropicModel || 'claude-3-5-sonnet-latest').trim().replace(/-latest$/i, '');
+      extConfigured.push({
+        configured: true,
+        provider: 'anthropic',
+        geminiSlot: null,
+        title: mod,
+        sub: 'Claude',
+        isActive: curProv === 'anthropic'
+      });
+    }
+
+    let primary = null;
+    let backup = null;
+    let extCursor = 0;
+
+    if (hasGem1) {
+      primary = {
+        slotRole: 'primary',
+        configured: true,
+        provider: 'gemini',
+        geminiSlot: 'primary',
+        title: preset.label || `Gemini ${preset.shortLabel}`,
+        sub: 'Primary key',
+        isActive: curProv === 'gemini' && (api.activeSlot !== 'secondary' || !hasGem2)
+      };
+    } else if (extConfigured.length > 0) {
+      primary = { ...extConfigured[0], slotRole: 'primary', sub: `Primary • ${extConfigured[0].sub}` };
+      extCursor = 1;
+    } else {
+      primary = {
+        slotRole: 'primary',
+        configured: false,
+        provider: null,
+        geminiSlot: 'primary',
+        title: 'Primary key',
+        sub: 'Tap to add API key',
+        isActive: false
+      };
+    }
+
+    const remainingExt = extConfigured.slice(extCursor);
+    const activeRemainingExt = remainingExt.find((x) => x.isActive) || remainingExt[0] || null;
+    if (activeRemainingExt && (!hasGem2 || curProv !== 'gemini' || api.activeSlot !== 'secondary')) {
+      backup = { ...activeRemainingExt, slotRole: 'backup', sub: `Backup • ${activeRemainingExt.sub}` };
+    } else if (hasGem2) {
+      backup = {
+        slotRole: 'backup',
+        configured: true,
+        provider: 'gemini',
+        geminiSlot: 'secondary',
+        title: preset.label || `Gemini ${preset.shortLabel}`,
+        sub: 'Backup key',
+        isActive: curProv === 'gemini' && api.activeSlot === 'secondary'
+      };
+    } else {
+      backup = {
+        slotRole: 'backup',
+        configured: false,
+        provider: null,
+        geminiSlot: 'secondary',
+        title: 'Backup key',
+        sub: 'Tap to add API key',
+        isActive: false
+      };
+    }
+
+    return [primary, backup];
+  },
+
   getActiveProviderDisplay() {
     const api = Store.state.api || {};
     const prov = api.provider || 'gemini';
     const thinkLvl = (typeof this.getEffectiveThinkingSetting === 'function')
       ? this.getEffectiveThinkingSetting()
       : (api.thinkingLevel || 'auto');
-    const thinkCap = thinkLvl.charAt(0).toUpperCase() + thinkLvl.slice(1);
+    const thinkCap = this._formatThinkShortLabel(thinkLvl);
 
     if (prov === 'local_gguf') {
       const lbl = (typeof LocalLLM !== 'undefined' && LocalLLM.getShortLabel) ? LocalLLM.getShortLabel() : 'Local AI';
       const loaded = Boolean(typeof LocalLLM !== 'undefined' && LocalLLM.getLoadedModelName && LocalLLM.getLoadedModelName());
-      return { provider: 'local_gguf', title: `🦙 ${lbl}`, sub: 'Offline', badge: 'LOCAL', hasKey: loaded, isGemini: false, isLocal: true };
+      return { provider: 'local_gguf', title: lbl, sub: 'Offline', badge: 'LOCAL', hasKey: loaded, isGemini: false, isLocal: true };
     }
     if (prov === 'sarvam') {
       const rawMod = (api.sarvamModel || 'sarvam-105b').trim();
       const suffix = rawMod.replace(/^sarvam[-_\s]*/i, '').trim().toUpperCase();
       const niceMod = suffix ? `Sarvam ${suffix}` : 'Sarvam AI';
       const hasKey = Boolean((api.sarvamKey || '').trim());
-      return { provider: 'sarvam', title: `🇮🇳 ${niceMod}`, sub: '', badge: 'SARVAM', hasKey, isGemini: false, isLocal: false };
+      return { provider: 'sarvam', title: niceMod, sub: thinkCap, badge: 'SARVAM', hasKey, isGemini: false, isLocal: false };
     }
     if (prov === 'custom') {
       const rawName = (api.customName || '').trim();
       const shortMod = (api.customModel || 'Custom AI').split('/').pop().trim();
       const title = rawName || shortMod || 'Custom AI';
       const hasKey = Boolean((api.customKey || '').trim() && (api.customEndpoint || '').trim() && (api.customModel || '').trim());
-      return { provider: 'custom', title: `🔌 ${title}`, sub: '', badge: 'CUSTOM', hasKey, isGemini: false, isLocal: false };
+      return { provider: 'custom', title, sub: thinkCap, badge: 'CUSTOM', hasKey, isGemini: false, isLocal: false };
     }
     if (prov === 'openai') {
       const mod = (api.openaiModel || 'gpt-4o-mini').trim();
       const hasKey = Boolean((api.openaiKey || '').trim());
-      return { provider: 'openai', title: `🤖 ${mod}`, sub: '', badge: 'OPENAI', hasKey, isGemini: false, isLocal: false };
+      return { provider: 'openai', title: mod, sub: thinkCap, badge: 'OPENAI', hasKey, isGemini: false, isLocal: false };
     }
     if (prov === 'anthropic') {
       const mod = (api.anthropicModel || 'claude-3-5-sonnet-latest').trim().replace(/-latest$/i, '');
       const hasKey = Boolean((api.anthropicKey || '').trim());
-      return { provider: 'anthropic', title: `🧠 ${mod}`, sub: '', badge: 'CLAUDE', hasKey, isGemini: false, isLocal: false };
+      return { provider: 'anthropic', title: mod, sub: thinkCap, badge: 'CLAUDE', hasKey, isGemini: false, isLocal: false };
     }
     if (prov === 'openrouter') {
       const shortMod = (api.openRouterModel || 'openrouter/free').split('/').pop().replace(':free', '');
       const hasKey = Boolean((api.openRouterKey || '').trim());
-      return { provider: 'openrouter', title: `⚡ ${shortMod}`, sub: '', badge: 'OR', hasKey, isGemini: false, isLocal: false };
+      return { provider: 'openrouter', title: shortMod, sub: thinkCap, badge: 'OR', hasKey, isGemini: false, isLocal: false };
     }
     const hasKey = this.getOrderedKeys().length > 0;
     if (!hasKey) {
-      return { provider: 'gemini', title: '➕ Add API Key', sub: '', badge: 'NO KEY', hasKey: false, isGemini: true, isLocal: false };
+      return { provider: 'gemini', title: 'Add API Key', sub: '', badge: 'NO KEY', hasKey: false, isGemini: true, isLocal: false };
     }
     const preset = this.resolvePreset();
     const badge = api.keyTier === 'paid' ? 'PAID' : 'FREE';
@@ -2626,13 +2760,25 @@ ${savedSummary}`
     return { visible: visible.trimStart(), thought: thoughts.join('\n').trim() };
   },
 
-  _applyCompatReasoningParams(bodyObj, provider, effortOverride = null) {
+  _applyCompatReasoningParams(bodyObj, provider, effortOverride = null, contents = null) {
     if (provider !== 'sarvam') return;
-    const eff = String(effortOverride || Store.state.api?.sarvamReasoningEffort || 'low').toLowerCase();
-    if (eff === 'off') {
+    const rawEff = String(effortOverride || this.getEffectiveThinkingSetting() || 'low').toLowerCase();
+    if (rawEff === 'off' || rawEff === 'none') {
       bodyObj.reasoning_effort = 'none';
-    } else if (['low', 'medium', 'high'].includes(eff)) {
-      bodyObj.reasoning_effort = eff;
+      return;
+    }
+    if (rawEff === 'auto') {
+      const autoRes = this.resolveAutoThinking(contents, '');
+      const autoLvl = String(autoRes?.level || 'LOW').toLowerCase();
+      bodyObj.reasoning_effort = ['low', 'medium', 'high'].includes(autoLvl) ? autoLvl : 'low';
+      return;
+    }
+    if (rawEff === 'xhigh') {
+      bodyObj.reasoning_effort = 'high';
+      return;
+    }
+    if (['low', 'medium', 'high'].includes(rawEff)) {
+      bodyObj.reasoning_effort = rawEff;
     }
   },
 
@@ -2683,7 +2829,7 @@ ${savedSummary}`
     });
     const bodyObj = { model: cfg.model, messages, temperature };
     if (cfg.maxTokens) bodyObj.max_tokens = cfg.maxTokens;
-    this._applyCompatReasoningParams(bodyObj, provider, reasoningEffortOverride);
+    this._applyCompatReasoningParams(bodyObj, provider, reasoningEffortOverride, contents);
 
     const res = await this._fetchCompatWithReasoningFallback(
       cfg.url,
@@ -2728,7 +2874,7 @@ ${savedSummary}`
     });
     const bodyObj = { model: cfg.model, messages, temperature, stream: true };
     if (cfg.maxTokens) bodyObj.max_tokens = cfg.maxTokens;
-    this._applyCompatReasoningParams(bodyObj, provider);
+    this._applyCompatReasoningParams(bodyObj, provider, null, contents);
 
     const res = await this._fetchCompatWithReasoningFallback(
       cfg.url,
@@ -6835,7 +6981,7 @@ const App = {
            GEMINI-STYLE MINIMALIST HOME SCREEN & AMBIENT GLOW (v11)
            ============================================================== */
         #view-chat.is-home {
-          background: radial-gradient(138% 66% at 50% 108%, rgba(36, 86, 218, 0.72) 0%, rgba(20, 48, 132, 0.38) 42%, rgba(8, 18, 52, 0.14) 68%, #000000 84%) !important;
+          background: radial-gradient(150% 62% at 50% 106%, rgba(44, 102, 240, 0.80) 0%, rgba(24, 58, 158, 0.44) 40%, rgba(10, 24, 68, 0.18) 68%, #000000 88%) !important;
         }
         [data-theme="light"] #view-chat.is-home {
           background: radial-gradient(135% 60% at 50% 106%, rgba(26, 115, 232, 0.20) 0%, rgba(26, 115, 232, 0.06) 45%, #ffffff 80%) !important;
@@ -6864,12 +7010,12 @@ const App = {
         .gem-home-wrap {
           display: flex; flex-direction: column; justify-content: space-between;
           min-height: 100%; width: 100%; max-width: 560px; margin: 0 auto;
-          padding: 16px 14px 12px; box-sizing: border-box;
+          padding: 20px 14px 16px; box-sizing: border-box;
         }
         .gem-hero {
           flex: 1; display: flex; flex-direction: column;
           align-items: center; justify-content: center; text-align: center;
-          padding: 24px 8px 16px; gap: 14px;
+          padding: 20px 8px 34px; gap: 16px;
         }
         .gem-sparkle-svg {
           width: 40px; height: 40px;
@@ -6988,42 +7134,32 @@ const App = {
         [data-theme="light"] .gem-sugg-icon { color: #5f6368; }
         .gem-mode-tabs {
           display: flex; align-items: center; justify-content: center;
-          gap: 12px; margin-bottom: 14px;
+          gap: 8px; margin-bottom: 12px;
         }
         .gem-mode-tab {
-          padding: 7px 21px; border-radius: 999px; font-size: 15.5px; font-weight: 500;
-          letter-spacing: 0.01em; border: 1px solid transparent; background: transparent;
-          color: #a8adb5; cursor: pointer; transition: all 0.18s ease;
+          padding: 5px 16px; border-radius: 999px; font-size: 14px; font-weight: 500;
+          letter-spacing: 0.01em; border: none; background: transparent;
+          color: #9aa2b1; cursor: pointer; transition: background 0.18s ease, color 0.18s ease;
         }
         .gem-mode-tab.active {
-          color: #f8f9fa; background: rgba(255, 255, 255, 0.11);
-          border-color: rgba(255, 255, 255, 0.18);
+          color: #f1f5f9; background: rgba(255, 255, 255, 0.10);
         }
         [data-theme="light"] .gem-mode-tab { color: #5f6368; }
         [data-theme="light"] .gem-mode-tab.active {
-          color: #1f1f1f; background: rgba(0, 0, 0, 0.08);
-          border-color: rgba(0, 0, 0, 0.16);
+          color: #1f1f1f; background: rgba(0, 0, 0, 0.07);
         }
         #view-chat .prompt-capsule {
-          min-height: 70px !important;
+          min-height: 58px !important;
           align-items: center !important;
-          border-radius: 36px !important;
-          background: rgba(28, 29, 34, 0.94) !important;
-          border: 1px solid rgba(255, 255, 255, 0.10) !important;
-          padding: 11px 12px 11px 15px !important;
-          gap: 6px !important;
-        }
-        #view-chat .prompt-capsule.two-row-composer {
-          min-height: 0 !important;
-          flex-direction: column !important;
-          align-items: stretch !important;
-          border-radius: 26px !important;
-          padding: 10px 12px 8px 16px !important;
+          border-radius: 32px !important;
+          background: rgba(28, 30, 36, 0.96) !important;
+          border: none !important;
+          padding: 7px 8px 7px 10px !important;
           gap: 4px !important;
         }
         [data-theme="light"] #view-chat .prompt-capsule {
-          background: #f0f4f9 !important;
-          border-color: rgba(0, 0, 0, 0.08) !important;
+          background: #eef2f7 !important;
+          border: none !important;
         }
         .prompt-send-btn.live-idle {
           background: #1b2852 !important;

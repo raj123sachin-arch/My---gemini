@@ -98,8 +98,11 @@ const ProTools = {
     style.id = 'pro-tools-styles';
     style.textContent = `
       .magic-enhance-btn {
-        color: #fdd663 !important;
+        color: #c8dcff !important;
         transition: transform 0.16s ease, opacity 0.16s ease;
+      }
+      [data-theme="light"] .magic-enhance-btn {
+        color: #1a73e8 !important;
       }
       .magic-enhance-btn:hover { transform: scale(1.08); }
       .magic-enhance-btn.loading { animation: proSpin 1s linear infinite; opacity: 0.75; pointer-events: none; }
