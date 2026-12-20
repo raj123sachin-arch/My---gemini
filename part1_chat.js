@@ -1330,6 +1330,8 @@ const ChatUI = {
         { t: 'text', v: 'Animate ' },
         { t: 'photo' },
         { t: 'text', v: ' with ' },
+        { t: 'dropdown', key: 'style', mode: 'categoryStyles', default: '@bringtolife' },
+        { t: 'text', v: ' and ' },
         { t: 'details' }
       ]
     },
@@ -1362,7 +1364,9 @@ const ChatUI = {
         { t: 'text', v: 'Create a character named ' },
         { t: 'dropdown', key: 'role', preset: 'characterRole', default: 'The Professional' },
         { t: 'text', v: ' from ' },
-        { t: 'photo' }
+        { t: 'photo' },
+        { t: 'text', v: ' in ' },
+        { t: 'dropdown', key: 'style', mode: 'categoryStyles', default: '@character' }
       ]
     },
     {
@@ -1393,9 +1397,11 @@ const ChatUI = {
       swatch: 'linear-gradient(135deg, #df4c22, #38110c)',
       promptDesc: 'warm analogue 35mm film burn GIF animation with glowing crimson-amber light leaks, gentle nostalgic flicker and organic motion',
       segments: [
-        { t: 'text', v: 'Turn ' },
+        { t: 'text', v: 'Animate ' },
         { t: 'photo' },
-        { t: 'text', v: ' into an analogue film GIF with ' },
+        { t: 'text', v: ' with ' },
+        { t: 'dropdown', key: 'style', mode: 'categoryStyles', default: '@filmburn' },
+        { t: 'text', v: ' and ' },
         { t: 'details' }
       ]
     },
@@ -1408,8 +1414,10 @@ const ChatUI = {
       swatch: 'linear-gradient(135deg, #cfd6e0, #687385)',
       promptDesc: 'cleanly remove the entire background from the uploaded photo, keep only the main subject with crisp hair and edge cutouts on a pure clean transparent or solid white backdrop',
       segments: [
-        { t: 'text', v: 'Remove the background from ' },
-        { t: 'photo' }
+        { t: 'text', v: 'Remove background from ' },
+        { t: 'photo' },
+        { t: 'text', v: ' with ' },
+        { t: 'dropdown', key: 'style', mode: 'categoryStyles', default: '@removebg' }
       ]
     },
     {
@@ -1475,9 +1483,11 @@ const ChatUI = {
       swatch: 'linear-gradient(135deg, #98a882, #3c4634)',
       promptDesc: 'nostalgic early-2000s layered motion-echo looping GIF with dreamy mist, repeating ghosted frames and rhythmic camera drift',
       segments: [
-        { t: 'text', v: 'Create a GIF like ' },
+        { t: 'text', v: 'Animate ' },
         { t: 'photo' },
-        { t: 'text', v: ' was taken in 2004 with ' },
+        { t: 'text', v: ' with ' },
+        { t: 'dropdown', key: 'style', mode: 'categoryStyles', default: '@kaleidoscope' },
+        { t: 'text', v: ' and ' },
         { t: 'details' }
       ]
     },
@@ -1574,10 +1584,10 @@ const ChatUI = {
       swatch: 'linear-gradient(135deg, #1b4d5c, #d97a4a)',
       promptDesc: 'atmospheric 35mm midnight film photography, deep teal shadows, warm amber rim backlight, fine analog film grain',
       segments: [
-        { t: 'text', v: 'Change the camera angle of ' },
+        { t: 'text', v: 'Restyle ' },
         { t: 'photo' },
-        { t: 'text', v: ' to ' },
-        { t: 'dropdown', key: 'angle', preset: 'cameraAngle', default: '@lowangle' }
+        { t: 'text', v: ' with ' },
+        { t: 'dropdown', key: 'style', mode: 'categoryStyles', default: '@midnightgrain' }
       ]
     },
     {
@@ -1652,7 +1662,7 @@ const ChatUI = {
     {
       id: 'tarotcard',
       category: 'restyle',
-      handle: '@illustration',
+      handle: '@tarotcard',
       name: 'Tarot card',
       glow: 'radial-gradient(120% 72% at 50% 34%, rgba(164, 128, 56, 0.54) 0%, rgba(48, 38, 20, 0.34) 54%, #090b0f 100%)',
       swatch: 'linear-gradient(135deg, #d8ad4c, #2f5b4f)',
@@ -1661,7 +1671,7 @@ const ChatUI = {
         { t: 'text', v: 'Restyle ' },
         { t: 'photo' },
         { t: 'text', v: ' with ' },
-        { t: 'dropdown', key: 'style', mode: 'categoryStyles', default: '@illustration' }
+        { t: 'dropdown', key: 'style', mode: 'categoryStyles', default: '@tarotcard' }
       ]
     },
     {
@@ -1915,19 +1925,34 @@ const ChatUI = {
 
   selectImsDropdownOption(slotKey, value, targetCardId = '') {
     const card = this._imsGetActiveCard();
-    this._imsSetChipValue(card, slotKey, value);
     this._imsOpenDropdown = null;
 
     if (targetCardId) {
       const cards = this._imsGetTabCards();
       const idx = cards.findIndex((c) => c.id === targetCardId);
-      if (idx >= 0 && idx !== this._imsCardIdx) {
+      if (idx >= 0) {
+        this._imsTapLockUntil = Date.now() + 480;
         this._imsCardIdx = idx;
-        this._imsSetChipValue(cards[idx], slotKey, value);
         this._imsScrollCarouselTo(idx, true);
         this._imsSyncAmbientAndActiveCard();
+        this._imsRefreshComposerOnly();
+        return;
       }
     }
+    this._imsSetChipValue(card, slotKey, value);
+    this._imsRefreshComposerOnly();
+  },
+
+  _imsSelectCard(idx, e = null) {
+    if (e) e.stopPropagation();
+    const cards = this._imsGetTabCards();
+    const safeIdx = Math.max(0, Math.min(Number(idx) || 0, cards.length - 1));
+    this._imsTapLockUntil = Date.now() + 480;
+    this._imsCardIdx = safeIdx;
+    this._imsOpenDropdown = null;
+    this._imsShowControls = false;
+    this._imsScrollCarouselTo(safeIdx, true);
+    this._imsSyncAmbientAndActiveCard();
     this._imsRefreshComposerOnly();
   },
 
@@ -2244,6 +2269,7 @@ const ChatUI = {
       if (this._imsScrollRaf) return;
       this._imsScrollRaf = requestAnimationFrame(() => {
         this._imsScrollRaf = 0;
+        if (this._imsTapLockUntil && Date.now() < this._imsTapLockUntil) return;
         const centerX = track.scrollLeft + track.clientWidth / 2;
         const cards = track.querySelectorAll('.ims-card');
         let bestIdx = this._imsCardIdx;
@@ -2487,7 +2513,7 @@ const ChatUI = {
     `).join('');
 
     const carouselCardsHtml = cards.map((c, idx) => `
-      <div class="ims-card ${idx === this._imsCardIdx ? 'is-center' : ''}" data-ims-idx="${idx}" onclick="ChatUI._imsScrollCarouselTo(${idx}, true)">
+      <div class="ims-card ${idx === this._imsCardIdx ? 'is-center' : ''}" data-ims-idx="${idx}" onclick="ChatUI._imsSelectCard(${idx}, event)">
         ${this._imsRenderCardArtwork(c)}
         ${c.badge ? `<span class="ims-card-badge ${c.isAnim ? 'is-anim-badge' : ''}">${c.isAnim ? '<span class="ims-anim-dot"></span>' : ''}${MD.escapeHtml(c.badge)}</span>` : ''}
         ${!c.isCustomOwn ? `
