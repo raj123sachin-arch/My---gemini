@@ -8486,7 +8486,7 @@ html, body {
 }
 
 /* 4. Sidebar Chat History List (Marathi & English):
-      17px Regular 400, line-height 1.45, padding 12px 16px, single-line ellipsis */
+      17px Regular 400, line-height 1.45, tighter padding 10px 16px (~13 rows on screen) */
 #sidebar .chat-list-item,
 #sidebar #sidebar-chats-list .chat-list-item,
 .chat-list-item {
@@ -8495,7 +8495,7 @@ html, body {
   font-weight: 400 !important;
   line-height: 1.45 !important;
   letter-spacing: 0px !important;
-  padding: 12px 16px !important;
+  padding: 10px 16px !important;
   margin: 0 !important;
   color: var(--text-primary) !important;
   font-variation-settings: "opsz" 17, "GRAD" 25 !important;
@@ -8558,7 +8558,8 @@ html, body {
   color: var(--text-primary) !important;
   font-variation-settings: "opsz" 17, "GRAD" 30;
 }
-.ai-body {
+.ai-body,
+.markdown-body {
   font-family: var(--font-sans) !important;
   font-size: 16px !important;
   font-weight: 400 !important;
@@ -8569,76 +8570,100 @@ html, body {
   font-variation-settings: "opsz" 17, "GRAD" 30;
 }
 [data-theme="light"] .user-bubble,
-[data-theme="light"] .ai-body {
+[data-theme="light"] .ai-body,
+[data-theme="light"] .markdown-body {
   font-variation-settings: "opsz" 17, "GRAD" 0;
 }
-.ai-body p {
+.ai-body p,
+.markdown-body p {
   margin: 0 0 13px;
 }
-.ai-body p:last-child {
+.ai-body p:last-child,
+.markdown-body p:last-child {
   margin-bottom: 0;
 }
 .ai-body ul,
-.ai-body ol {
+.ai-body ol,
+.markdown-body ul,
+.markdown-body ol {
   margin: 8px 0 13px;
   padding-left: 22px;
 }
-.ai-body li {
+.ai-body li,
+.markdown-body li {
   margin-bottom: 7px;
   line-height: 1.6;
 }
+
+/* v118: Distinct Bold Visibility (English + Marathi Noto Sans Devanagari 700) */
 .ai-body strong,
-.ai-body b {
-  font-weight: 500 !important;
-  color: var(--text-primary);
-  font-variation-settings: "opsz" 17, "GRAD" 50;
+.ai-body b,
+.markdown-body strong,
+.markdown-body b {
+  font-weight: 700 !important;
+  color: #ffffff !important;
+  font-variation-settings: "opsz" 17, "GRAD" 35;
 }
 [data-theme="light"] .ai-body strong,
-[data-theme="light"] .ai-body b {
-  font-weight: 600 !important;
+[data-theme="light"] .ai-body b,
+[data-theme="light"] .markdown-body strong,
+[data-theme="light"] .markdown-body b {
+  font-weight: 700 !important;
+  color: #111418 !important;
   font-variation-settings: "opsz" 17, "GRAD" 0;
 }
 
-/* Headings in Responses — M3 Medium (500) instead of Semi-Bold (600) */
-.ai-body h1 {
+/* v118: Clearer Response Heading Hierarchy (H2 20px / H3 18.5px, 600, #FFFFFF in dark) */
+.ai-body h1,
+.markdown-body h1 {
   font-size: 22px !important;
-  font-weight: 500 !important;
+  font-weight: 600 !important;
   line-height: 1.32 !important;
   letter-spacing: 0px !important;
-  margin: 18px 0 9px;
+  margin: 18px 0 9px !important;
+  color: #ffffff !important;
   font-variation-settings: "opsz" 18, "GRAD" 20;
 }
-.ai-body h2 {
+.ai-body h2,
+.markdown-body h2 {
   font-size: 20px !important;
-  font-weight: 500 !important;
+  font-weight: 600 !important;
   line-height: 1.35 !important;
   letter-spacing: 0px !important;
-  margin: 18px 0 8px;
+  margin: 18px 0 8px !important;
+  color: #ffffff !important;
   font-variation-settings: "opsz" 18, "GRAD" 20;
 }
-.ai-body h3 {
-  font-size: 18px !important;
-  font-weight: 500 !important;
-  line-height: 1.4 !important;
+.ai-body h3,
+.markdown-body h3 {
+  font-size: 18.5px !important;
+  font-weight: 600 !important;
+  line-height: 1.38 !important;
   letter-spacing: 0px !important;
-  margin: 15px 0 7px;
+  margin: 16px 0 6px !important;
+  color: #ffffff !important;
   font-variation-settings: "opsz" 18, "GRAD" 20;
 }
-.ai-body h4 {
+.ai-body h4,
+.markdown-body h4 {
   font-size: 16.5px !important;
-  font-weight: 500 !important;
+  font-weight: 600 !important;
   line-height: 1.45 !important;
   letter-spacing: 0.05px !important;
-  margin: 13px 0 6px;
+  margin: 14px 0 6px !important;
+  color: #ffffff !important;
   font-variation-settings: "opsz" 17, "GRAD" 30;
 }
 [data-theme="light"] .ai-body h1,
 [data-theme="light"] .ai-body h2,
-[data-theme="light"] .ai-body h3 {
+[data-theme="light"] .ai-body h3,
+[data-theme="light"] .ai-body h4,
+[data-theme="light"] .markdown-body h1,
+[data-theme="light"] .markdown-body h2,
+[data-theme="light"] .markdown-body h3,
+[data-theme="light"] .markdown-body h4 {
+  color: #111418 !important;
   font-variation-settings: "opsz" 18, "GRAD" 0;
-}
-[data-theme="light"] .ai-body h4 {
-  font-variation-settings: "opsz" 17, "GRAD" 0;
 }
 .ai-body code,
 .ai-body pre code {
@@ -8689,12 +8714,32 @@ html, body {
   color: var(--text-secondary) !important;
   font-variation-settings: "opsz" 17, "GRAD" 25;
 }
+/* v118: Settings Section Headers ("Preferences", etc.) matched to Sidebar "Notebooks" / "All" */
 .gem-set-sec {
-  font-size: 13px !important;
-  font-weight: 500 !important;
-  letter-spacing: 0.1px !important;
-  color: var(--text-secondary) !important;
-  font-variation-settings: "opsz" 17, "GRAD" 35;
+  font-family: var(--font-sans) !important;
+  font-size: 16px !important;
+  font-weight: 400 !important;
+  line-height: 1.35 !important;
+  letter-spacing: 0px !important;
+  color: #8e918f !important;
+  font-variation-settings: "opsz" 17, "GRAD" 15 !important;
+}
+[data-theme="light"] .gem-set-sec {
+  color: #5f6368 !important;
+  font-variation-settings: "opsz" 17, "GRAD" 0 !important;
+}
+
+/* v118: Subtle Action Icons Below AI Responses (18px, 1.5px stroke, #C4C7C5 like Gemini) */
+.ai-actions .ai-action-icon-btn:not(.liked):not(.disliked):not(.active) {
+  color: #c4c7c5 !important;
+}
+[data-theme="light"] .ai-actions .ai-action-icon-btn:not(.liked):not(.disliked):not(.active) {
+  color: #444746 !important;
+}
+.ai-actions .ai-action-icon-btn svg {
+  width: 18px !important;
+  height: 18px !important;
+  stroke-width: 1.5px !important;
 }
 .ims-tab {
   font-size: 14.5px;

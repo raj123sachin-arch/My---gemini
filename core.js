@@ -730,7 +730,7 @@ const Store = {
     if (!this.state.api.sarvamModel) this.state.api.sarvamModel = 'sarvam-105b';
     if (!this.state.api.sarvamEndpoint) this.state.api.sarvamEndpoint = 'https://api.sarvam.ai/v1/chat/completions';
     if (!this.state.api.sarvamAuthHeader) this.state.api.sarvamAuthHeader = 'api-subscription-key';
-    if (!['off', 'low', 'medium', 'high'].includes(String(this.state.api.sarvamReasoningEffort || '').toLowerCase())) {
+    if (!['low', 'medium', 'high'].includes(String(this.state.api.sarvamReasoningEffort || '').toLowerCase())) {
       this.state.api.sarvamReasoningEffort = 'low';
     }
     // v112: keep user's custom Gemini model unlocked
@@ -2801,7 +2801,7 @@ ${savedSummary}`
         enforceAlternation: true,
         textOnly: true,
         maxTurns: 12,
-        maxTokens: 4096
+        maxTokens: 8192
       };
     }
     if (provider === 'openai') {
@@ -2926,27 +2926,39 @@ ${savedSummary}`
       body: JSON.stringify(bodyObj),
       ...(signal ? { signal } : {})
     }, 90000);
-    if (!res.ok && (res.status === 400 || res.status === 422) && 'reasoning_effort' in bodyObj) {
+    if (!res.ok && (res.status === 400 || res.status === 422)) {
       const errPeek = await res.clone().text().catch(() => '');
-      if (/reasoning_effort|extra_forbidden|unexpected|not supported|invalid/i.test(errPeek)) {
-        const retryBody = { ...bodyObj };
-        if (retryBody.reasoning_effort === 'none') {
-          retryBody.reasoning_effort = 'low';
-          res = await fetch(url, {
-            method: 'POST',
-            headers,
-            body: JSON.stringify(retryBody),
-            ...(signal ? { signal } : {})
-          });
-        }
-        if (!res.ok && (res.status === 400 || res.status === 422)) {
-          delete retryBody.reasoning_effort;
-          res = await fetch(url, {
-            method: 'POST',
-            headers,
-            body: JSON.stringify(retryBody),
-            ...(signal ? { signal } : {})
-          });
+      if (bodyObj.max_tokens && bodyObj.max_tokens > 4096 && /max_tokens|max_completion_tokens|context_length|less than|too large|exceed/i.test(errPeek)) {
+        const retryTokBody = { ...bodyObj, max_tokens: 4096 };
+        res = await this._fetchWithTimeout(url, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(retryTokBody),
+          ...(signal ? { signal } : {})
+        }, 90000);
+      }
+      if (!res.ok && (res.status === 400 || res.status === 422) && 'reasoning_effort' in bodyObj) {
+        const errPeek2 = await res.clone().text().catch(() => '');
+        if (/reasoning_effort|extra_forbidden|unexpected|not supported|invalid/i.test(errPeek2)) {
+          const retryBody = { ...bodyObj };
+          if (retryBody.reasoning_effort === 'none') {
+            retryBody.reasoning_effort = 'low';
+            res = await this._fetchWithTimeout(url, {
+              method: 'POST',
+              headers,
+              body: JSON.stringify(retryBody),
+              ...(signal ? { signal } : {})
+            }, 90000);
+          }
+          if (!res.ok && (res.status === 400 || res.status === 422)) {
+            delete retryBody.reasoning_effort;
+            res = await this._fetchWithTimeout(url, {
+              method: 'POST',
+              headers,
+              body: JSON.stringify(retryBody),
+              ...(signal ? { signal } : {})
+            }, 90000);
+          }
         }
       }
     }
@@ -2983,13 +2995,13 @@ ${savedSummary}`
     let reply = '';
     if (typeof msgContent === 'string') reply = this._splitInlineThinkTags(msgContent).visible.trim();
     else if (Array.isArray(msgContent)) reply = this._splitInlineThinkTags(msgContent.map((c) => c?.text || '').join('\n')).visible.trim();
-    if (!reply && provider === 'sarvam' && !reasoningEffortOverride) {
-      return this.generateViaOpenAICompat({ provider, contents, systemInstruction, temperature, reasoningEffortOverride: 'off' });
+    if (!reply && provider === 'sarvam' && !reasoningEffortOverride && bodyObj.reasoning_effort !== 'low') {
+      return this.generateViaOpenAICompat({ provider, contents, systemInstruction, temperature, reasoningEffortOverride: 'low' });
     }
     if (!reply) {
       const hadThink = Boolean(msgObj.reasoning_content || msgObj.reasoning);
       throw new Error(hadThink
-        ? `${cfg.providerLabel} ने सर्व टोकन्स विचार करण्यात (Thinking) खर्च केले — वरच्या मॉडेल मेनूतून Sarvam Thinking 'Low' किंवा 'Off' निवडा.`
+        ? `${cfg.providerLabel} ने सर्व टोकन्स विचार करण्यात खर्च केले — कृपया मॉडेल मेनूतून 'Low' निवडा किंवा थोडा लहान प्रश्न विचारा.`
         : `${cfg.providerLabel} कडून रिकामा प्रतिसाद आला.`);
     }
     this.lastModelLabel = this.getActiveProviderDisplay().title;
@@ -3094,12 +3106,15 @@ ${savedSummary}`
 
     const finalVisible = this._splitInlineThinkTags(fullText).visible.trim();
     if (!finalVisible) {
+      if (provider === 'sarvam' && bodyObj.reasoning_effort === 'low' && fullThought) {
+        throw new Error(`${cfg.providerLabel} ने सर्व टोकन्स विचार करण्यात खर्च केले — कृपया मॉडेल मेनूतून 'Low' निवडा किंवा थोडा लहान प्रश्न विचारा.`);
+      }
       const fb = await this.generateViaOpenAICompat({
         provider,
         contents,
         systemInstruction,
         temperature,
-        reasoningEffortOverride: provider === 'sarvam' ? 'off' : null
+        reasoningEffortOverride: provider === 'sarvam' ? 'low' : null
       });
       if (onChunk) onChunk(fb);
       return fb;
