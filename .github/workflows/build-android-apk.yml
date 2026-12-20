@@ -37,7 +37,7 @@ jobs:
           node << 'EOF'
           const fs = require('fs');
           const path = require('path');
-          const { execSync } = require('child_process');
+          const { execSync, execFileSync } = require('child_process');
 
           const vendorDir = 'www/vendor';
           const fontsDir = path.join(vendorDir, 'fonts');
@@ -90,39 +90,150 @@ jobs:
             console.log(`Bundled ${fontMatches.length} KaTeX offline fonts.`);
           }
 
-          // Bundle STATIC Plus Jakarta Sans + Noto Sans Devanagari (.woff2 weights 400, 500, 600, 700) OFFLINE
-          // Static weights render crisp & thick like Google Sans on Android 11 WebView!
+          // v114: Bundle REAL Google Sans (English UI & Text) + Google Sans Code + Noto Sans Devanagari (Marathi) 100% OFFLINE
           const fontRules = [];
           let bundledFontsCount = 0;
-          const staticFontJobs = [
-            { pkg: 'plus-jakarta-sans', family: 'Plus Jakarta Sans', subset: 'latin', weights: [400, 500, 600, 700] },
-            { pkg: 'noto-sans-devanagari', family: 'Noto Sans Devanagari', subset: 'devanagari', weights: [400, 500, 600, 700] },
-            { pkg: 'dm-sans', family: 'DM Sans', subset: 'latin', weights: [400, 500, 600, 700] }
-          ];
-          for (const job of staticFontJobs) {
-            for (const w of job.weights) {
-              const fname = `${job.pkg}-${job.subset}-${w}-normal.woff2`;
-              const fDest = path.join(fontsDir, fname);
-              const fUrl = `https://cdn.jsdelivr.net/npm/@fontsource/${job.pkg}/files/${fname}`;
+          const chromeUA = 'Mozilla/5.0 (Linux; Android 11; Pixel 5) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36';
+          const downloadedFontMap = new Map();
+
+          function isValidWoff2(p) {
+            try {
+              if (!fs.existsSync(p) || fs.statSync(p).size < 1500) return false;
+              const h = fs.readFileSync(p).slice(0, 4).toString('ascii');
+              return h === 'wOF2';
+            } catch (_) { return false; }
+          }
+
+          function bundleGoogleFontsCss(cssUrls, prefix, allowedSubsets) {
+            const urlList = Array.isArray(cssUrls) ? cssUrls : [cssUrls];
+            for (const cssUrl of urlList) {
+              let added = 0;
               try {
-                execSync(`curl -fsSL --retry 2 --max-time 15 "${fUrl}" -o "${fDest}"`, { stdio: 'ignore' });
-                if (fs.existsSync(fDest) && fs.statSync(fDest).size > 2000) {
-                  fontRules.push(`@font-face { font-family: '${job.family}'; font-style: normal; font-weight: ${w}; font-display: swap; src: url('./fonts/${fname}') format('woff2'); }`);
+                const rawCss = execFileSync(
+                  'curl',
+                  ['-fsSL', '--retry', '2', '--max-time', '20', '-A', chromeUA, cssUrl],
+                  { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }
+                );
+                const blockRe = /(?:\/\*\s*([^*]+?)\s*\*\/\s*)?@font-face\s*\{([\s\S]*?)\}/g;
+                let m;
+                let idx = 0;
+                while ((m = blockRe.exec(rawCss)) !== null) {
+                  const subsetComment = (m[1] || '').trim().toLowerCase();
+                  const body = m[2] || '';
+                  if (subsetComment && allowedSubsets && !allowedSubsets.includes(subsetComment)) {
+                    continue;
+                  }
+                  const urlMatch = body.match(/url\((['"]?)(https:\/\/[^)'"]+\.woff2)\1\)/i);
+                  if (!urlMatch) continue;
+                  const remoteUrl = urlMatch[2];
+                  let localName = downloadedFontMap.get(remoteUrl);
+                  if (!localName) {
+                    idx++;
+                    const tag = subsetComment ? subsetComment.replace(/[^a-z0-9]+/g, '-') + '-' : '';
+                    localName = `${prefix}-${tag}${idx}.woff2`;
+                    const fDest = path.join(fontsDir, localName);
+                    try {
+                      execFileSync('curl', ['-fsSL', '--retry', '2', '--max-time', '20', '-A', chromeUA, '-o', fDest, remoteUrl], { stdio: 'ignore' });
+                      if (!isValidWoff2(fDest)) {
+                        try { fs.unlinkSync(fDest); } catch (_) {}
+                        continue;
+                      }
+                      downloadedFontMap.set(remoteUrl, localName);
+                    } catch (_) {
+                      continue;
+                    }
+                  }
+                  const rewritten = body.replace(remoteUrl, `./fonts/${localName}`);
+                  fontRules.push(`@font-face {${rewritten}}`);
+                  added++;
+                  bundledFontsCount++;
+                }
+              } catch (e) {
+                console.log(`Google Fonts CSS skipped (${prefix}):`, e?.message || 'unavailable');
+              }
+              if (added > 0) return added;
+            }
+            return 0;
+          }
+
+          // 1. Real Google Sans (English UI & Body Text — tries italic+weights first, then clean weights)
+          const gsCount = bundleGoogleFontsCss([
+            'https://fonts.googleapis.com/css2?family=Google+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap',
+            'https://fonts.googleapis.com/css2?family=Google+Sans:wght@400;500;600;700&display=swap'
+          ], 'google-sans', ['latin', 'latin-ext']);
+
+          // 2. Google Sans Flex companion (auto-bundled if Google Sans wasn't returned)
+          const gsfCount = gsCount === 0
+            ? bundleGoogleFontsCss([
+                'https://fonts.googleapis.com/css2?family=Google+Sans+Flex:opsz,wght@6..144,400..700&display=swap',
+                'https://fonts.googleapis.com/css2?family=Google+Sans+Flex:wght@400;500;600;700&display=swap'
+              ], 'google-sans-flex', ['latin', 'latin-ext'])
+            : 0;
+
+          // 3. Google Sans Code (offline monospace code blocks)
+          const gscCount = bundleGoogleFontsCss([
+            'https://fonts.googleapis.com/css2?family=Google+Sans+Code:wght@400;500;600&display=swap'
+          ], 'google-sans-code', ['latin', 'latin-ext']);
+
+          // 4. Marathi Devanagari: Noto Sans Devanagari (400, 500, 600, 700) kept 100% OFFLINE + aligned height
+          const devaRange = 'U+0900-097F, U+1CD0-1CFF, U+200C-200D, U+20B9, U+25CC, U+A8E0-A8FF';
+          let devaCount = 0;
+          for (const w of [400, 500, 600, 700]) {
+            const fname = `noto-sans-devanagari-devanagari-${w}-normal.woff2`;
+            const fDest = path.join(fontsDir, fname);
+            const fUrl = `https://cdn.jsdelivr.net/npm/@fontsource/noto-sans-devanagari/files/${fname}`;
+            try {
+              execFileSync('curl', ['-fsSL', '--retry', '2', '--max-time', '15', '-o', fDest, fUrl], { stdio: 'ignore' });
+              if (isValidWoff2(fDest)) {
+                fontRules.push(`@font-face { font-family: 'Noto Sans Devanagari'; font-style: normal; font-weight: ${w}; font-display: swap; unicode-range: ${devaRange}; size-adjust: 103%; src: url('./fonts/${fname}') format('woff2'); }`);
+                devaCount++;
+                bundledFontsCount++;
+              }
+            } catch (_) {}
+          }
+          if (devaCount === 0) {
+            devaCount = bundleGoogleFontsCss(
+              'https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@400;500;600;700&display=swap',
+              'noto-devanagari',
+              ['devanagari']
+            );
+          }
+
+          // 5. Safety fallback ONLY if both Google Sans & Google Sans Flex failed during CI build
+          if (gsCount === 0 && gsfCount === 0) {
+            for (const w of [400, 500, 600, 700]) {
+              const fname = `plus-jakarta-sans-latin-${w}-normal.woff2`;
+              const fDest = path.join(fontsDir, fname);
+              const fUrl = `https://cdn.jsdelivr.net/npm/@fontsource/plus-jakarta-sans/files/${fname}`;
+              try {
+                execFileSync('curl', ['-fsSL', '--retry', '2', '--max-time', '15', '-o', fDest, fUrl], { stdio: 'ignore' });
+                if (isValidWoff2(fDest)) {
+                  fontRules.push(`@font-face { font-family: 'Plus Jakarta Sans'; font-style: normal; font-weight: ${w}; font-display: swap; src: url('./fonts/${fname}') format('woff2'); }`);
                   bundledFontsCount++;
                 }
               } catch (_) {}
             }
           }
+
           if (bundledFontsCount > 0) {
             fs.writeFileSync(path.join(vendorDir, 'lavanya-fonts.css'), fontRules.join('\n') + '\n', 'utf8');
-            html = html.replace(/<link[^>]*family=Google\+Sans(?:&|:)[^>]*>\s*/gi, '');
+            if (gsCount > 0 || gsfCount > 0) {
+              html = html.replace(/<link[^>]*family=Google\+Sans(?:\+Flex)?(?:&|:)[^>]*>\s*/gi, '');
+            }
+            if (gscCount > 0) {
+              html = html.replace(/<link[^>]*family=Google\+Sans\+Code[^>]*>\s*/gi, '');
+            }
+            if (devaCount > 0) {
+              html = html.replace(/<link[^>]*family=Noto\+Sans\+Devanagari[^>]*>\s*/gi, '');
+            }
+            html = html.replace(/<link[^>]*family=Plus\+Jakarta\+Sans[^>]*>\s*/gi, '');
             if (!html.includes('./vendor/lavanya-fonts.css')) {
               html = html.replace(
                 '<link rel="stylesheet" href="./style.css" />',
                 '<link rel="stylesheet" href="./vendor/lavanya-fonts.css" />\n  <link rel="stylesheet" href="./style.css" />'
               );
             }
-            console.log(`Bundled ${bundledFontsCount} crisp offline static font weights (Plus Jakarta Sans + Noto Sans Devanagari + DM Sans).`);
+            console.log(`Bundled offline fonts -> Google Sans: ${gsCount}, Flex: ${gsfCount}, Code: ${gscCount}, Noto Devanagari: ${devaCount} (total rules: ${bundledFontsCount})`);
           }
 
           fs.writeFileSync(idxPath, html, 'utf8');
@@ -548,10 +659,12 @@ jobs:
             '})();',
             '</script>'
           ].join('\n');
-          if (html.includes('<script src="./core.js"></script>')) {
-            html = html.replace('<script src="./core.js"></script>', ttsShim + '\n  <script src="./core.js"></script>');
-          } else {
-            html = html.replace('</body>', ttsShim + '\n</body>');
+          if (!html.includes('window.__androidTtsEvent')) {
+            if (html.includes('<script src="./core.js"></script>')) {
+              html = html.replace('<script src="./core.js"></script>', ttsShim + '\n  <script src="./core.js"></script>');
+            } else {
+              html = html.replace('</body>', ttsShim + '\n</body>');
+            }
           }
           fs.writeFileSync(idxPath, html, 'utf8');
           console.log('Native Android TTS Bridge shim injected into www/index.html');
