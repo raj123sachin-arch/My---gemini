@@ -1,6 +1,6 @@
 /* ===== THEME VARIABLES ===== */
 :root, [data-theme="dark"] {
-  --font-sans: "Plus Jakarta Sans", "DM Sans", "Noto Sans Devanagari", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-sans: "Google Sans", "Google Sans Flex", "Noto Sans Devanagari", "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --font-mono: "Google Sans Code", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --bg-pure: #000000;
   --bg-elevated: #111214;
@@ -8320,4 +8320,190 @@ html, body {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* ============================================================================
+   v114: OFFICIAL GOOGLE SANS (ENGLISH) + NOTO SANS DEVANAGARI (MARATHI)
+   EXACT GOOGLE GEMINI ANDROID TYPOGRAPHY (SIZE, WEIGHT, LINE-HEIGHT, TRACKING)
+   ============================================================================ */
+html, body {
+  font-family: var(--font-sans) !important;
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 1.5;
+  letter-spacing: 0;
+  font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Top Bar & Model Selector (Gemini Android: 18px Medium 500) */
+.model-pill {
+  font-family: var(--font-sans) !important;
+  font-size: 18px !important;
+  font-weight: 500 !important;
+  letter-spacing: -0.01em !important;
+  line-height: 1.25 !important;
+}
+.model-pill .model-sub {
+  font-size: 14.5px !important;
+  font-weight: 400 !important;
+  letter-spacing: 0 !important;
+  opacity: 0.72;
+}
+
+/* Chat Feed — Exact Gemini Proportions (16px Regular 400, airy 1.62 line-height) */
+.user-bubble {
+  font-family: var(--font-sans) !important;
+  font-size: 16px !important;
+  font-weight: 400 !important;
+  line-height: 1.5 !important;
+  letter-spacing: 0 !important;
+}
+.ai-body {
+  font-family: var(--font-sans) !important;
+  font-size: 16px !important;
+  font-weight: 400 !important;
+  line-height: 1.62 !important;
+  letter-spacing: 0 !important;
+  font-optical-sizing: auto;
+}
+.ai-body p {
+  margin: 0 0 13px;
+}
+.ai-body p:last-child {
+  margin-bottom: 0;
+}
+.ai-body ul,
+.ai-body ol {
+  margin: 8px 0 13px;
+  padding-left: 22px;
+}
+.ai-body li {
+  margin-bottom: 7px;
+  line-height: 1.62;
+}
+.ai-body strong,
+.ai-body b {
+  font-weight: 600 !important;
+}
+.ai-body h1 {
+  font-size: 22px !important;
+  font-weight: 500 !important;
+  line-height: 1.32 !important;
+  letter-spacing: -0.015em !important;
+  margin: 18px 0 9px;
+}
+.ai-body h2 {
+  font-size: 19px !important;
+  font-weight: 500 !important;
+  line-height: 1.36 !important;
+  letter-spacing: -0.01em !important;
+  margin: 18px 0 8px;
+}
+.ai-body h3 {
+  font-size: 17px !important;
+  font-weight: 500 !important;
+  line-height: 1.4 !important;
+  letter-spacing: -0.005em !important;
+  margin: 15px 0 7px;
+}
+.ai-body h4 {
+  font-size: 16px !important;
+  font-weight: 600 !important;
+  line-height: 1.45 !important;
+  letter-spacing: 0 !important;
+  margin: 13px 0 6px;
+}
+.ai-body code,
+.ai-body pre code {
+  font-family: var(--font-mono) !important;
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+
+/* Composer Input */
+#chat-input,
+.composer-input,
+.prompt-input {
+  font-family: var(--font-sans) !important;
+  font-size: 16px !important;
+  font-weight: 400 !important;
+  line-height: 1.5 !important;
+  letter-spacing: 0 !important;
+}
+
+/* Sidebar Typography (Gemini Android Drawer) */
+.sidebar-brand,
+.sidebar-logo-title,
+.sidebar-header .brand-name,
+.sidebar-top-title {
+  font-size: 20px !important;
+  font-weight: 500 !important;
+  letter-spacing: -0.015em !important;
+}
+.sidebar .nav-item,
+.sidebar-nav .nav-item {
+  font-size: 15px !important;
+  font-weight: 500 !important;
+  letter-spacing: 0 !important;
+}
+.chat-list-item {
+  font-size: 14.5px !important;
+  font-weight: 400 !important;
+  line-height: 1.4 !important;
+  letter-spacing: 0 !important;
+}
+.chat-list-title {
+  font-weight: 400 !important;
+}
+.profile-chip .profile-name,
+.sidebar-footer .profile-name {
+  font-size: 15px !important;
+  font-weight: 500 !important;
+  letter-spacing: 0 !important;
+}
+.profile-chip .profile-sub,
+.sidebar-footer .profile-sub {
+  font-size: 12.5px !important;
+  font-weight: 400 !important;
+}
+
+/* Settings & Images Studio UI Labels */
+.gem-set-title,
+.cust-page-title {
+  font-size: 18px !important;
+  font-weight: 500 !important;
+  letter-spacing: -0.01em !important;
+}
+.gem-set-row,
+.gem-row-title {
+  font-size: 15.5px !important;
+  font-weight: 400 !important;
+  letter-spacing: 0 !important;
+}
+.gem-row-sub,
+.gem-conn-row-sub {
+  font-size: 13px !important;
+  font-weight: 400 !important;
+}
+.gem-set-sec {
+  font-size: 13px !important;
+  font-weight: 500 !important;
+  letter-spacing: 0.01em;
+}
+.ims-tab {
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+.ims-card-label {
+  font-size: 17px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+.ims-sentence-row {
+  font-size: 15.5px;
+  font-weight: 400;
+  line-height: 1.5;
 }
