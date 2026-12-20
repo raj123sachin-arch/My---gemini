@@ -2036,6 +2036,27 @@ const ChatUI = {
     }
   },
 
+  switchStudioToGemini() {
+    const api = Store.state.api || {};
+    const hasGem = Boolean((api.primaryKey || '').trim() || (api.secondaryKey || '').trim() || (api.mediaKey || '').trim());
+    if (!hasGem) {
+      App.navigate('settings', 'api_keys');
+      App.toast('आधी Gemini API Key सेव्ह करा.', 2800);
+      return;
+    }
+    Store.state.api.provider = 'gemini';
+    Store.save();
+    this._sidebarMediaError = null;
+    App.renderProfileBadge();
+    if (typeof App !== 'undefined' && App.currentView === 'images') {
+      this.renderSidebarImagesPage();
+    } else {
+      this.render();
+    }
+    const pd = GeminiAPI.getActiveProviderDisplay();
+    App.toast(`✓ Gemini सक्रिय केलं: ${pd.title}`, 2400);
+  },
+
   dismissSidebarMediaResult() {
     if (this._sidebarMediaResult?.objectUrl) {
       try { URL.revokeObjectURL(this._sidebarMediaResult.objectUrl); } catch (_) {}
@@ -2083,12 +2104,14 @@ const ChatUI = {
     const card = this._imsGetActiveCard();
     if (!card) return;
     const isAnim = this._imsActiveTab === 'animate' || Boolean(card.isAnim);
-
-    if (isAnim && !GeminiAPI.hasPaidMediaKey()) {
+    const curProv = Store.state.api?.provider || 'gemini';
+    if (curProv !== 'gemini') {
+      const pDisp = GeminiAPI.getActiveProviderDisplay();
       this._sidebarMediaError = {
-        message: 'हे फीचर वापरण्यासाठी Paid API Key निवडा.',
-        isBilling: true,
-        kind: 'video',
+        message: `सध्या ${pDisp.title} सक्रिय आहे — या प्रोव्हायडरकडे ${isAnim ? 'Animate / व्हिडिओ' : 'इमेज'} जनरेशन API नाही. ${isAnim ? 'व्हिडिओ' : 'फोटो'} तयार करण्यासाठी Gemini निवडा.`,
+        isBilling: false,
+        switchToGemini: true,
+        kind: isAnim ? 'video' : 'image',
         lastArgs: null
       };
       this._imsRefreshComposerOnly();
@@ -2297,8 +2320,7 @@ const ChatUI = {
     const isAnim = this._imsActiveTab === 'animate' || Boolean(card?.isAnim);
     const mediaInfo = typeof GeminiAPI !== 'undefined' && GeminiAPI.getMediaRoutingSummary
       ? GeminiAPI.getMediaRoutingSummary()
-      : { isPaid: false, imageModelId: 'gemini-2.5-flash-image', videoModelId: 'gemini-omni-1.2-flash' };
-    const isPaidMedia = Boolean(mediaInfo.isPaid);
+      : { isPaid: false, imageModelId: 'gemini-4-hydrogen', videoModelId: 'gemini-omni-1.2-flash' };
     const activeAspect = isAnim ? (this._videoAspect || '16:9') : (this._imgStudioAspect || '1:1');
     const activeQuality = isAnim ? (this._videoResolution || '720p') : (this._imgStudioQuality || 'Standard');
     const attachedPhoto = this.pendingAttachments.find((a) => a.kind === 'image') || null;
@@ -2397,12 +2419,7 @@ const ChatUI = {
       </div>
     ` : '';
 
-    const freeAnimBarHtml = (isAnim && !isPaidMedia && !this._sidebarMediaError) ? `
-      <div class="ims-free-anim-row">
-        <span>हे फीचर वापरण्यासाठी Paid API Key निवडा</span>
-        <button type="button" class="ims-free-anim-link" onclick="App.navigate('settings','api_keys')">Add / Manage API Keys</button>
-      </div>
-    ` : '';
+    const freeAnimBarHtml = '';
 
     const jobCardHtml = (this._sidebarMediaJob && this._sidebarMediaJob.active) ? `
       <div class="ims-float-card">
@@ -2411,7 +2428,7 @@ const ChatUI = {
             <span class="gem-live-dots" aria-hidden="true"><span></span><span></span><span></span><span></span></span>
             <div>
               <div id="sb-media-job-status" class="sb-media-status-title">${MD.escapeHtml(this._sidebarMediaJob.status)}</div>
-              <div class="sb-media-status-sub">${isAnim ? MD.escapeHtml(mediaInfo.videoModelId) : MD.escapeHtml(mediaInfo.imageModelId)}${isPaidMedia ? ' • Paid Key' : ''}</div>
+              <div class="sb-media-status-sub">${isAnim ? MD.escapeHtml(mediaInfo.videoModelId) : MD.escapeHtml(mediaInfo.imageModelId)}</div>
             </div>
           </div>
           <button type="button" class="btn btn-secondary btn-sm" onclick="ChatUI.cancelSidebarMediaJob()">Cancel</button>
@@ -2423,8 +2440,9 @@ const ChatUI = {
       <div class="ims-float-card ims-err-card">
         <div class="sb-media-err-text">${MD.escapeHtml(this._sidebarMediaError.message)}</div>
         <div class="sb-media-err-actions">
+          ${this._sidebarMediaError.switchToGemini ? `<button type="button" class="btn btn-primary btn-sm" onclick="ChatUI.switchStudioToGemini()">Switch to Gemini</button>` : ''}
           ${this._sidebarMediaError.lastArgs ? `<button type="button" class="btn btn-primary btn-sm" onclick="ChatUI.retrySidebarMediaJob()"><i data-lucide="rotate-cw" style="width:14px;height:14px"></i> Retry</button>` : ''}
-          ${this._sidebarMediaError.isBilling ? `<button type="button" class="btn btn-secondary btn-sm" onclick="App.navigate('settings','api_keys')">Add / Manage API Keys</button>` : ''}
+          <button type="button" class="btn btn-secondary btn-sm" onclick="App.navigate('settings','api_keys')">Model / API Keys</button>
           <button type="button" class="btn btn-secondary btn-sm" onclick="ChatUI.dismissSidebarMediaResult()">Close</button>
         </div>
       </div>
@@ -2478,7 +2496,7 @@ const ChatUI = {
             <button type="button" class="ims-ratio-pill ${this._imsShowControls ? 'active' : ''}" title="Aspect ratio &amp; quality" onclick="ChatUI.toggleImsControls(event)">
               <span>${MD.escapeHtml(activeAspect)} • ${MD.escapeHtml(activeQuality)}</span>
             </button>
-            ${isPaidMedia ? '<span class="paid-micro-badge">PAID</span>' : ''}
+
           </div>
           <button type="button" id="ims-send-btn" class="ims-send-btn ${this._imsCanSubmit() ? 'is-ready' : ''}" title="${isAnim ? 'Generate Animation' : 'Generate Image'}" onclick="ChatUI.submitImsPrompt()">
             <i data-lucide="arrow-up"></i>
@@ -3172,7 +3190,7 @@ const ChatUI = {
                 <span class="tool-mode-pill">
                   <i data-lucide="${toolMeta.icon}"></i>
                   <span>${toolMeta.label}</span>
-                  ${(toolMeta.isMedia && isPaidMedia) ? '<span class="paid-micro-badge">PAID</span>' : ''}
+        
                   <button type="button" class="img-white-x-dot sm" title="Exit ${toolMeta.label} mode" onclick="ChatUI.clearMode()">${whiteXSvg}</button>
                 </span>
               </div>
@@ -4606,7 +4624,7 @@ ${prevText}` }] }],
 
     `;
 
-    const pillEl = document.querySelector('#view-chat .model-pill') || document.querySelector('.model-pill');
+    const pillEl = (typeof App !== 'undefined' && App.currentView === 'images' ? document.querySelector('#view-images .model-pill') : null) || document.querySelector('#view-chat .model-pill') || document.querySelector('.model-pill');
     if (pillEl) {
       const r = pillEl.getBoundingClientRect();
       const topPx = Math.max(54, Math.round(r.bottom + 8));
@@ -4619,6 +4637,15 @@ ${prevText}` }] }],
     document.body.appendChild(card);
     document.getElementById('sheet-backdrop').classList.remove('hidden');
     App.refreshIcons();
+  },
+
+  _refreshActiveModelView() {
+    this._sidebarMediaError = null;
+    if (typeof App !== 'undefined' && App.currentView === 'images') {
+      this.renderSidebarImagesPage();
+    } else {
+      this.render();
+    }
   },
 
   selectKeySlot(slotRole) {
@@ -4638,7 +4665,7 @@ ${prevText}` }] }],
     Store.save();
     App.closeAllSheets();
     App.renderProfileBadge();
-    this.render();
+    this._refreshActiveModelView();
     const pd = GeminiAPI.getActiveProviderDisplay();
     App.toast(`✓ सक्रिय मॉडेल: ${pd.title}`, 2200);
   },
@@ -4693,34 +4720,24 @@ ${prevText}` }] }],
       this.openLiveVoice();
       return;
     }
-    if (typeof GeminiAPI !== 'undefined' && GeminiAPI.isFreeTierLocked() && GeminiAPI.isPaidPreset(p.id)) {
-      App.closeAllSheets();
-      App.toast(`🔒 ${p.shortLabel} साठी Paid Billing लागते — तुमची Free Key सध्या 4 Hydrogen वर चालू आहे.`, 3800);
-      return;
-    }
     Store.state.api.provider = 'gemini';
     Store.state.api.modelPreset = p.id;
     Store.state.api.geminiCustomModel = '';
     Store.save();
     App.closeAllSheets();
     App.renderProfileBadge();
-    this.render();
+    this._refreshActiveModelView();
   },
 
   selectLiveGeminiModel(modelId) {
     const clean = String(modelId || '').replace(/^models\//i, '').trim();
     if (!clean) return;
-    if (typeof GeminiAPI !== 'undefined' && GeminiAPI.isFreeTierLocked() && GeminiAPI.isPaidPreset(clean)) {
-      App.closeAllSheets();
-      App.toast(`🔒 ${clean} साठी Paid Billing लागते — तुमची Free Key आहे.`, 3600);
-      return;
-    }
     Store.state.api.provider = 'gemini';
     Store.state.api.geminiCustomModel = clean;
     Store.save();
     App.closeAllSheets();
     App.renderProfileBadge();
-    this.render();
+    this._refreshActiveModelView();
     App.toast(`✓ सक्रिय मॉडेल: ${GeminiAPI.getActiveProviderDisplay().title}`, 2400);
   },
 
@@ -4741,7 +4758,7 @@ ${prevText}` }] }],
     Store.save();
     App.closeAllSheets();
     App.renderProfileBadge();
-    this.render();
+    this._refreshActiveModelView();
     const pd = GeminiAPI.getActiveProviderDisplay();
     App.toast(`✓ सक्रिय मॉडेल: ${pd.title}`, 2400);
   },
@@ -4755,7 +4772,7 @@ ${prevText}` }] }],
     }
     Store.state.api.provider = 'local_gguf';
     Store.save();
-    this.render();
+    this._refreshActiveModelView();
     App.toast(`🦙 Offline मोड सुरू: ${LocalLLM.getShortLabel()}`, 2600);
   },
 
@@ -4767,7 +4784,7 @@ ${prevText}` }] }],
     if (typeof GeminiAPI !== 'undefined') GeminiAPI._sessionThinkingOverride = null;
     Store.save();
     App.closeAllSheets();
-    this.render();
+    this._refreshActiveModelView();
     const lbl = typeof GeminiAPI !== 'undefined' && GeminiAPI._formatThinkShortLabel
       ? GeminiAPI._formatThinkShortLabel(cleanLvl)
       : cleanLvl.toUpperCase();
@@ -6498,6 +6515,10 @@ ${recentTurns}`;
 
       // Branch 1: Direct Image Generation Mode OR @ImageGen Connector
       if (this.activeToolMode === 'images' || preToolPlan.mode === 'image_gen') {
+        if ((Store.state.api?.provider || 'gemini') !== 'gemini') {
+          const pDisp = GeminiAPI.getActiveProviderDisplay();
+          throw new Error(`सध्या ${pDisp.title} सक्रिय आहे — या प्रोव्हायडरकडे इमेज जनरेशन API नाही. फोटो तयार करण्यासाठी वरून Gemini निवडा.`);
+        }
         const cleanImgPrompt = String(text || '').replace(/(^|\s)@(?:ImageGen|Image|Img)\b/gi, '').trim();
         const styleObj = (this.IMAGE_STUDIO_STYLES || []).find((s) => s.id === this._imgStudioStyleId) || null;
         const refPhoto = attCopies.find((a) => a.kind === 'image' && a.base64) || null;
@@ -6544,7 +6565,11 @@ ${recentTurns}`;
           ts: Date.now()
         });
       } else if (this.activeToolMode === 'video' || /(^|\s)@Video\b/i.test(text || '')) {
-        // Branch 1B: Direct Video Generation (Gemini Omni 1.2 Flash via Interactions API)
+        // Branch 1B: Direct Video Generation
+        if ((Store.state.api?.provider || 'gemini') !== 'gemini') {
+          const pDisp = GeminiAPI.getActiveProviderDisplay();
+          throw new Error(`सध्या ${pDisp.title} सक्रिय आहे — या प्रोव्हायडरकडे व्हिडिओ जनरेशन API नाही. व्हिडिओ तयार करण्यासाठी वरून Gemini निवडा.`);
+        }
         const cleanVidPrompt = String(text || '').replace(/(^|\s)@Video\b/gi, '').trim();
         const refPhotos = attCopies.filter((a) => a.kind === 'image' && a.base64).slice(0, 6);
         if (!cleanVidPrompt && refPhotos.length === 0) {

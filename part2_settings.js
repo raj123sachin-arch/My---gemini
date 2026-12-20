@@ -181,10 +181,7 @@ const SettingsUI = {
     if (!hasGemKey) {
       return { badge: 'NO KEY', label: 'API Key Not Set', sub: 'Add Gemini, Sarvam, or any API key', cls: 'warn' };
     }
-    if (api.keyTier === 'paid') {
-      return { badge: 'PAID', label: 'Gemini Paid API', sub: '4 Neon, 4 Argon, 4 Carbon, 4 Hydrogen', cls: 'pro' };
-    }
-    return { badge: 'FREE', label: 'Gemini Free API', sub: '4 Hydrogen (Free) • 3.8 Live', cls: 'free' };
+    return { badge: 'GEMINI', label: 'Gemini API', sub: '4 Hydrogen • 4 Neon • 4 Argon • 4 Carbon', cls: 'free' };
   },
 
   /* ==========================================================================
@@ -583,10 +580,9 @@ const SettingsUI = {
           <div class="gem-usage-card-row">
             <div class="gem-usage-top">
               <div>
-                <div class="gem-usage-lbl">Paid Media This Month</div>
+                <div class="gem-usage-lbl">Media Generated This Month</div>
                 <div class="gem-usage-foot" style="margin-top:2px">लोकल स्टोरेजवर मोजलेली या महिन्याची संख्या (${MD.escapeHtml(u.monthKey || '')})</div>
               </div>
-              <span class="gem-usage-badge ${GeminiAPI.hasPaidMediaKey() ? 'pro' : 'free'}">${GeminiAPI.hasPaidMediaKey() ? 'PAID KEY' : 'FREE KEY'}</span>
             </div>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px">
               <div class="gem-media-stat-box">
@@ -788,7 +784,7 @@ const SettingsUI = {
     const tier = this._getTierInfo();
     const detected = Array.isArray(api.detectedModels) && api.detectedModels.length
       ? api.detectedModels
-      : (api.keyTier === 'paid' ? ['Gemini 4 Neon', 'Gemini 4 Argon', 'Gemini 4 Carbon', 'Gemini 4 Hydrogen'] : ['Gemini 4 Hydrogen (Free)', 'Gemini 3.8 Live']);
+      : ['Gemini 4 Hydrogen', 'Gemini 4 Neon', 'Gemini 4 Argon', 'Gemini 4 Carbon', 'Gemini 3.8 Live'];
 
     return `
       ${this._topBar('API Keys & Models', 'usage')}
@@ -925,10 +921,6 @@ const SettingsUI = {
             </label>
             <div style="display:flex;gap:6px;align-items:center">
               <input id="acc-key1" type="password" class="input" value="" autocomplete="off" placeholder="${primaryKey ? `Saved (${MD.escapeHtml(SecureVault.maskLast4(primaryKey))})` : 'AIzaSy...'}" />
-              <select id="acc-key1-tier" class="select" style="width:82px;flex-shrink:0;padding:8px 6px;font-size:12.5px">
-                <option value="free" ${(api.primaryKeyTier || 'free') === 'free' ? 'selected' : ''}>FREE</option>
-                <option value="paid" ${api.primaryKeyTier === 'paid' ? 'selected' : ''}>PAID</option>
-              </select>
               <button type="button" class="btn btn-secondary btn-sm" onclick="SettingsUI.testApiKey('acc-key1')">Test</button>
               ${primaryKey ? `<button type="button" class="btn btn-danger btn-sm" title="Clear" onclick="SettingsUI.clearApiKeySlot('primaryKey')">✕</button>` : ''}
             </div>
@@ -941,10 +933,6 @@ const SettingsUI = {
             </label>
             <div style="display:flex;gap:6px;align-items:center">
               <input id="acc-key2" type="password" class="input" value="" autocomplete="off" placeholder="${secondaryKey ? `Saved (${MD.escapeHtml(SecureVault.maskLast4(secondaryKey))})` : 'Backup AIzaSy...'}" />
-              <select id="acc-key2-tier" class="select" style="width:82px;flex-shrink:0;padding:8px 6px;font-size:12.5px">
-                <option value="free" ${(api.secondaryKeyTier || 'free') === 'free' ? 'selected' : ''}>FREE</option>
-                <option value="paid" ${api.secondaryKeyTier === 'paid' ? 'selected' : ''}>PAID</option>
-              </select>
               <button type="button" class="btn btn-secondary btn-sm" onclick="SettingsUI.testApiKey('acc-key2')">Test</button>
               ${secondaryKey ? `<button type="button" class="btn btn-danger btn-sm" title="Clear" onclick="SettingsUI.clearApiKeySlot('secondaryKey')">✕</button>` : ''}
             </div>
@@ -977,10 +965,10 @@ const SettingsUI = {
           <div class="field" style="margin-top:12px">
             <label>Default Chat Model</label>
             <select id="acc-model-preset" class="select">
-              <option value="hydrogen" ${activeChatPreset === 'hydrogen' ? 'selected' : ''}>Gemini 4 Hydrogen — Everyday Fast (Free)</option>
-              <option value="neon" ${activeChatPreset === 'neon' ? 'selected' : ''} ${api.keyTier === 'free' ? 'disabled' : ''}>Gemini 4 Neon ${api.keyTier === 'free' ? '— 🔒 Paid Only' : '— Fast Analysis'}</option>
-              <option value="argon" ${activeChatPreset === 'argon' ? 'selected' : ''} ${api.keyTier === 'free' ? 'disabled' : ''}>Gemini 4 Argon ${api.keyTier === 'free' ? '— 🔒 Paid Only' : '— Balanced'}</option>
-              <option value="carbon" ${activeChatPreset === 'carbon' ? 'selected' : ''} ${api.keyTier === 'free' ? 'disabled' : ''}>Gemini 4 Carbon ${api.keyTier === 'free' ? '— 🔒 Paid Only' : '— Deepest'}</option>
+              <option value="hydrogen" ${activeChatPreset === 'hydrogen' ? 'selected' : ''}>Gemini 4 Hydrogen — Everyday Fast</option>
+              <option value="neon" ${activeChatPreset === 'neon' ? 'selected' : ''}>Gemini 4 Neon — Fast Analysis</option>
+              <option value="argon" ${activeChatPreset === 'argon' ? 'selected' : ''}>Gemini 4 Argon — Balanced</option>
+              <option value="carbon" ${activeChatPreset === 'carbon' ? 'selected' : ''}>Gemini 4 Carbon — Deepest</option>
             </select>
           </div>
 
@@ -1039,16 +1027,16 @@ const SettingsUI = {
           <div style="margin-top:16px;padding-top:14px;border-top:1px solid rgba(255,255,255,0.08)">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px">
               <div style="font-size:15px;font-weight:600">Media / Image &amp; Video Routing</div>
-              <span class="gem-usage-badge ${GeminiAPI.hasPaidMediaKey() ? 'pro' : 'free'}">${GeminiAPI.hasPaidMediaKey() ? 'PAID MEDIA' : 'FREE'}</span>
+              <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 10px;font-size:11.5px" onclick="SettingsUI.fetchLiveMediaModelList()">Fetch Live Models</button>
             </div>
             <div style="font-size:12px;color:var(--text-secondary);margin-bottom:10px;line-height:1.45">
-              सामान्य टेक्स्ट चॅटसाठी Free Key आणि फक्त Images / Animate साठी Paid Key निवडता येते (एकच Paid Key असेल तर ती सर्वत्र चालते).
+              Images व Animate साठी तुमची सक्रिय Gemini Key वापरली जाते (हवं असल्यास वेगळी Dedicated Media Key ठेवता येते). <b>auto</b> ठेवल्यास वर निवडलेलं सक्रिय Gemini मॉडेल थेट वापरलं जातं.
             </div>
 
             <div class="field">
               <label>Media Key Source (Images &amp; Animate साठी)</label>
               <select id="acc-media-slot" class="select">
-                <option value="auto" ${(api.mediaKeySlot || 'auto') === 'auto' ? 'selected' : ''}>Auto (Paid Key ला प्राधान्य)</option>
+                <option value="auto" ${(api.mediaKeySlot || 'auto') === 'auto' ? 'selected' : ''}>Auto (Dedicated असल्यास ती, नाहीतर Active Gemini Key)</option>
                 <option value="dedicated" ${api.mediaKeySlot === 'dedicated' ? 'selected' : ''}>Dedicated Media Key (स्वतंत्र की)</option>
                 <option value="primary" ${api.mediaKeySlot === 'primary' ? 'selected' : ''}>Primary Key</option>
                 <option value="secondary" ${api.mediaKeySlot === 'secondary' ? 'selected' : ''}>Secondary / Backup Key</option>
@@ -1061,22 +1049,24 @@ const SettingsUI = {
                 ${api.mediaKey ? `<span style="font-size:11.5px;color:#81c995;font-weight:600">✓ ${MD.escapeHtml(SecureVault.maskLast4(api.mediaKey))}</span>` : '<span style="font-size:11.5px;color:var(--text-muted)">Optional</span>'}
               </label>
               <div style="display:flex;gap:6px;align-items:center">
-                <input id="acc-media-key" type="password" class="input" value="" autocomplete="off" placeholder="${api.mediaKey ? `Saved (${MD.escapeHtml(SecureVault.maskLast4(api.mediaKey))})` : 'Paid AIzaSy... (फक्त Media साठी)'}" />
-                <select id="acc-media-tier" class="select" style="width:82px;flex-shrink:0;padding:8px 6px;font-size:12.5px">
-                  <option value="paid" ${(api.mediaKeyTier || 'paid') === 'paid' ? 'selected' : ''}>PAID</option>
-                  <option value="free" ${api.mediaKeyTier === 'free' ? 'selected' : ''}>FREE</option>
-                </select>
+                <input id="acc-media-key" type="password" class="input" value="" autocomplete="off" placeholder="${api.mediaKey ? `Saved (${MD.escapeHtml(SecureVault.maskLast4(api.mediaKey))})` : 'AIzaSy... (फक्त Media साठी — Optional)'}" />
                 ${api.mediaKey ? `<button type="button" class="btn btn-danger btn-sm" title="Clear" onclick="SettingsUI.clearApiKeySlot('mediaKey')">✕</button>` : ''}
               </div>
             </div>
 
             <div class="field">
-              <label>Image Model ID (Editable)</label>
-              <input id="acc-image-model" type="text" class="input" value="${MD.escapeHtml(api.imageModelId || 'gemini-2.5-flash-image')}" placeholder="gemini-2.5-flash-image" />
+              <label style="display:flex;justify-content:space-between;align-items:center;gap:6px">
+                <span>Image Model ID (Editable)</span>
+                <span style="font-size:11px;color:var(--text-secondary)">सध्या: ${MD.escapeHtml(GeminiAPI.resolveImageModelId())}</span>
+              </label>
+              <input id="acc-image-model" type="text" class="input" value="${MD.escapeHtml(api.imageModelId || 'auto')}" placeholder="auto (सक्रिय मॉडेल) किंवा विशिष्ट Model ID" />
               <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
-                <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 9px;font-size:11px" onclick="document.getElementById('acc-image-model').value='gemini-2.5-flash-image'">gemini-2.5-flash-image</button>
-                <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 9px;font-size:11px" onclick="document.getElementById('acc-image-model').value='gemini-3-flash-image-preview'">gemini-3-flash-image</button>
+                <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 9px;font-size:11px" onclick="document.getElementById('acc-image-model').value='auto'">auto (सक्रिय मॉडेल)</button>
+                <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 9px;font-size:11px" onclick="document.getElementById('acc-image-model').value='gemini-4-hydrogen'">gemini-4-hydrogen</button>
                 <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 9px;font-size:11px" onclick="document.getElementById('acc-image-model').value='imagen-4.0-generate-001'">imagen-4.0</button>
+                ${(Array.isArray(api.liveMediaModels?.image) ? api.liveMediaModels.image.slice(0, 6) : []).map((mid) => `
+                  <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 9px;font-size:11px" onclick="document.getElementById('acc-image-model').value='${MD.escapeHtml(mid)}'">${MD.escapeHtml(mid)}</button>
+                `).join('')}
               </div>
             </div>
 
@@ -1087,6 +1077,9 @@ const SettingsUI = {
                 <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 9px;font-size:11px" onclick="document.getElementById('acc-video-model').value='gemini-omni-1.2-flash'">gemini-omni-1.2-flash</button>
                 <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 9px;font-size:11px" onclick="document.getElementById('acc-video-model').value='veo-2.0-generate-001'">veo-2.0</button>
                 <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 9px;font-size:11px" onclick="document.getElementById('acc-video-model').value='veo-3.0-generate-001'">veo-3.0</button>
+                ${(Array.isArray(api.liveMediaModels?.video) ? api.liveMediaModels.video.slice(0, 5) : []).map((mid) => `
+                  <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 9px;font-size:11px" onclick="document.getElementById('acc-video-model').value='${MD.escapeHtml(mid)}'">${MD.escapeHtml(mid)}</button>
+                `).join('')}
               </div>
             </div>
           </div>
@@ -1144,6 +1137,18 @@ const SettingsUI = {
     App.toast('✓ API Key काढून टाकली.');
   },
 
+  async fetchLiveMediaModelList() {
+    App.toast('तुमच्या Gemini Key वरील उपलब्ध Media मॉडेल्स तपासत आहे...');
+    try {
+      const res = await GeminiAPI.fetchLiveMediaModels();
+      const total = (res.image?.length || 0) + (res.video?.length || 0);
+      this.render('api_keys');
+      App.toast(total > 0 ? `✓ ${res.image.length} इमेज आणि ${res.video.length} व्हिडिओ मॉडेल्स सापडली!` : 'या कीवर वेगळी इमेज/व्हिडिओ मॉडेल्स यादीत दिसली नाहीत (auto सक्रिय मॉडेल वापरा).', 3600);
+    } catch (err) {
+      App.toast(`❌ ${err.message}`, 3800);
+    }
+  },
+
   saveAccount() {
     const k1 = (document.getElementById('acc-key1')?.value || '').trim();
     const k2 = (document.getElementById('acc-key2')?.value || '').trim();
@@ -1162,20 +1167,12 @@ const SettingsUI = {
     if (k1) { Store.state.api.primaryKey = k1; }
     if (k2) { Store.state.api.secondaryKey = k2; }
     if (kMed) { Store.state.api.mediaKey = kMed; }
-    const k1Tier = document.getElementById('acc-key1-tier')?.value;
-    if (k1Tier === 'free' || k1Tier === 'paid') Store.state.api.primaryKeyTier = k1Tier;
-    const k2Tier = document.getElementById('acc-key2-tier')?.value;
-    if (k2Tier === 'free' || k2Tier === 'paid') Store.state.api.secondaryKeyTier = k2Tier;
-    const medTier = document.getElementById('acc-media-tier')?.value;
-    if (medTier === 'free' || medTier === 'paid') Store.state.api.mediaKeyTier = medTier;
     const medSlot = document.getElementById('acc-media-slot')?.value;
     if (medSlot) Store.state.api.mediaKeySlot = medSlot;
     const imgModVal = (document.getElementById('acc-image-model')?.value || '').trim();
-    if (imgModVal) Store.state.api.imageModelId = imgModVal;
+    Store.state.api.imageModelId = imgModVal || 'auto';
     const vidModVal = (document.getElementById('acc-video-model')?.value || '').trim();
     if (vidModVal) Store.state.api.videoModelId = vidModVal;
-    const chosenSlot = document.getElementById('acc-slot')?.value || 'primary';
-    Store.state.api.keyTier = chosenSlot === 'secondary' ? (Store.state.api.secondaryKeyTier || 'free') : (Store.state.api.primaryKeyTier || 'free');
     if (kOai) Store.state.api.openaiKey = kOai;
     if (kAnt) Store.state.api.anthropicKey = kAnt;
     if (kOr) Store.state.api.openRouterKey = kOr;
@@ -1968,10 +1965,10 @@ const SettingsUI = {
               <div class="gem-row-sub">Fast free model saves quota</div>
             </div>
             <select class="select" style="width:auto" onchange="SettingsUI.setTaskModel(this.value)">
-              <option value="hydrogen" ${(t.defaultModel === 'hydrogen' || t.defaultModel === 'everyday') ? 'selected' : ''}>4 Hydrogen (Free)</option>
-              <option value="neon" ${t.defaultModel === 'neon' ? 'selected' : ''} ${freeLocked ? 'disabled' : ''}>4 Neon</option>
-              <option value="argon" ${t.defaultModel === 'argon' ? 'selected' : ''} ${freeLocked ? 'disabled' : ''}>4 Argon</option>
-              <option value="carbon" ${(t.defaultModel === 'carbon' || t.defaultModel === 'deeper') ? 'selected' : ''} ${freeLocked ? 'disabled' : ''}>4 Carbon</option>
+              <option value="hydrogen" ${(t.defaultModel === 'hydrogen' || t.defaultModel === 'everyday') ? 'selected' : ''}>4 Hydrogen</option>
+              <option value="neon" ${t.defaultModel === 'neon' ? 'selected' : ''}>4 Neon</option>
+              <option value="argon" ${t.defaultModel === 'argon' ? 'selected' : ''}>4 Argon</option>
+              <option value="carbon" ${(t.defaultModel === 'carbon' || t.defaultModel === 'deeper') ? 'selected' : ''}>4 Carbon</option>
             </select>
           </div>
         </div>
@@ -2625,8 +2622,8 @@ const SettingsUI = {
           </div>
           <div class="field">
             <select id="nb-cost-model-select" class="select" onchange="SettingsUI.saveNotebookCostModel(this.value)">
-              <option value="hydrogen" ${costModel === 'hydrogen' ? 'selected' : ''}>Gemini 4 Hydrogen — Free / Fast (शिफारस)</option>
-              <option value="neon" ${costModel === 'neon' ? 'selected' : ''} ${freeLocked ? 'disabled' : ''}>Gemini 4 Neon ${freeLocked ? '(🔒 Paid)' : '— Fast Paid'}</option>
+              <option value="hydrogen" ${costModel === 'hydrogen' ? 'selected' : ''}>Gemini 4 Hydrogen — Fast (शिफारस)</option>
+              <option value="neon" ${costModel === 'neon' ? 'selected' : ''}>Gemini 4 Neon — Deeper</option>
               <option value="main" ${costModel === 'main' ? 'selected' : ''}>Same as Main Chat Model</option>
             </select>
           </div>

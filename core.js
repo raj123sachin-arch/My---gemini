@@ -126,7 +126,7 @@ function createDefaultState() {
       mediaKey: '',
       mediaKeyTier: 'paid', // 'free' | 'paid'
       mediaKeySlot: 'auto', // 'auto' | 'primary' | 'secondary' | 'dedicated'
-      imageModelId: 'gemini-2.5-flash-image',
+      imageModelId: 'auto',
       videoModelId: 'gemini-omni-1.2-flash',
       detectedModels: [],
       keyVaultLock: { enabled: false, hash: '' },
@@ -700,9 +700,7 @@ const Store = {
     if (typeof this.state.settings.voice.guidedVision === 'undefined') this.state.settings.voice.guidedVision = false;
     if (!this.state.settings.voice.mainLang) this.state.settings.voice.mainLang = 'mr-IN';
     if (!this.state.settings.voice.secondLang) this.state.settings.voice.secondLang = this.state.settings.voice.sttLang || 'en-IN';
-    if (this.state.api.keyTier === 'free' && ['neon', 'argon', 'carbon'].includes(this.state.api.modelPreset)) {
-      this.state.api.modelPreset = 'hydrogen';
-    }
+    // v112: never force-lock or override user's selected Gemini model preset
     if (!this.state.api.liveModel) {
       this.state.api.liveModel = 'gemini-3.8-live';
     }
@@ -735,9 +733,7 @@ const Store = {
     if (!['off', 'low', 'medium', 'high'].includes(String(this.state.api.sarvamReasoningEffort || '').toLowerCase())) {
       this.state.api.sarvamReasoningEffort = 'low';
     }
-    if (this.state.api.keyTier === 'free' && this.state.api.geminiCustomModel && /(?:^|[-_])(neon|argon|carbon|helium|pro|ultra)(?:[-_]|$)/i.test(this.state.api.geminiCustomModel)) {
-      this.state.api.geminiCustomModel = '';
-    }
+    // v112: keep user's custom Gemini model unlocked
     if (typeof this.state.api.customName !== 'string') this.state.api.customName = '';
     if (typeof this.state.api.customKey !== 'string') this.state.api.customKey = '';
     if (typeof this.state.api.customModel !== 'string') this.state.api.customModel = '';
@@ -765,7 +761,13 @@ const Store = {
     if (typeof this.state.api.mediaKey !== 'string') this.state.api.mediaKey = '';
     if (!['free', 'paid'].includes(this.state.api.mediaKeyTier)) this.state.api.mediaKeyTier = 'paid';
     if (!['auto', 'primary', 'secondary', 'dedicated'].includes(this.state.api.mediaKeySlot)) this.state.api.mediaKeySlot = 'auto';
-    if (!this.state.api.imageModelId) this.state.api.imageModelId = 'gemini-2.5-flash-image';
+    if (!this.state.api._v112ImgAutoMigrated) {
+      if (!this.state.api.imageModelId || this.state.api.imageModelId === 'gemini-2.5-flash-image') {
+        this.state.api.imageModelId = 'auto';
+      }
+      this.state.api._v112ImgAutoMigrated = true;
+    }
+    if (!this.state.api.imageModelId) this.state.api.imageModelId = 'auto';
     if (!this.state.api.videoModelId) this.state.api.videoModelId = 'gemini-omni-1.2-flash';
     if (typeof this.state.usage.monthPaidImages !== 'number') this.state.usage.monthPaidImages = 0;
     if (typeof this.state.usage.monthPaidVideos !== 'number') this.state.usage.monthPaidVideos = 0;
@@ -1149,7 +1151,7 @@ const CloudSync = {
       secondaryKeyTier: scrubbed.api?.secondaryKeyTier || 'free',
       mediaKeyTier: scrubbed.api?.mediaKeyTier || 'paid',
       mediaKeySlot: scrubbed.api?.mediaKeySlot || 'auto',
-      imageModelId: scrubbed.api?.imageModelId || 'gemini-2.5-flash-image',
+      imageModelId: scrubbed.api?.imageModelId || 'auto',
       videoModelId: scrubbed.api?.videoModelId || 'gemini-omni-1.2-flash',
       mediaKey: '',
       liveModel: scrubbed.api?.liveModel || 'gemini-3.8-live',
@@ -1887,44 +1889,45 @@ const GeminiAPI = {
     const k1 = String(api.primaryKey || '').trim();
     const k2 = String(api.secondaryKey || '').trim();
     const km = String(api.mediaKey || '').trim();
-    const t1 = api.primaryKeyTier === 'paid' || (api.keyTier === 'paid' && api.activeSlot !== 'secondary' && api.primaryKeyTier !== 'free') ? 'paid' : 'free';
-    const t2 = api.secondaryKeyTier === 'paid' ? 'paid' : 'free';
-    const tm = api.mediaKeyTier === 'free' ? 'free' : 'paid';
     const slotPref = api.mediaKeySlot || 'auto';
 
     if (slotPref === 'dedicated' && km) {
-      return { key: km, slot: 'Media Key', slotId: 'dedicated', tier: tm, isPaid: tm === 'paid' };
+      return { key: km, slot: 'Media Key', slotId: 'dedicated', isPaid: false };
     }
     if (slotPref === 'primary' && k1) {
-      return { key: k1, slot: 'Primary', slotId: 'primary', tier: t1, isPaid: t1 === 'paid' };
+      return { key: k1, slot: 'Primary', slotId: 'primary', isPaid: false };
     }
     if (slotPref === 'secondary' && k2) {
-      return { key: k2, slot: 'Backup', slotId: 'secondary', tier: t2, isPaid: t2 === 'paid' };
+      return { key: k2, slot: 'Backup', slotId: 'secondary', isPaid: false };
     }
-    // Auto smart routing:
-    // 1. Dedicated Media Key if configured
-    if (km) return { key: km, slot: 'Media Key', slotId: 'dedicated', tier: tm, isPaid: tm === 'paid' };
-    // 2. Whichever saved Gemini slot is tagged PAID
-    if (k1 && t1 === 'paid') return { key: k1, slot: 'Primary', slotId: 'primary', tier: 'paid', isPaid: true };
-    if (k2 && t2 === 'paid') return { key: k2, slot: 'Backup', slotId: 'secondary', tier: 'paid', isPaid: true };
-    // 3. Fallback to whichever Gemini key is configured (active slot first)
-    if (api.activeSlot === 'secondary' && k2) return { key: k2, slot: 'Backup', slotId: 'secondary', tier: t2, isPaid: false };
-    if (k1) return { key: k1, slot: 'Primary', slotId: 'primary', tier: t1, isPaid: false };
-    if (k2) return { key: k2, slot: 'Backup', slotId: 'secondary', tier: t2, isPaid: false };
-    return { key: '', slot: 'None', slotId: 'none', tier: 'free', isPaid: false };
+    // Auto routing: Dedicated Media Key if explicitly set, otherwise active Gemini slot
+    if (km) return { key: km, slot: 'Media Key', slotId: 'dedicated', isPaid: false };
+    if (api.activeSlot === 'secondary' && k2) return { key: k2, slot: 'Backup', slotId: 'secondary', isPaid: false };
+    if (k1) return { key: k1, slot: 'Primary', slotId: 'primary', isPaid: false };
+    if (k2) return { key: k2, slot: 'Backup', slotId: 'secondary', isPaid: false };
+    return { key: '', slot: 'None', slotId: 'none', isPaid: false };
   },
 
   hasPaidMediaKey() {
-    const m = this.resolveMediaKey();
-    return Boolean(m && m.key && m.isPaid);
+    // v112: Never guess or fabricate FREE vs PAID tier on client
+    return false;
+  },
+
+  resolveImageModelId(modelOverride = null) {
+    const ov = String(modelOverride || '').trim();
+    if (ov && ov.toLowerCase() !== 'auto') return ov;
+    const saved = String(Store.state.api?.imageModelId || 'auto').trim();
+    if (saved && saved.toLowerCase() !== 'auto') return saved;
+    return this.resolveModel();
   },
 
   getMediaRoutingSummary() {
     const api = Store.state.api || {};
     const m = this.resolveMediaKey();
-    const imgModel = String(api.imageModelId || 'gemini-2.5-flash-image').trim();
+    const imgSetting = String(api.imageModelId || 'auto').trim() || 'auto';
+    const imgModel = this.resolveImageModelId();
     const vidModel = String(api.videoModelId || 'gemini-omni-1.2-flash').trim();
-    return { ...m, imageModelId: imgModel, videoModelId: vidModel };
+    return { ...m, imageModelId: imgModel, imageModelSetting: imgSetting, videoModelId: vidModel };
   },
 
   buildSystemPrompt(extraSystem = '') {
@@ -1971,61 +1974,19 @@ Rules: Never claim you lack persistent cross-session memory when this feature is
   },
 
   isFreeTierLocked() {
-    return Store.state.api?.keyTier === 'free';
+    // v112: Never artificially lock models client-side; let the API respond honestly
+    return false;
   },
 
   markKeyTier(tier, silent = false) {
-    if (!['free', 'paid', 'unknown'].includes(tier)) return;
-    const prev = Store.state.api?.keyTier || 'unknown';
-    Store.state.api.keyTier = tier;
-    let switched = false;
-    if (tier === 'free' && this.isPaidPreset(Store.state.api.modelPreset)) {
-      Store.state.api.modelPreset = 'hydrogen';
-      switched = true;
-      if (!silent && prev !== 'free') {
-        App.toast('ℹ️ Free Key ओळखली — 4 Hydrogen (Free) सक्रिय केले व Paid मॉडेल्स लॉक केले.', 3400);
-      }
-    }
-    Store.save();
-    if (switched && typeof ChatUI !== 'undefined' && typeof App !== 'undefined' && App.currentView === 'chat' && !ChatUI.isGenerating) {
-      try { ChatUI.render(); } catch (_) {}
-    }
+    // v112: Disabled client-side forced tier locking
+    return;
   },
 
   _tierProbeRunning: false,
   async detectKeyTierSilent() {
-    if (this._tierProbeRunning) return;
-    if (Store.state.api?.provider !== 'gemini') return;
-    if (Store.state.api?.keyTier && Store.state.api.keyTier !== 'unknown') return;
-    const keys = this.getOrderedKeys();
-    if (!keys.length) return;
-    this._tierProbeRunning = true;
-    try {
-      const cleanKey = keys[0].key;
-      const paidUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-4-neon:generateContent?key=${encodeURIComponent(cleanKey)}`;
-      const pRes = await fetch(paidUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ role: 'user', parts: [{ text: 'OK' }] }],
-          generationConfig: { maxOutputTokens: 2 }
-        })
-      });
-      if (pRes.ok) {
-        this.markKeyTier('paid', true);
-      } else if (pRes.status === 429 || pRes.status === 403 || pRes.status === 404) {
-        this.markKeyTier('free', true);
-      } else {
-        let msg = '';
-        try { const d = await pRes.json(); msg = d?.error?.message || ''; } catch (_) {}
-        if (/(quota|billing|free.?tier|limit:\s*0|not found|not supported|permission)/i.test(msg)) {
-          this.markKeyTier('free', true);
-        }
-      }
-    } catch (_) {
-    } finally {
-      this._tierProbeRunning = false;
-    }
+    // v112: Disabled silent fake FREE/PAID key probing
+    return;
   },
 
   isSimpleFastQuery(contents) {
@@ -2129,6 +2090,35 @@ Rules: Never claim you lack persistent cross-session memory when this feature is
       Store.save({ skipCloudSync: true });
     }
     return trimmed;
+  },
+
+  async fetchLiveMediaModels() {
+    const media = this.resolveMediaKey();
+    if (!media.key) throw new Error('Gemini API Key सेव्ह नाही.');
+    const url = `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(media.key)}&pageSize=100`;
+    const res = await fetch(url);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data?.error?.message || `HTTP ${res.status}`);
+    const rawList = Array.isArray(data?.models) ? data.models : [];
+    const imageModels = [];
+    const videoModels = [];
+    const seenImg = new Set();
+    const seenVid = new Set();
+    for (const m of rawList) {
+      const id = String(m?.name || '').replace(/^models\//i, '').trim();
+      if (!id) continue;
+      if (/(imagen|image-generation|-image)/i.test(id) && !seenImg.has(id)) {
+        seenImg.add(id);
+        imageModels.push(id);
+      }
+      if (/(veo|omni)/i.test(id) && !seenVid.has(id)) {
+        seenVid.add(id);
+        videoModels.push(id);
+      }
+    }
+    Store.state.api.liveMediaModels = { image: imageModels, video: videoModels };
+    Store.save({ skipCloudSync: true });
+    return { image: imageModels, video: videoModels };
   },
 
   resolveModel(presetOverride = null) {
@@ -2711,8 +2701,7 @@ ${savedSummary}`
       return { provider: 'gemini', title: 'Add API Key', sub: '', badge: 'NO KEY', hasKey: false, isGemini: true, isLocal: false };
     }
     const preset = this.resolvePreset();
-    const badge = api.keyTier === 'paid' ? 'PAID' : 'FREE';
-    return { provider: 'gemini', title: preset.shortLabel, sub: thinkCap, badge, hasKey: true, isGemini: true, isLocal: false };
+    return { provider: 'gemini', title: preset.shortLabel, sub: thinkCap, badge: 'GEMINI', hasKey: true, isGemini: true, isLocal: false };
   },
 
   _buildOpenAIMessages(contents, systemInstruction = '', opts = {}) {
@@ -3390,10 +3379,7 @@ ${savedSummary}`
         } catch (err) {
           lastErr = err;
           if (i + 1 < keys.length) continue;
-          if (this.isPaidPreset(presetObj.id) && (err?.httpStatus === 429 || err?.httpStatus === 403 || err?.httpStatus === 404 || /(quota|billing|free.?tier|limit:\s*0|not found|not supported|permission)/i.test(String(err?.message || '')))) {
-            this.markKeyTier('free', true);
-            skippedToFree = true;
-          }
+          // v112: do not silently mark key as free or lock models
           if (mIdx + 1 < modelChain.length && this._isModelFallbackError(err?.httpStatus || 0, err?.message || '')) {
             allowModelFallback = true;
             break;
@@ -3806,10 +3792,7 @@ ${savedSummary}`
         if (err?.name === 'AbortError') throw err;
         lastErr = err;
         if (i + 1 < keys.length) continue;
-        if (this.isPaidPreset(presetObj.id) && (err?.httpStatus === 429 || err?.httpStatus === 403 || err?.httpStatus === 404 || /(quota|billing|free.?tier|limit:\s*0|not found|not supported|permission)/i.test(String(err?.message || '')))) {
-          this.markKeyTier('free', true);
-          skippedToFree = true;
-        }
+        // v112: do not silently mark key as free or lock models
         if (mIdx + 1 < modelChain.length && this._isModelFallbackError(err?.httpStatus || 0, err?.message || '')) {
           allowModelFallback = true;
           break;
@@ -4053,23 +4036,16 @@ ${savedSummary}`
     const validRatios = ['1:1', '16:9', '9:16', '4:3', '3:4'];
     const aspectRatio = validRatios.includes(opts.aspectRatio) ? opts.aspectRatio : '1:1';
     const quality = String(opts.quality || 'Standard').trim();
-    const modelName = String(opts.modelOverride || Store.state.api?.imageModelId || 'gemini-2.5-flash-image').trim();
+    const modelName = this.resolveImageModelId(opts.modelOverride);
     const ratioHint = aspectRatio !== '1:1' ? `, aspect ratio ${aspectRatio}` : '';
     const qualityHint = quality === '2K'
       ? ', ultra-crisp 2K high-resolution detail'
       : (quality === 'HD' ? ', high-definition crisp detail' : '');
 
-    const parseBillingOrPermErr = (status, rawMsg) => {
-      const low = String(rawMsg || '').toLowerCase();
-      if (status === 402 || status === 403 || status === 429 || /billing|billed|quota|permission|denied|paid|tier|limit:\s*0/i.test(low)) {
-        return media.isPaid
-          ? `Paid API Key (${media.slot}) वर बिलिंग किंवा परमिशन एरर आला (${rawMsg}). Google AI Studio वर या कीचं Billing सुरू आहे का ते तपासा.`
-          : `सध्याच्या Free API Key वर इमेज मॉडेल (${modelName}) उपलब्ध नाही — Settings → Add / Manage API Keys मधून Paid API Key निवडा.`;
-      }
-      if (status === 404 || /not found|not supported/i.test(low)) {
-        return `Image Model ID '${modelName}' उपलब्ध नाही किंवा समर्थित नाही — Settings → API Keys मध्ये योग्य Image Model ID तपासा.`;
-      }
-      return rawMsg || `HTTP ${status}`;
+    // v112: Always report the EXACT server error & actual model ID — NEVER fabricate a fake Free/Paid message!
+    const formatExactErr = (status, rawMsg) => {
+      const cleanRaw = String(rawMsg || '').trim() || `HTTP ${status}`;
+      return `[${modelName}] HTTP ${status}: ${cleanRaw}`;
     };
 
     const isImagenPredict = /^imagen-/i.test(modelName);
@@ -4087,7 +4063,7 @@ ${savedSummary}`
       const data = await res.json().catch(() => ({}));
       if (res.ok && data?.predictions?.[0]?.bytesBase64Encoded) {
         Store.trackUsage();
-        if (media.isPaid) Store.trackPaidMediaUsage('image');
+        Store.trackPaidMediaUsage('image');
         const mime = data.predictions[0].mimeType || 'image/png';
         return {
           mimeType: mime,
@@ -4096,14 +4072,14 @@ ${savedSummary}`
           aspectRatio,
           quality,
           model: modelName,
-          isPaid: media.isPaid
+          isPaid: false
         };
       }
       const errMsg = data?.error?.message || `HTTP ${res.status}`;
-      throw new Error(parseBillingOrPermErr(res.status, errMsg));
+      throw new Error(formatExactErr(res.status, errMsg));
     }
 
-    // Native Gemini multimodal image generation (single explicit call — ZERO silent auto-retry on Paid Key!)
+    // Native Gemini multimodal image generation using the exact resolved model
     const userParts = [];
     if (refImage && refImage.base64) {
       userParts.push({
@@ -4120,25 +4096,35 @@ ${savedSummary}`
     if (quality === '2K') imageConfig.imageSize = '2K';
     else if (quality === 'HD') imageConfig.imageSize = '1K';
 
-    const res = await fetch(geminiUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ role: 'user', parts: userParts }],
-        generationConfig: {
-          responseModalities: ['TEXT', 'IMAGE'],
-          imageConfig
-        }
-      }),
-      signal: opts.signal || undefined
-    });
-    const data = await res.json().catch(() => ({}));
+    const sendReq = async (includeImgCfg) => {
+      const genCfg = includeImgCfg
+        ? { responseModalities: ['TEXT', 'IMAGE'], imageConfig }
+        : { responseModalities: ['TEXT', 'IMAGE'] };
+      const r = await fetch(geminiUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: userParts }],
+          generationConfig: genCfg
+        }),
+        signal: opts.signal || undefined
+      });
+      const d = await r.json().catch(() => ({}));
+      return { res: r, data: d };
+    };
+
+    let { res, data } = await sendReq(true);
+    // If this model rejects the optional imageConfig/imageSize schema field with HTTP 400, retry once without imageConfig
+    if (!res.ok && res.status === 400 && /imageConfig|imageSize|unknown name/i.test(String(data?.error?.message || ''))) {
+      ({ res, data } = await sendReq(false));
+    }
+
     if (res.ok) {
       const parts = data?.candidates?.[0]?.content?.parts || [];
       const imgPart = parts.find((p) => p.inlineData && p.inlineData.data);
       if (imgPart) {
         Store.trackUsage();
-        if (media.isPaid) Store.trackPaidMediaUsage('image');
+        Store.trackPaidMediaUsage('image');
         return {
           mimeType: imgPart.inlineData.mimeType || 'image/png',
           dataUrl: `data:${imgPart.inlineData.mimeType || 'image/png'};base64,${imgPart.inlineData.data}`,
@@ -4146,15 +4132,17 @@ ${savedSummary}`
           aspectRatio,
           quality,
           model: modelName,
-          isPaid: media.isPaid
+          isPaid: false
         };
       }
       const textOnly = parts.filter((p) => p.text).map((p) => p.text).join(' ').trim();
-      throw new Error(textOnly || `मॉडेल (${modelName}) कडून इमेज आउटपुट मिळालं नाही — पुन्हा स्पष्ट प्रॉम्प्ट देऊन प्रयत्न करा.`);
+      throw new Error(textOnly
+        ? `[${modelName}] इमेजऐवजी फक्त टेक्स्ट उत्तर आलं: ${textOnly.slice(0, 220)}`
+        : `[${modelName}] कडून इमेज आउटपुट मिळालं नाही — हे मॉडेल थेट इमेज जनरेशन सपोर्ट करत नसावं किंवा प्रॉम्प्ट फिल्टर झाला असावा.`);
     }
 
     const rawErr = data?.error?.message || `HTTP ${res.status}`;
-    throw new Error(parseBillingOrPermErr(res.status, rawErr));
+    throw new Error(formatExactErr(res.status, rawErr));
   },
 
   _base64ToBlob(b64, mimeType = 'application/octet-stream') {
@@ -4381,9 +4369,6 @@ ${savedSummary}`
   async generateVideo(prompt, refImages = [], opts = {}) {
     const media = this.resolveMediaKey();
     if (!media.key) throw new Error('NO_API_KEY');
-    if (!media.isPaid) {
-      throw new Error('Animate / व्हिडिओ जनरेशन वापरण्यासाठी Paid API Key आवश्यक आहे — Settings → Add / Manage API Keys मधून Paid Key निवडा.');
-    }
 
     const modelName = String(opts.modelOverride || Store.state.api?.videoModelId || 'gemini-omni-1.2-flash').trim();
     const validDurs = ['5s', '8s', '10s', '15s'];
@@ -4402,15 +4387,9 @@ ${savedSummary}`
 
     const formatErr = (err) => {
       if (err?.name === 'AbortError') return err;
-      const raw = String(err?.message || '');
-      const low = raw.toLowerCase();
-      if (err?.status === 402 || err?.status === 403 || err?.status === 429 || /billing|billed|quota|permission|denied|paid|tier/i.test(low)) {
-        return new Error(`Paid API Key (${media.slot}) वर व्हिडिओ बिलिंग/परमिशन एरर आला (${raw}). Google AI Studio वर Billing तपास.`);
-      }
-      if (err?.status === 404 || /not found|not supported/i.test(low)) {
-        return new Error(`Video Model ID '${modelName}' समर्थित नाही — Settings → API Keys मध्ये योग्य Video Model ID सेट कर.`);
-      }
-      return err instanceof Error ? err : new Error(raw || 'व्हिडिओ तयार होऊ शकला नाही.');
+      const raw = String(err?.message || '').trim() || 'व्हिडिओ तयार होऊ शकला नाही.';
+      const st = err?.status ? ` HTTP ${err.status}:` : '';
+      return new Error(`[${modelName}]${st} ${raw}`);
     };
 
     // Single explicit async job submission + polling — ZERO silent auto-retry, NO chat timeout!
@@ -4812,29 +4791,10 @@ ${savedSummary}`
     }
     if (!probeOk) throw new Error(lastTestErr);
 
-    let detectedTier = 'free';
-    try {
-      const paidUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-4-neon:generateContent?key=${encodeURIComponent(cleanKey)}`;
-      const pRes = await fetch(paidUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ role: 'user', parts: [{ text: 'OK' }] }],
-          generationConfig: { maxOutputTokens: 2 }
-        })
-      });
-      if (pRes.ok) {
-        detectedTier = 'paid';
-      }
-    } catch (_) {}
-
-    this.markKeyTier(detectedTier, true);
-    Store.state.api.detectedModels = detectedTier === 'paid'
-      ? ['Gemini 4 Neon', 'Gemini 4 Argon', 'Gemini 4 Carbon', 'Gemini 4 Hydrogen', 'Gemini 3.8 Live']
-      : ['Gemini 4 Hydrogen (Free)', 'Gemini 3.8 Live'];
+    Store.state.api.detectedModels = ['Gemini 4 Hydrogen', 'Gemini 4 Neon', 'Gemini 4 Argon', 'Gemini 4 Carbon', 'Gemini 3.8 Live'];
     Store.save();
     setTimeout(() => { this.fetchLiveGeminiModels(true).catch(() => {}); }, 120);
-    return { ok: true, tier: detectedTier, models: Store.state.api.detectedModels };
+    return { ok: true, tier: 'active', models: Store.state.api.detectedModels };
   },
 
   async detectAndSaveApiKey(rawKey, slot = 'primary', forcedProvider = 'auto') {
@@ -4895,7 +4855,7 @@ ${savedSummary}`
       return {
         provider: 'gemini',
         tier: info.tier || 'free',
-        label: info.tier === 'paid' ? 'Gemini API (Paid)' : 'Gemini API (Free)',
+        label: 'Gemini API',
         models: info.models || Store.state.api.detectedModels
       };
     }
