@@ -10,7 +10,7 @@
   --bg-user-bubble: #20232a;
   --border-subtle: #23262e;
   --border-strong: #323640;
-  --text-primary: #eff1f4;
+  --text-primary: #e3e3e3;
   --text-secondary: #9aa0a6;
   --text-muted: #6c727c;
   --accent: #4c8df6;
@@ -617,7 +617,7 @@ button {
 }
 .ai-body p { margin: 0 0 14px; }
 .ai-body p:last-child { margin-bottom: 0; }
-.ai-body strong { font-weight: 600; color: #ffffff; }
+.ai-body strong { font-weight: 600; color: #f1f3f4; }
 [data-theme="light"] .ai-body strong { color: #111418; }
 .ai-body em { font-style: italic; }
 .ai-body ul, .ai-body ol { margin: 8px 0 14px; padding-left: 22px; }
@@ -8433,40 +8433,63 @@ html, body {
   letter-spacing: 0 !important;
 }
 
-/* Sidebar Typography (Gemini Android Drawer) */
+/* v115: Sidebar Typography & Soft Off-White (#E3E3E3) Matched to Gemini Android */
 .sidebar-brand,
 .sidebar-logo-title,
 .sidebar-header .brand-name,
 .sidebar-top-title {
-  font-size: 20px !important;
+  font-size: 21.5px !important;
   font-weight: 500 !important;
-  letter-spacing: -0.015em !important;
+  letter-spacing: -0.01em !important;
+  color: var(--text-primary) !important;
 }
 .sidebar .nav-item,
-.sidebar-nav .nav-item {
-  font-size: 15px !important;
-  font-weight: 500 !important;
+.sidebar-nav .nav-item,
+#sidebar-notebooks-list .nav-item {
+  font-size: 16px !important;
+  font-weight: 400 !important;
+  line-height: 1.38 !important;
   letter-spacing: 0 !important;
+  color: var(--text-primary) !important;
+}
+.sidebar .nav-item.active:not([data-view="chat"]) {
+  font-weight: 500 !important;
+}
+.sidebar-section-label,
+.sidebar-all-toggle {
+  font-size: 14px !important;
+  font-weight: 400 !important;
+  letter-spacing: 0.01em !important;
+  color: var(--text-secondary) !important;
 }
 .chat-list-item {
-  font-size: 14.5px !important;
+  font-size: 16px !important;
   font-weight: 400 !important;
-  line-height: 1.4 !important;
+  line-height: 1.44 !important;
+  padding: 13px 15px !important;
   letter-spacing: 0 !important;
+  color: var(--text-primary) !important;
 }
 .chat-list-title {
   font-weight: 400 !important;
 }
-.profile-chip .profile-name,
-.sidebar-footer .profile-name {
+.sidebar-chat-fab {
   font-size: 15px !important;
   font-weight: 500 !important;
   letter-spacing: 0 !important;
+}
+.profile-chip .profile-name,
+.sidebar-footer .profile-name {
+  font-size: 15.5px !important;
+  font-weight: 500 !important;
+  letter-spacing: 0 !important;
+  color: var(--text-primary) !important;
 }
 .profile-chip .profile-sub,
 .sidebar-footer .profile-sub {
   font-size: 12.5px !important;
   font-weight: 400 !important;
+  color: var(--text-secondary) !important;
 }
 
 /* Settings & Images Studio UI Labels */
