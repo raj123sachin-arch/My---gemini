@@ -11,7 +11,7 @@
   --border-subtle: #23262e;
   --border-strong: #323640;
   --text-primary: #e3e3e3;
-  --text-secondary: #9aa0a6;
+  --text-secondary: #c4c7c5;
   --text-muted: #6c727c;
   --accent: #4c8df6;
   --accent-bg: rgba(76, 141, 246, 0.16);
@@ -8323,50 +8323,179 @@ html, body {
 }
 
 /* ============================================================================
-   v114: OFFICIAL GOOGLE SANS (ENGLISH) + NOTO SANS DEVANAGARI (MARATHI)
-   EXACT GOOGLE GEMINI ANDROID TYPOGRAPHY (SIZE, WEIGHT, LINE-HEIGHT, TRACKING)
+   v116: MATERIAL DESIGN 3 AMOLED DARK UI — GOOGLE SANS VARIABLE AXES (opsz, GRAD)
+   + NOTO SANS DEVANAGARI (400/500 PARITY) + GEMINI ANDROID TYPE SCALE & DENSITY
    ============================================================================ */
 html, body {
   font-family: var(--font-sans) !important;
   font-size: 16px;
   font-weight: 400;
   line-height: 1.5;
-  letter-spacing: 0;
+  letter-spacing: 0px;
   font-optical-sizing: auto;
+  font-variation-settings: "opsz" 17, "GRAD" 35;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+[data-theme="light"],
+[data-theme="light"] body {
+  font-variation-settings: "opsz" 17, "GRAD" 0;
 }
 
-/* Top Bar & Model Selector (Gemini Android: 18px Medium 500) */
+/* App Header ("Lavanya AI") — M3 Title Large (22px Regular, opsz 18, GRAD 20) */
+.sidebar-brand,
+.sidebar-logo-title,
+.sidebar-header .brand-name,
+.sidebar-top-title {
+  font-family: var(--font-sans) !important;
+  font-size: 22px !important;
+  font-weight: 400 !important;
+  letter-spacing: 0px !important;
+  line-height: 1.27 !important;
+  color: var(--text-primary) !important;
+  font-variation-settings: "opsz" 18, "GRAD" 20;
+}
+[data-theme="light"] .sidebar-brand,
+[data-theme="light"] .sidebar-logo-title,
+[data-theme="light"] .sidebar-header .brand-name,
+[data-theme="light"] .sidebar-top-title {
+  font-variation-settings: "opsz" 18, "GRAD" 0;
+}
+
+/* Top Bar Model Selector */
 .model-pill {
   font-family: var(--font-sans) !important;
   font-size: 18px !important;
   font-weight: 500 !important;
-  letter-spacing: -0.01em !important;
+  letter-spacing: 0px !important;
   line-height: 1.25 !important;
+  color: var(--text-primary) !important;
+  font-variation-settings: "opsz" 18, "GRAD" 20;
 }
 .model-pill .model-sub {
-  font-size: 14.5px !important;
+  font-size: 14px !important;
   font-weight: 400 !important;
-  letter-spacing: 0 !important;
-  opacity: 0.72;
+  letter-spacing: 0.1px !important;
+  color: var(--text-secondary) !important;
+  font-variation-settings: "opsz" 17, "GRAD" 35;
+  opacity: 0.9;
+}
+[data-theme="light"] .model-pill {
+  font-variation-settings: "opsz" 18, "GRAD" 0;
+}
+[data-theme="light"] .model-pill .model-sub {
+  font-variation-settings: "opsz" 17, "GRAD" 0;
 }
 
-/* Chat Feed — Exact Gemini Proportions (16px Regular 400, airy 1.62 line-height) */
+/* Sidebar Navigation Items (Library, Images, Scheduled, Students, More, Notebooks) */
+.sidebar .nav-item,
+.sidebar-nav .nav-item,
+#sidebar-notebooks-list .nav-item {
+  font-family: var(--font-sans) !important;
+  font-size: 14.5px !important;
+  font-weight: 500 !important;
+  line-height: 1.38 !important;
+  letter-spacing: 0.1px !important;
+  color: var(--text-primary) !important;
+  font-variation-settings: "opsz" 17, "GRAD" 35;
+  padding: 10px 16px !important;
+}
+.sidebar .nav-item svg,
+.sidebar-header-actions .icon-btn svg,
+.sidebar-footer .icon-btn svg {
+  color: var(--text-secondary);
+}
+[data-theme="light"] .sidebar .nav-item,
+[data-theme="light"] .sidebar-nav .nav-item,
+[data-theme="light"] #sidebar-notebooks-list .nav-item {
+  font-variation-settings: "opsz" 17, "GRAD" 0;
+}
+
+/* Sidebar Section Labels ("Notebooks", "All") */
+.sidebar-section-label,
+.sidebar-all-toggle {
+  font-family: var(--font-sans) !important;
+  font-size: 13px !important;
+  font-weight: 500 !important;
+  letter-spacing: 0.1px !important;
+  color: var(--text-secondary) !important;
+  font-variation-settings: "opsz" 17, "GRAD" 35;
+}
+[data-theme="light"] .sidebar-section-label,
+[data-theme="light"] .sidebar-all-toggle {
+  font-variation-settings: "opsz" 17, "GRAD" 0;
+}
+
+/* Sidebar Chat History List Items — Tight M3 Drawer Density (~13 rows on screen) */
+.chat-list-item {
+  font-family: var(--font-sans) !important;
+  font-size: 14.5px !important;
+  font-weight: 400 !important;
+  line-height: 1.35 !important;
+  letter-spacing: 0.1px !important;
+  padding: 9px 16px !important;
+  margin: 0 !important;
+  color: var(--text-primary) !important;
+  font-variation-settings: "opsz" 17, "GRAD" 35;
+}
+.chat-list-title {
+  font-weight: 400 !important;
+}
+.pin-icon {
+  color: var(--text-secondary) !important;
+}
+[data-theme="light"] .chat-list-item {
+  font-variation-settings: "opsz" 17, "GRAD" 0;
+}
+
+/* Sidebar Chat FAB & Footer Profile */
+.sidebar-chat-fab {
+  font-family: var(--font-sans) !important;
+  font-size: 14.5px !important;
+  font-weight: 500 !important;
+  letter-spacing: 0.1px !important;
+  font-variation-settings: "opsz" 17, "GRAD" 25;
+}
+.profile-chip .profile-name,
+.sidebar-footer .profile-name {
+  font-size: 14.5px !important;
+  font-weight: 500 !important;
+  letter-spacing: 0.1px !important;
+  color: var(--text-primary) !important;
+  font-variation-settings: "opsz" 17, "GRAD" 35;
+}
+.profile-chip .profile-sub,
+.sidebar-footer .profile-sub {
+  font-size: 12.5px !important;
+  font-weight: 400 !important;
+  color: var(--text-secondary) !important;
+  font-variation-settings: "opsz" 17, "GRAD" 25;
+}
+
+/* Chat Feed — AI Response Body & User Bubble (English + Marathi Parity) */
 .user-bubble {
   font-family: var(--font-sans) !important;
   font-size: 16px !important;
   font-weight: 400 !important;
   line-height: 1.5 !important;
-  letter-spacing: 0 !important;
+  letter-spacing: 0.15px !important;
+  color: var(--text-primary) !important;
+  font-variation-settings: "opsz" 17, "GRAD" 30;
 }
 .ai-body {
   font-family: var(--font-sans) !important;
   font-size: 16px !important;
   font-weight: 400 !important;
-  line-height: 1.62 !important;
-  letter-spacing: 0 !important;
+  line-height: 1.6 !important;
+  letter-spacing: 0.15px !important;
+  color: var(--text-primary) !important;
   font-optical-sizing: auto;
+  font-variation-settings: "opsz" 17, "GRAD" 30;
+}
+[data-theme="light"] .user-bubble,
+[data-theme="light"] .ai-body {
+  font-variation-settings: "opsz" 17, "GRAD" 0;
 }
 .ai-body p {
   margin: 0 0 13px;
@@ -8381,45 +8510,67 @@ html, body {
 }
 .ai-body li {
   margin-bottom: 7px;
-  line-height: 1.62;
+  line-height: 1.6;
 }
 .ai-body strong,
 .ai-body b {
-  font-weight: 600 !important;
+  font-weight: 500 !important;
+  color: var(--text-primary);
+  font-variation-settings: "opsz" 17, "GRAD" 50;
 }
+[data-theme="light"] .ai-body strong,
+[data-theme="light"] .ai-body b {
+  font-weight: 600 !important;
+  font-variation-settings: "opsz" 17, "GRAD" 0;
+}
+
+/* Headings in Responses — M3 Medium (500) instead of Semi-Bold (600) */
 .ai-body h1 {
   font-size: 22px !important;
   font-weight: 500 !important;
   line-height: 1.32 !important;
-  letter-spacing: -0.015em !important;
+  letter-spacing: 0px !important;
   margin: 18px 0 9px;
+  font-variation-settings: "opsz" 18, "GRAD" 20;
 }
 .ai-body h2 {
-  font-size: 19px !important;
+  font-size: 20px !important;
   font-weight: 500 !important;
-  line-height: 1.36 !important;
-  letter-spacing: -0.01em !important;
+  line-height: 1.35 !important;
+  letter-spacing: 0px !important;
   margin: 18px 0 8px;
+  font-variation-settings: "opsz" 18, "GRAD" 20;
 }
 .ai-body h3 {
-  font-size: 17px !important;
+  font-size: 18px !important;
   font-weight: 500 !important;
   line-height: 1.4 !important;
-  letter-spacing: -0.005em !important;
+  letter-spacing: 0px !important;
   margin: 15px 0 7px;
+  font-variation-settings: "opsz" 18, "GRAD" 20;
 }
 .ai-body h4 {
-  font-size: 16px !important;
-  font-weight: 600 !important;
+  font-size: 16.5px !important;
+  font-weight: 500 !important;
   line-height: 1.45 !important;
-  letter-spacing: 0 !important;
+  letter-spacing: 0.05px !important;
   margin: 13px 0 6px;
+  font-variation-settings: "opsz" 17, "GRAD" 30;
+}
+[data-theme="light"] .ai-body h1,
+[data-theme="light"] .ai-body h2,
+[data-theme="light"] .ai-body h3 {
+  font-variation-settings: "opsz" 18, "GRAD" 0;
+}
+[data-theme="light"] .ai-body h4 {
+  font-variation-settings: "opsz" 17, "GRAD" 0;
 }
 .ai-body code,
 .ai-body pre code {
   font-family: var(--font-mono) !important;
   font-size: 13.5px;
   line-height: 1.55;
+  font-variation-settings: normal;
 }
 
 /* Composer Input */
@@ -8430,103 +8581,62 @@ html, body {
   font-size: 16px !important;
   font-weight: 400 !important;
   line-height: 1.5 !important;
-  letter-spacing: 0 !important;
+  letter-spacing: 0.1px !important;
+  font-variation-settings: "opsz" 17, "GRAD" 30;
 }
-
-/* v115: Sidebar Typography & Soft Off-White (#E3E3E3) Matched to Gemini Android */
-.sidebar-brand,
-.sidebar-logo-title,
-.sidebar-header .brand-name,
-.sidebar-top-title {
-  font-size: 21.5px !important;
-  font-weight: 500 !important;
-  letter-spacing: -0.01em !important;
-  color: var(--text-primary) !important;
-}
-.sidebar .nav-item,
-.sidebar-nav .nav-item,
-#sidebar-notebooks-list .nav-item {
-  font-size: 16px !important;
-  font-weight: 400 !important;
-  line-height: 1.38 !important;
-  letter-spacing: 0 !important;
-  color: var(--text-primary) !important;
-}
-.sidebar .nav-item.active:not([data-view="chat"]) {
-  font-weight: 500 !important;
-}
-.sidebar-section-label,
-.sidebar-all-toggle {
-  font-size: 14px !important;
-  font-weight: 400 !important;
-  letter-spacing: 0.01em !important;
-  color: var(--text-secondary) !important;
-}
-.chat-list-item {
-  font-size: 16px !important;
-  font-weight: 400 !important;
-  line-height: 1.44 !important;
-  padding: 13px 15px !important;
-  letter-spacing: 0 !important;
-  color: var(--text-primary) !important;
-}
-.chat-list-title {
-  font-weight: 400 !important;
-}
-.sidebar-chat-fab {
-  font-size: 15px !important;
-  font-weight: 500 !important;
-  letter-spacing: 0 !important;
-}
-.profile-chip .profile-name,
-.sidebar-footer .profile-name {
-  font-size: 15.5px !important;
-  font-weight: 500 !important;
-  letter-spacing: 0 !important;
-  color: var(--text-primary) !important;
-}
-.profile-chip .profile-sub,
-.sidebar-footer .profile-sub {
-  font-size: 12.5px !important;
-  font-weight: 400 !important;
-  color: var(--text-secondary) !important;
+[data-theme="light"] #chat-input,
+[data-theme="light"] .composer-input,
+[data-theme="light"] .prompt-input {
+  font-variation-settings: "opsz" 17, "GRAD" 0;
 }
 
 /* Settings & Images Studio UI Labels */
 .gem-set-title,
 .cust-page-title {
-  font-size: 18px !important;
-  font-weight: 500 !important;
-  letter-spacing: -0.01em !important;
+  font-size: 20px !important;
+  font-weight: 400 !important;
+  letter-spacing: 0px !important;
+  color: var(--text-primary) !important;
+  font-variation-settings: "opsz" 18, "GRAD" 20;
 }
 .gem-set-row,
 .gem-row-title {
-  font-size: 15.5px !important;
+  font-size: 15px !important;
   font-weight: 400 !important;
-  letter-spacing: 0 !important;
+  letter-spacing: 0.1px !important;
+  color: var(--text-primary) !important;
+  font-variation-settings: "opsz" 17, "GRAD" 35;
 }
 .gem-row-sub,
 .gem-conn-row-sub {
   font-size: 13px !important;
   font-weight: 400 !important;
+  color: var(--text-secondary) !important;
+  font-variation-settings: "opsz" 17, "GRAD" 25;
 }
 .gem-set-sec {
   font-size: 13px !important;
   font-weight: 500 !important;
-  letter-spacing: 0.01em;
+  letter-spacing: 0.1px !important;
+  color: var(--text-secondary) !important;
+  font-variation-settings: "opsz" 17, "GRAD" 35;
 }
 .ims-tab {
-  font-size: 15px;
+  font-size: 14.5px;
   font-weight: 500;
-  letter-spacing: 0;
+  letter-spacing: 0.1px;
+  font-variation-settings: "opsz" 17, "GRAD" 35;
 }
 .ims-card-label {
   font-size: 17px;
   font-weight: 500;
-  letter-spacing: -0.01em;
+  letter-spacing: 0px;
+  font-variation-settings: "opsz" 17, "GRAD" 30;
 }
 .ims-sentence-row {
   font-size: 15.5px;
   font-weight: 400;
   line-height: 1.5;
+  letter-spacing: 0.1px;
+  font-variation-settings: "opsz" 17, "GRAD" 30;
 }
