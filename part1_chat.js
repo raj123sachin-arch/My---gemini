@@ -3569,7 +3569,7 @@ const ChatUI = {
               <div class="user-bubble editable" data-msg-idx="${idx}" data-msg-id="${MD.escapeHtml(uId)}" onclick="ChatUI.handleUserBubbleClick(${idx}, this, event)" oncontextmenu="ChatUI.openUserMsgMenu(${idx}, this, event)">
                 <div class="user-bubble-text">${MD.escapeHtml(m.text)}</div>
                 <button type="button" class="user-bubble-toggle-btn" aria-label="Expand message" aria-expanded="false" onclick="ChatUI.toggleUserBubbleExpand(this, event)">
-                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
                 </button>
               </div>
             </div>

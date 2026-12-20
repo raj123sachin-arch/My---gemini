@@ -7,7 +7,7 @@
   --bg-card: #16181c;
   --bg-card-hover: #1e2127;
   --bg-pill: #1b1d22;
-  --bg-user-bubble: #1e1f20;
+  --bg-user-bubble: #18191b;
   --border-subtle: #23262e;
   --border-strong: #323640;
   --text-primary: #e3e3e3;
@@ -8762,10 +8762,11 @@ html, body {
 }
 
 /* ============================================================================
-   v119: NATIVE ANDROID GOOGLE GEMINI USER MESSAGE BUBBLE
-   - Deep dark surface (#1E1F20), soft 24px radius, 16px 20px padding, max-width 82%
-   - 4-line auto-collapse (~96px) with 4th-line horizontal fade + 28px circular chevron
-   - Clean left margin (persistent edit pencil removed; Copy/Edit on tap/long-press)
+   v120: PIXEL-EXACT NATIVE ANDROID GOOGLE GEMINI USER MESSAGE BUBBLE
+   - Darker charcoal #18191B (zero border/shadow), deeper 28px pill corners
+   - max-width 85% (16px viewport right edge), generous 18px 22px inner padding
+   - Compact 24x24 inline chevron (#26272B fill, 14px #C4C7C5 icon, 1.5px stroke)
+   - Tight 48px horizontal fade right before the 24px chevron circle on line 4
    ============================================================================ */
 .user-bubble-edit-trigger {
   display: none !important;
@@ -8792,14 +8793,17 @@ html, body {
 .user-bubble.is-single-line {
   position: relative !important;
   float: none !important;
-  max-width: 82% !important;
+  max-width: 85% !important;
   width: auto !important;
   height: auto !important;
   max-height: none !important;
+  margin-right: -2px !important;
   background: var(--bg-user-bubble) !important;
   color: var(--text-primary) !important;
-  border-radius: 24px !important;
-  padding: 16px 20px !important;
+  border: none !important;
+  box-shadow: none !important;
+  border-radius: 28px !important;
+  padding: 18px 22px !important;
   font-family: var(--font-sans) !important;
   font-size: 16px !important;
   font-weight: 400 !important;
@@ -8840,29 +8844,28 @@ html, body {
   transition: max-height 0.28s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* Extra bottom room when expanded so circular upward chevron never overlaps last line */
+/* Clean bottom clearance when expanded so inline upward chevron never touches last line */
 .user-bubble.is-collapsible.is-expanded {
   padding-bottom: 48px !important;
 }
 
-/* Smooth 4th-line horizontal right-end fade before circular chevron */
+/* Short 48px horizontal fade immediately before the 24px chevron circle (48 + 24 = 72px total) */
 .user-bubble.is-collapsible::after {
   content: '';
   position: absolute;
-  right: 12px;
-  bottom: 12px;
-  width: 112px;
-  height: 28px;
+  right: 18px;
+  bottom: 16px;
+  width: 72px;
+  height: 26px;
   pointer-events: none;
   z-index: 1;
   opacity: 1;
   border-radius: 0 12px 12px 0;
   background: linear-gradient(
     to right,
-    rgba(30, 31, 32, 0) 0%,
-    rgba(30, 31, 32, 0.86) 44%,
-    #1e1f20 66%,
-    #1e1f20 100%
+    rgba(24, 25, 27, 0) 0px,
+    #18191b 48px,
+    #18191b 72px
   );
   transition: opacity 0.2s ease;
 }
@@ -8870,10 +8873,9 @@ html, body {
 [data-theme="light"] .user-bubble.is-collapsible::after {
   background: linear-gradient(
     to right,
-    rgba(227, 236, 249, 0) 0%,
-    rgba(227, 236, 249, 0.88) 44%,
-    #e3ecf9 66%,
-    #e3ecf9 100%
+    rgba(227, 236, 249, 0) 0px,
+    #e3ecf9 48px,
+    #e3ecf9 72px
   );
 }
 
@@ -8881,25 +8883,25 @@ html, body {
   opacity: 0;
 }
 
-/* Circular 28x28 Expand/Collapse Chevron Button (Hidden on 1–4 line short prompts) */
+/* Compact 24x24 Inline Expand/Collapse Chevron Button (flush with 4th line) */
 .user-bubble-toggle-btn {
   display: none !important;
   position: absolute;
-  right: 12px;
-  bottom: 12px;
-  width: 28px;
-  height: 28px;
+  right: 18px;
+  bottom: 16px;
+  width: 24px;
+  height: 24px;
   border-radius: 50%;
   border: none;
   padding: 0;
   margin: 0;
-  background: #333537;
-  color: #e3e3e3;
+  background: #26272b;
+  color: #c4c7c5;
   align-items: center;
   justify-content: center;
   z-index: 2;
   cursor: pointer;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+  box-shadow: none;
   transition: background-color 0.15s ease, transform 0.14s ease;
 }
 
@@ -8908,14 +8910,14 @@ html, body {
 }
 
 .user-bubble-toggle-btn:active {
-  background: #444746;
+  background: #33353a;
   transform: scale(0.92);
 }
 
 [data-theme="light"] .user-bubble-toggle-btn {
   background: #d2e3fc;
-  color: #1f1f1f;
-  box-shadow: 0 1px 2px rgba(17, 20, 24, 0.12);
+  color: #444746;
+  box-shadow: none;
 }
 
 [data-theme="light"] .user-bubble-toggle-btn:active {
@@ -8923,8 +8925,9 @@ html, body {
 }
 
 .user-bubble-toggle-btn svg {
-  width: 16px;
-  height: 16px;
+  width: 14px !important;
+  height: 14px !important;
+  stroke-width: 1.5px !important;
   display: block;
   transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
 }
