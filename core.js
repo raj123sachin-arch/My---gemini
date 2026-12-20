@@ -127,7 +127,7 @@ function createDefaultState() {
       mediaKeyTier: 'paid', // 'free' | 'paid'
       mediaKeySlot: 'auto', // 'auto' | 'primary' | 'secondary' | 'dedicated'
       imageModelId: 'auto',
-      videoModelId: 'gemini-omni-1.2-flash',
+      videoModelId: 'veo-2.0-generate-001',
       detectedModels: [],
       keyVaultLock: { enabled: false, hash: '' },
       liveModel: 'gemini-3.8-live', // Real-time Voice & Camera Live API model
@@ -768,7 +768,13 @@ const Store = {
       this.state.api._v112ImgAutoMigrated = true;
     }
     if (!this.state.api.imageModelId) this.state.api.imageModelId = 'auto';
-    if (!this.state.api.videoModelId) this.state.api.videoModelId = 'gemini-omni-1.2-flash';
+    if (!this.state.api._v113VeoDefaultMigrated) {
+      if (!this.state.api.videoModelId || this.state.api.videoModelId === 'gemini-omni-1.2-flash') {
+        this.state.api.videoModelId = 'veo-2.0-generate-001';
+      }
+      this.state.api._v113VeoDefaultMigrated = true;
+    }
+    if (!this.state.api.videoModelId) this.state.api.videoModelId = 'veo-2.0-generate-001';
     if (typeof this.state.usage.monthPaidImages !== 'number') this.state.usage.monthPaidImages = 0;
     if (typeof this.state.usage.monthPaidVideos !== 'number') this.state.usage.monthPaidVideos = 0;
     if (typeof this.state.usage.hardStopOnBudget !== 'boolean') this.state.usage.hardStopOnBudget = false;
@@ -1152,7 +1158,7 @@ const CloudSync = {
       mediaKeyTier: scrubbed.api?.mediaKeyTier || 'paid',
       mediaKeySlot: scrubbed.api?.mediaKeySlot || 'auto',
       imageModelId: scrubbed.api?.imageModelId || 'auto',
-      videoModelId: scrubbed.api?.videoModelId || 'gemini-omni-1.2-flash',
+      videoModelId: scrubbed.api?.videoModelId || 'veo-2.0-generate-001',
       mediaKey: '',
       liveModel: scrubbed.api?.liveModel || 'gemini-3.8-live',
       thinkingLevel: scrubbed.api?.thinkingLevel || 'high',
@@ -1926,7 +1932,7 @@ const GeminiAPI = {
     const m = this.resolveMediaKey();
     const imgSetting = String(api.imageModelId || 'auto').trim() || 'auto';
     const imgModel = this.resolveImageModelId();
-    const vidModel = String(api.videoModelId || 'gemini-omni-1.2-flash').trim();
+    const vidModel = String(api.videoModelId || 'veo-2.0-generate-001').trim();
     return { ...m, imageModelId: imgModel, imageModelSetting: imgSetting, videoModelId: vidModel };
   },
 
@@ -4271,28 +4277,48 @@ ${savedSummary}`
 
   async _pollVeoOperation(apiKey, modelName, prompt, refImgs, opts = {}) {
     const startUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelName)}:predictLongRunning`;
-    const instance = { prompt: prompt || 'Animate this photo smoothly with natural motion.' };
+    const instance = {
+      prompt: prompt || 'Bring the character to life with natural breathing, blinking eyes, subtle smile, gentle hair movement in breeze, steady camera without artificial zoom or shake.'
+    };
     if (refImgs && refImgs.length > 0 && refImgs[0].base64) {
       instance.image = {
         bytesBase64Encoded: refImgs[0].base64,
-        mimeType: refImgs[0].mimeType || 'image/jpeg'
+        mimeType: refImgs[0].mimeType || 'image/png'
       };
     }
-    const params = {
-      aspectRatio: opts.aspectRatio || '16:9',
-      durationSeconds: parseInt(String(opts.duration || '5s'), 10) || 5
+    const rawAr = String(opts.aspectRatio || '16:9');
+    const veoAspect = (rawAr === '9:16' || rawAr === '3:4') ? '9:16' : '16:9';
+    const rawDur = parseInt(String(opts.duration || '5s'), 10) || 5;
+    const isVeo3 = /^veo-3/i.test(modelName);
+    const baseParams = {
+      aspectRatio: veoAspect,
+      durationSeconds: Math.max(5, Math.min(8, rawDur)),
+      sampleCount: 1
     };
-    if (opts.resolution && ['720p', '1080p'].includes(opts.resolution)) {
-      params.resolution = opts.resolution;
+    if (isVeo3 && opts.resolution && ['720p', '1080p'].includes(opts.resolution)) {
+      baseParams.resolution = opts.resolution;
     }
 
-    const submitRes = await fetch(startUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-      body: JSON.stringify({ instances: [instance], parameters: params }),
-      signal: opts.signal || undefined
-    });
-    const submitData = await submitRes.json().catch(() => ({}));
+    const postVeo = async (pObj) => {
+      const r = await fetch(startUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+        body: JSON.stringify({ instances: [instance], parameters: pObj }),
+        signal: opts.signal || undefined
+      });
+      const d = await r.json().catch(() => ({}));
+      return { res: r, data: d };
+    };
+
+    let { res: submitRes, data: submitData } = await postVeo(baseParams);
+    if (!submitRes.ok && submitRes.status === 400) {
+      const errLow = String(submitData?.error?.message || '').toLowerCase();
+      if (/resolution|duration|samplecount|unknown name|invalid argument/i.test(errLow)) {
+        const minParams = { aspectRatio: veoAspect };
+        if (/duration/i.test(errLow) && isVeo3) minParams.durationSeconds = 8;
+        ({ res: submitRes, data: submitData } = await postVeo(minParams));
+      }
+    }
     if (!submitRes.ok) {
       const msg = submitData?.error?.message || `HTTP ${submitRes.status}`;
       const e = new Error(msg);
@@ -4301,7 +4327,7 @@ ${savedSummary}`
     }
 
     const opName = submitData?.name;
-    if (!opName) throw new Error('Video job ID मिळाला नाही.');
+    if (!opName) throw new Error('Veo Video job ID मिळाला नाही.');
 
     let cur = submitData;
     let polls = 0;
@@ -4309,7 +4335,7 @@ ${savedSummary}`
     while (!cur.done && polls < 120) {
       polls += 1;
       if (typeof opts.onProgress === 'function') {
-        opts.onProgress(`Generating animation... (${polls * 5}s)`);
+        opts.onProgress(`Step 2/2: Veo कॅरेक्टर अ‍ॅनिमेशन तयार करत आहे... (${polls * 5}s)`);
       }
       await new Promise((resolve, reject) => {
         const tm = setTimeout(resolve, 5000);
@@ -4370,7 +4396,7 @@ ${savedSummary}`
     const media = this.resolveMediaKey();
     if (!media.key) throw new Error('NO_API_KEY');
 
-    const modelName = String(opts.modelOverride || Store.state.api?.videoModelId || 'gemini-omni-1.2-flash').trim();
+    const modelName = String(opts.modelOverride || Store.state.api?.videoModelId || 'veo-2.0-generate-001').trim();
     const validDurs = ['5s', '8s', '10s', '15s'];
     let duration = validDurs.includes(opts.duration) ? opts.duration : '5s';
     const validAspects = ['16:9', '9:16', '1:1', '3:4'];

@@ -1062,8 +1062,9 @@ const SettingsUI = {
               <input id="acc-image-model" type="text" class="input" value="${MD.escapeHtml(api.imageModelId || 'auto')}" placeholder="auto (सक्रिय मॉडेल) किंवा विशिष्ट Model ID" />
               <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
                 <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 9px;font-size:11px" onclick="document.getElementById('acc-image-model').value='auto'">auto (सक्रिय मॉडेल)</button>
-                <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 9px;font-size:11px" onclick="document.getElementById('acc-image-model').value='gemini-4-hydrogen'">gemini-4-hydrogen</button>
+                <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 9px;font-size:11px" onclick="document.getElementById('acc-image-model').value='gemini-2.5-flash-image'">gemini-2.5-flash-image</button>
                 <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 9px;font-size:11px" onclick="document.getElementById('acc-image-model').value='imagen-4.0-generate-001'">imagen-4.0</button>
+                <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 9px;font-size:11px" onclick="document.getElementById('acc-image-model').value='gemini-4-hydrogen'">gemini-4-hydrogen</button>
                 ${(Array.isArray(api.liveMediaModels?.image) ? api.liveMediaModels.image.slice(0, 6) : []).map((mid) => `
                   <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 9px;font-size:11px" onclick="document.getElementById('acc-image-model').value='${MD.escapeHtml(mid)}'">${MD.escapeHtml(mid)}</button>
                 `).join('')}
@@ -1071,12 +1072,12 @@ const SettingsUI = {
             </div>
 
             <div class="field" style="margin-bottom:14px">
-              <label>Video / Animate Model ID (Editable)</label>
-              <input id="acc-video-model" type="text" class="input" value="${MD.escapeHtml(api.videoModelId || 'gemini-omni-1.2-flash')}" placeholder="gemini-omni-1.2-flash / veo-3.0-generate-001" />
+              <label>Video / Animate Model ID (Google Veo — Editable)</label>
+              <input id="acc-video-model" type="text" class="input" value="${MD.escapeHtml(api.videoModelId || 'veo-2.0-generate-001')}" placeholder="veo-2.0-generate-001 / veo-3.0-generate-001" />
               <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
-                <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 9px;font-size:11px" onclick="document.getElementById('acc-video-model').value='gemini-omni-1.2-flash'">gemini-omni-1.2-flash</button>
-                <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 9px;font-size:11px" onclick="document.getElementById('acc-video-model').value='veo-2.0-generate-001'">veo-2.0</button>
-                <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 9px;font-size:11px" onclick="document.getElementById('acc-video-model').value='veo-3.0-generate-001'">veo-3.0</button>
+                <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 9px;font-size:11px" onclick="document.getElementById('acc-video-model').value='veo-2.0-generate-001'">veo-2.0-generate-001</button>
+                <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 9px;font-size:11px" onclick="document.getElementById('acc-video-model').value='veo-3.0-generate-001'">veo-3.0-generate-001</button>
+                <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 9px;font-size:11px" onclick="document.getElementById('acc-video-model').value='veo-3.0-fast-generate-001'">veo-3.0-fast</button>
                 ${(Array.isArray(api.liveMediaModels?.video) ? api.liveMediaModels.video.slice(0, 5) : []).map((mid) => `
                   <button type="button" class="btn btn-secondary btn-sm" style="padding:4px 9px;font-size:11px" onclick="document.getElementById('acc-video-model').value='${MD.escapeHtml(mid)}'">${MD.escapeHtml(mid)}</button>
                 `).join('')}
