@@ -7760,7 +7760,10 @@ html, body {
 }
 .ims-ambient-bg {
   position: absolute;
-  inset: 0;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
   z-index: 0;
   pointer-events: none;
   transition: background 0.45s ease;
@@ -7863,22 +7866,30 @@ html, body {
 }
 .ims-art {
   position: absolute;
-  inset: 0;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
   width: 100%;
   height: 100%;
   overflow: hidden;
+  z-index: 1;
 }
 .ims-art-photo {
   background-color: #171a21;
 }
 .ims-preview-img {
   position: absolute;
-  inset: 0;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
   object-position: center;
   display: block;
+  z-index: 1;
   user-select: none;
   -webkit-user-drag: none;
 }
@@ -8243,7 +8254,10 @@ html, body {
 }
 .ims-popup-swatch-img {
   position: absolute;
-  inset: 0;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
