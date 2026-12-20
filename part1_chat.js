@@ -414,18 +414,116 @@ const ChatUI = {
     return '<svg class="stop-outline-svg" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4.5" y="4.5" width="15" height="15" rx="3.5"/></svg>';
   },
 
-  _syncUserBubbleShapes(scopeEl = null) {
+  _expandedUserBubbles: new Set(),
+  _bubbleFontsResizeBound: false,
+
+  _getBubbleStateKey(bubbleEl) {
+    const chatId = Store.state.activeChatId || 'default';
+    const msgId = bubbleEl?.getAttribute('data-msg-id') || bubbleEl?.getAttribute('data-msg-idx') || '';
+    return `${chatId}:${msgId}`;
+  },
+
+  _measureAndSyncBubbles(scopeEl = null) {
     const root = scopeEl || document.getElementById('chat-feed');
     if (!root) return;
     const bubbles = root.querySelectorAll('.user-bubble');
     bubbles.forEach((b) => {
-      const txt = b.textContent || '';
-      const hasBreak = txt.includes('\n');
-      const h = b.offsetHeight || 0;
-      // 1-line bubble (17px * 1.52 ~ 26px + 20-24px padding = 46-50px); 2-line is ~72px+
-      const isSingle = !hasBreak && (h > 0 ? h <= 56 : txt.trim().length <= 28);
-      b.classList.toggle('is-single-line', isSingle);
+      const textEl = b.querySelector('.user-bubble-text');
+      if (!textEl) return;
+      const cs = window.getComputedStyle(textEl);
+      const parsedLh = parseFloat(cs.lineHeight);
+      const lh = (Number.isFinite(parsedLh) && parsedLh > 10) ? parsedLh : 24;
+      const fourLinesPx = Math.round(lh * 4);
+      const fullH = textEl.scrollHeight || 0;
+      // Allow +8px tolerance so 4-line Marathi Devanagari matras/descenders never false-trigger
+      const exceeds4 = fullH > (fourLinesPx + 8);
+      const btn = b.querySelector('.user-bubble-toggle-btn');
+
+      if (exceeds4) {
+        b.classList.add('is-collapsible');
+        const key = this._getBubbleStateKey(b);
+        const isExp = this._expandedUserBubbles.has(key);
+        b.classList.toggle('is-expanded', isExp);
+        textEl.style.maxHeight = isExp ? `${fullH}px` : `${fourLinesPx}px`;
+        if (btn) {
+          btn.setAttribute('aria-expanded', isExp ? 'true' : 'false');
+          btn.setAttribute('aria-label', isExp ? 'Collapse message' : 'Expand message');
+        }
+      } else {
+        b.classList.remove('is-collapsible', 'is-expanded');
+        textEl.style.maxHeight = '';
+        if (btn) {
+          btn.setAttribute('aria-expanded', 'false');
+        }
+      }
+      b.classList.toggle('is-single-line', fullH > 0 && fullH <= Math.round(lh * 1.45));
     });
+  },
+
+  _syncUserBubbleShapes(scopeEl = null) {
+    this._measureAndSyncBubbles(scopeEl);
+    requestAnimationFrame(() => this._measureAndSyncBubbles(scopeEl));
+    if (!this._bubbleFontsResizeBound) {
+      this._bubbleFontsResizeBound = true;
+      window.addEventListener('resize', () => this._measureAndSyncBubbles());
+      if (document.fonts && document.fonts.ready) {
+        document.fonts.ready.then(() => this._measureAndSyncBubbles()).catch(() => {});
+      }
+    }
+  },
+
+  toggleUserBubbleExpand(elOrBtn, ev = null) {
+    if (ev) {
+      ev.preventDefault();
+      ev.stopPropagation();
+    }
+    const bubble = elOrBtn && elOrBtn.classList && elOrBtn.classList.contains('user-bubble')
+      ? elOrBtn
+      : elOrBtn?.closest?.('.user-bubble');
+    if (!bubble || !bubble.classList.contains('is-collapsible')) return;
+    const textEl = bubble.querySelector('.user-bubble-text');
+    if (!textEl) return;
+
+    const cs = window.getComputedStyle(textEl);
+    const parsedLh = parseFloat(cs.lineHeight);
+    const lh = (Number.isFinite(parsedLh) && parsedLh > 10) ? parsedLh : 24;
+    const fourLinesPx = Math.round(lh * 4);
+    const key = this._getBubbleStateKey(bubble);
+    const willExpand = !bubble.classList.contains('is-expanded');
+
+    if (willExpand) {
+      this._expandedUserBubbles.add(key);
+      bubble.classList.add('is-expanded');
+      textEl.style.maxHeight = `${textEl.scrollHeight}px`;
+    } else {
+      this._expandedUserBubbles.delete(key);
+      // Lock current height first so CSS animates smoothly back down to 4 lines
+      textEl.style.maxHeight = `${textEl.scrollHeight}px`;
+      void textEl.offsetHeight;
+      bubble.classList.remove('is-expanded');
+      textEl.style.maxHeight = `${fourLinesPx}px`;
+    }
+
+    const btn = bubble.querySelector('.user-bubble-toggle-btn');
+    if (btn) {
+      btn.setAttribute('aria-expanded', willExpand ? 'true' : 'false');
+      btn.setAttribute('aria-label', willExpand ? 'Collapse message' : 'Expand message');
+    }
+  },
+
+  handleUserBubbleClick(idx, bubbleEl, ev) {
+    if (this._suppressNextBubbleClick) {
+      this._suppressNextBubbleClick = false;
+      return;
+    }
+    if (ev?.target?.closest?.('.user-bubble-toggle-btn')) return;
+    const sel = window.getSelection ? String(window.getSelection()).trim() : '';
+    if (sel) return;
+    if (bubbleEl && bubbleEl.classList.contains('is-collapsible')) {
+      this.toggleUserBubbleExpand(bubbleEl, ev);
+      return;
+    }
+    this.openUserMsgMenu(idx, bubbleEl, ev);
   },
 
   syncSendButton() {
@@ -3361,7 +3459,7 @@ const ChatUI = {
         this._markUserManualScrollUp();
       }
       const bub = ev.target && ev.target.closest ? ev.target.closest('.user-bubble.editable[data-msg-idx]') : null;
-      if (bub) {
+      if (bub && !ev.target.closest('.user-bubble-toggle-btn')) {
         const bIdx = Number(bub.getAttribute('data-msg-idx'));
         if (!Number.isNaN(bIdx)) this._startBubbleHold(bIdx, bub, ev);
       }
@@ -3468,10 +3566,12 @@ const ChatUI = {
           ${atts}
           ${m.text ? `
             <div class="user-bubble-wrap">
-              <button type="button" class="user-bubble-edit-trigger" title="Copy or Edit" onclick="ChatUI.openUserMsgMenu(${idx}, this, event)">
-                <i data-lucide="pencil"></i>
-              </button>
-              <div class="user-bubble editable ${(!String(m.text || '').includes('\n') && String(m.text || '').trim().length <= 28) ? 'is-single-line' : ''}" data-msg-idx="${idx}" title="Hold to Copy or Edit" oncontextmenu="ChatUI.openUserMsgMenu(${idx}, this, event)">${MD.escapeHtml(m.text)}</div>
+              <div class="user-bubble editable" data-msg-idx="${idx}" data-msg-id="${MD.escapeHtml(uId)}" onclick="ChatUI.handleUserBubbleClick(${idx}, this, event)" oncontextmenu="ChatUI.openUserMsgMenu(${idx}, this, event)">
+                <div class="user-bubble-text">${MD.escapeHtml(m.text)}</div>
+                <button type="button" class="user-bubble-toggle-btn" aria-label="Expand message" aria-expanded="false" onclick="ChatUI.toggleUserBubbleExpand(this, event)">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                </button>
+              </div>
             </div>
           ` : ''}
         </div>
@@ -4450,11 +4550,14 @@ ${prevText}` }] }],
   },
 
   _bubbleHoldTimer: null,
+  _suppressNextBubbleClick: false,
 
   _startBubbleHold(idx, el, ev) {
     this._cancelBubbleHold();
     this._bubbleHoldTimer = setTimeout(() => {
       this._bubbleHoldTimer = null;
+      this._suppressNextBubbleClick = true;
+      setTimeout(() => { this._suppressNextBubbleClick = false; }, 500);
       if (typeof App !== 'undefined' && App.haptic) App.haptic(15);
       this.openUserMsgMenu(idx, el, ev);
     }, 420);

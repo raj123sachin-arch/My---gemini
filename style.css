@@ -7,7 +7,7 @@
   --bg-card: #16181c;
   --bg-card-hover: #1e2127;
   --bg-pill: #1b1d22;
-  --bg-user-bubble: #20232a;
+  --bg-user-bubble: #1e1f20;
   --border-subtle: #23262e;
   --border-strong: #323640;
   --text-primary: #e3e3e3;
@@ -8759,4 +8759,176 @@ html, body {
   line-height: 1.5;
   letter-spacing: 0.1px;
   font-variation-settings: "opsz" 17, "GRAD" 30;
+}
+
+/* ============================================================================
+   v119: NATIVE ANDROID GOOGLE GEMINI USER MESSAGE BUBBLE
+   - Deep dark surface (#1E1F20), soft 24px radius, 16px 20px padding, max-width 82%
+   - 4-line auto-collapse (~96px) with 4th-line horizontal fade + 28px circular chevron
+   - Clean left margin (persistent edit pencil removed; Copy/Edit on tap/long-press)
+   ============================================================================ */
+.user-bubble-edit-trigger {
+  display: none !important;
+}
+
+.msg-row-user {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: flex-end !important;
+  gap: 6px !important;
+}
+
+.user-bubble-wrap {
+  position: relative !important;
+  width: 100% !important;
+  display: flex !important;
+  justify-content: flex-end !important;
+  align-items: flex-end !important;
+  gap: 0 !important;
+  float: none !important;
+}
+
+.user-bubble,
+.user-bubble.is-single-line {
+  position: relative !important;
+  float: none !important;
+  max-width: 82% !important;
+  width: auto !important;
+  height: auto !important;
+  max-height: none !important;
+  background: var(--bg-user-bubble) !important;
+  color: var(--text-primary) !important;
+  border-radius: 24px !important;
+  padding: 16px 20px !important;
+  font-family: var(--font-sans) !important;
+  font-size: 16px !important;
+  font-weight: 400 !important;
+  line-height: 1.5 !important;
+  letter-spacing: 0.1px !important;
+  font-variation-settings: "opsz" 17, "GRAD" 30;
+  white-space: normal !important;
+  box-sizing: border-box !important;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: padding-bottom 0.24s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.15s ease;
+}
+
+[data-theme="light"] .user-bubble,
+[data-theme="light"] .user-bubble.is-single-line {
+  font-variation-settings: "opsz" 17, "GRAD" 0;
+}
+
+.user-bubble-text {
+  position: relative;
+  display: block;
+  margin: 0;
+  padding: 0;
+  font-family: inherit;
+  font-size: 16px !important;
+  font-weight: 400 !important;
+  line-height: 1.5 !important;
+  color: inherit;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+/* 4-Line Auto-Collapse (~96px = 4 * 24px) */
+.user-bubble.is-collapsible .user-bubble-text {
+  overflow: hidden;
+  max-height: 96px;
+  transition: max-height 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Extra bottom room when expanded so circular upward chevron never overlaps last line */
+.user-bubble.is-collapsible.is-expanded {
+  padding-bottom: 48px !important;
+}
+
+/* Smooth 4th-line horizontal right-end fade before circular chevron */
+.user-bubble.is-collapsible::after {
+  content: '';
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  width: 112px;
+  height: 28px;
+  pointer-events: none;
+  z-index: 1;
+  opacity: 1;
+  border-radius: 0 12px 12px 0;
+  background: linear-gradient(
+    to right,
+    rgba(30, 31, 32, 0) 0%,
+    rgba(30, 31, 32, 0.86) 44%,
+    #1e1f20 66%,
+    #1e1f20 100%
+  );
+  transition: opacity 0.2s ease;
+}
+
+[data-theme="light"] .user-bubble.is-collapsible::after {
+  background: linear-gradient(
+    to right,
+    rgba(227, 236, 249, 0) 0%,
+    rgba(227, 236, 249, 0.88) 44%,
+    #e3ecf9 66%,
+    #e3ecf9 100%
+  );
+}
+
+.user-bubble.is-collapsible.is-expanded::after {
+  opacity: 0;
+}
+
+/* Circular 28x28 Expand/Collapse Chevron Button (Hidden on 1–4 line short prompts) */
+.user-bubble-toggle-btn {
+  display: none !important;
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: none;
+  padding: 0;
+  margin: 0;
+  background: #333537;
+  color: #e3e3e3;
+  align-items: center;
+  justify-content: center;
+  z-index: 2;
+  cursor: pointer;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+  transition: background-color 0.15s ease, transform 0.14s ease;
+}
+
+.user-bubble.is-collapsible .user-bubble-toggle-btn {
+  display: inline-flex !important;
+}
+
+.user-bubble-toggle-btn:active {
+  background: #444746;
+  transform: scale(0.92);
+}
+
+[data-theme="light"] .user-bubble-toggle-btn {
+  background: #d2e3fc;
+  color: #1f1f1f;
+  box-shadow: 0 1px 2px rgba(17, 20, 24, 0.12);
+}
+
+[data-theme="light"] .user-bubble-toggle-btn:active {
+  background: #c2d7fa;
+}
+
+.user-bubble-toggle-btn svg {
+  width: 16px;
+  height: 16px;
+  display: block;
+  transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.user-bubble.is-collapsible.is-expanded .user-bubble-toggle-btn svg {
+  transform: rotate(180deg);
 }
