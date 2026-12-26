@@ -176,6 +176,7 @@ const ChatUI = {
   },
 
   openChat(chatId) {
+    if (this.isGenerating) this.stopGeneration();
     const chat = Store.state.chats.find((c) => c.id === chatId);
     if (!chat) return;
     this.isTempChat = false;
@@ -3545,8 +3546,24 @@ const ChatUI = {
     });
   },
 
-  _applyActiveTurnStage() {
-    return 0;
+  _applyActiveTurnStage(userMsgId, aiRowEl = null, feedEl = null) {
+    const feed = feedEl || document.getElementById('chat-feed');
+    if (!feed) return 0;
+    const userRow = userMsgId ? document.getElementById(`msg-row-${userMsgId}`) : null;
+    const aiRow = aiRowEl || document.getElementById('temp-gen-row') || (this.streamingMsgId ? document.getElementById(`msg-row-ai-${this.streamingMsgId}`) : null);
+    if (!userRow || !aiRow) return 0;
+    const feedH = feed.clientHeight || 0;
+    if (feedH < 240) return 0;
+    const userH = userRow.offsetHeight || 64;
+    const stageH = Math.max(220, Math.round(feedH - userH - 52));
+    aiRow.style.minHeight = `${stageH}px`;
+    aiRow.setAttribute('data-turn-stage', '1');
+    this._pinnedTurn = { userMsgId, aiMsgId: this.streamingMsgId || null, minHeightPx: stageH };
+    // Scroll the new user prompt cleanly to the TOP of the viewport (Gemini/ChatGPT style)
+    const targetTop = Math.max(0, userRow.offsetTop - 12);
+    this._programmaticScrollUntil = Date.now() + 260;
+    feed.scrollTop = targetTop;
+    return stageH;
   },
 
   _clearScrollTimers() {
@@ -3797,8 +3814,12 @@ const ChatUI = {
           ? (m.text ? `${this._renderStreamingHtml(m.text)}` : '')
           : `${toolBadgesHtml}${toolCardsHtml}${renderedMdHtml}${imgHtml}${videoHtml}${audioHtml}`);
 
+    const hasRenderableBody = Boolean(
+      String(m.text || '').trim() || m.councilGroup || hasAiImg || m.videoBlobId || m.audioBlobId ||
+      (Array.isArray(m.toolCards) && m.toolCards.length > 0)
+    );
     const fb = m.feedback || null;
-    const actionsHtml = isStreamingThis
+    const actionsHtml = (isStreamingThis || !hasRenderableBody)
       ? ''
       : `<div class="ai-actions">
           <div class="ai-actions-left">
@@ -3983,7 +4004,16 @@ const ChatUI = {
       if (bodyEl) {
         ChatUI._paintStreamBlocks(bodyEl, txt);
         if (ChatUI.isAutoScrollEnabled && !ChatUI._userScrolledUp && !ChatUI._isUserTouchingFeed) {
-          ChatUI._scrollFeedToBottomSafe();
+          const feed = document.getElementById('chat-feed');
+          if (feed) {
+            const rect = bodyEl.getBoundingClientRect();
+            const feedRect = feed.getBoundingClientRect();
+            // Keep user's prompt pinned at top while reply fits on screen; smoothly scroll once text reaches bottom!
+            if (rect.bottom > feedRect.bottom - 26) {
+              ChatUI._programmaticScrollUntil = Date.now() + 140;
+              feed.scrollTop += (rect.bottom - (feedRect.bottom - 26));
+            }
+          }
         }
       }
       if (typeof onPaintCb === 'function') onPaintCb(txt);
@@ -4125,26 +4155,33 @@ const ChatUI = {
       const freshRow = tmp.firstElementChild;
       if (!freshRow || !freshRow.querySelector('.ai-actions')) return false;
 
-      // Clear any leftover streaming min-height spacer so no empty black gap remains
-      freshRow.style.minHeight = '';
-      freshRow.removeAttribute('data-turn-stage');
+      // Preserve active turn stage height on the latest reply so action buttons appear with ZERO upward jump!
+      const prevStageMin = rowEl.style.minHeight || '';
+      const hadStage = Boolean(prevStageMin && rowEl.getAttribute('data-turn-stage') === '1');
+      if (hadStage) {
+        freshRow.style.minHeight = prevStageMin;
+        freshRow.setAttribute('data-turn-stage', '1');
+      }
       rowEl.replaceWith(freshRow);
-      this._clearTurnStages(feed);
 
       App.refreshIcons();
       this._hydrateChatMedia();
       this.syncSendButton();
 
+      // Keep exact reading position — if action bar slightly crossed bottom while following, nudge smoothly into view
+      feed.scrollTop = Math.min(prevScrollTop, Math.max(0, feed.scrollHeight - feed.clientHeight));
       if (this.isAutoScrollEnabled && !this._userScrolledUp && !this._isUserTouchingFeed) {
-        this._scrollFeedToBottomSafe(feed);
         requestAnimationFrame(() => {
-          if (this.isAutoScrollEnabled && !this._userScrolledUp && !this._isUserTouchingFeed) {
-            this._scrollFeedToBottomSafe(feed);
+          const actionsEl = freshRow.querySelector('.ai-actions');
+          if (actionsEl && feed) {
+            const aRect = actionsEl.getBoundingClientRect();
+            const fRect = feed.getBoundingClientRect();
+            if (aRect.bottom > fRect.bottom - 10) {
+              this._programmaticScrollUntil = Date.now() + 140;
+              feed.scrollTop += (aRect.bottom - (fRect.bottom - 10));
+            }
           }
         });
-      } else {
-        // User scrolled up manually — preserve exact reading position (zero snap-back!)
-        feed.scrollTop = Math.min(prevScrollTop, Math.max(0, feed.scrollHeight - feed.clientHeight));
       }
       return true;
     } catch (_) {
@@ -5398,12 +5435,12 @@ ${prevText}` }] }],
               </div>
             </div>
           </button>
-          <button class="sheet-row" onclick="App.closeAllSheets();ConnectorsUI.insertMention('@Council')">
+          <button class="sheet-row" onclick="App.closeAllSheets();App.navigate('council')">
             <div class="sheet-row-left">
-              <i data-lucide="scale"></i>
+              <i data-lucide="users"></i>
               <div class="sheet-row-text">
-                <div class="sheet-row-title">AI Council</div>
-                <div class="sheet-row-sub">Compare three expert views</div>
+                <div class="sheet-row-title">AI Council Group</div>
+                <div class="sheet-row-sub">WhatsApp-style group • API Keys 1–5</div>
               </div>
             </div>
           </button>
@@ -6766,6 +6803,12 @@ ${recentTurns}`;
       }
     }
 
+    if (/^@(?:Council|Debate|Panel)/i.test(text || '') && typeof ProTools !== 'undefined' && ProTools.renderCouncilRoom) {
+      const councilQ = String(text || '').replace(/^@(?:Council|Debate|Panel)\s*/i, '').trim();
+      if (inp) { inp.value = ''; inp.style.height = 'auto'; inp.blur(); }
+      App.navigate('council', councilQ || null);
+      return '';
+    }
     if (inp) {
       inp.value = '';
       inp.style.height = 'auto';
@@ -6823,10 +6866,24 @@ ${recentTurns}`;
       App.refreshIcons();
       this._syncUserBubbleShapes(existingFeed);
       this._setSendButtonGenerating(true);
-      this._applyPostRenderScroll({ force: true });
+      const tempGenEl = document.getElementById('temp-gen-row');
+      this._applyActiveTurnStage(userMsgId, tempGenEl, existingFeed);
+      requestAnimationFrame(() => {
+        if (!this._isUserTouchingFeed && !this._userScrolledUp) {
+          this._applyActiveTurnStage(userMsgId, document.getElementById('temp-gen-row') || (this.streamingMsgId ? document.getElementById(`msg-row-ai-${this.streamingMsgId}`) : null));
+        }
+      });
     } else {
       this.render();
-      this._applyPostRenderScroll({ force: true });
+      requestAnimationFrame(() => {
+        const curFeed = document.getElementById('chat-feed');
+        const aiRow = document.getElementById('temp-gen-row') || (this.streamingMsgId ? document.getElementById(`msg-row-ai-${this.streamingMsgId}`) : null);
+        if (curFeed && aiRow && chat.messages.length >= 2) {
+          this._applyActiveTurnStage(userMsgId, aiRow, curFeed);
+        } else {
+          this._applyPostRenderScroll({ force: true });
+        }
+      });
     }
 
     try {
@@ -7477,6 +7534,16 @@ Supported types: "bar", "line", "pie", "doughnut". Keep labels concise and numbe
         delete finishedMsg.thoughtText;
         finishedMsg.isStreaming = false;
         finishedMsg.isComplete = true;
+        const hasAnyContent = Boolean(
+          String(finishedMsg.text || '').trim() ||
+          finishedMsg.mediaId || finishedMsg.imageDataUrl ||
+          finishedMsg.videoBlobId || finishedMsg.audioBlobId ||
+          finishedMsg.councilGroup ||
+          (Array.isArray(finishedMsg.toolCards) && finishedMsg.toolCards.length > 0)
+        );
+        if (!hasAnyContent) {
+          chat.messages = chat.messages.filter((m) => m.id !== finishedMsg.id);
+        }
       }
       const lastChatMsg = chat.messages.length > 0 ? chat.messages[chat.messages.length - 1] : null;
       if (lastChatMsg && lastChatMsg.role === 'model') {
@@ -7536,18 +7603,38 @@ Supported types: "bar", "line", "pie", "doughnut". Keep labels concise and numbe
       try { this._activeStreamPacer.stop(); } catch (_) {}
       this._activeStreamPacer = null;
     }
+    if (typeof GeminiAPI !== 'undefined' && GeminiAPI.cancelActiveStream) {
+      try { GeminiAPI.cancelActiveStream(); } catch (_) {}
+    }
     if (typeof LocalLLM !== 'undefined' && Store.state.api?.provider === 'local_gguf') {
       try { LocalLLM.stop(); } catch (_) {}
     }
     if (this.abortController) {
       try { this.abortController.abort(); } catch (_) {}
-    } else if (this.isGenerating) {
-      this.isGenerating = false;
-      this.streamingMsgId = null;
-      const stray = document.getElementById('temp-gen-row');
-      if (stray) stray.remove();
-      this.syncSendButton();
+      this.abortController = null;
     }
+    // Always unlock UI immediately so Stop button can NEVER get stuck on Android 11 WebView!
+    const wasGen = this.isGenerating;
+    const prevStreamId = this.streamingMsgId;
+    this.isGenerating = false;
+    this.streamingMsgId = null;
+    const stray = document.getElementById('temp-gen-row');
+    if (stray) stray.remove();
+    if (wasGen && prevStreamId) {
+      const chat = this.getActiveChat();
+      const curM = chat?.messages?.find((m) => m.id === prevStreamId);
+      if (curM) {
+        delete curM.thoughtText;
+        curM.isStreaming = false;
+        curM.isComplete = true;
+        if (!String(curM.text || '').trim() && !curM.councilGroup && !curM.mediaId && !curM.imageDataUrl) {
+          chat.messages = chat.messages.filter((m) => m.id !== prevStreamId);
+          const deadRow = document.getElementById(`msg-row-ai-${prevStreamId}`);
+          if (deadRow) deadRow.remove();
+        }
+      }
+    }
+    this.syncSendButton();
   }
 };
 

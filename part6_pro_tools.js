@@ -1425,9 +1425,17 @@ RULES:
      7. AI COUNCIL MODE (@Council — Multi-Provider WhatsApp Group Chat Debate)
      ========================================================================== */
   _buildCouncilRoster() {
-    const configured = (typeof GeminiAPI !== 'undefined' && GeminiAPI.getConfiguredModelEntries)
-      ? GeminiAPI.getConfiguredModelEntries()
-      : [];
+    const activeSlots = this.getActiveCouncilSlots ? this.getActiveCouncilSlots() : [];
+    const configured = activeSlots.length > 0
+      ? activeSlots.map((sl) => ({
+          provider: sl.provider,
+          name: this._formatCouncilSlotDisplayName(sl),
+          model: sl.model,
+          modelLabel: sl.model || this._formatCouncilSlotDisplayName(sl)
+        }))
+      : ((typeof GeminiAPI !== 'undefined' && GeminiAPI.getConfiguredModelEntries)
+          ? GeminiAPI.getConfiguredModelEntries()
+          : []);
 
     if (configured.length === 0) {
       return { agents: [], judge: null, isMultiCompany: false, hasAnyKey: false, squadTitle: 'AI Council' };
@@ -2109,5 +2117,862 @@ RULES:
     } catch (err) {
       App.toast('❌ पासवर्ड चुकीचा आहे किंवा फाईल खराब झाली आहे.', 4200);
     }
+  },
+
+  /* ==========================================================================
+     v122: DEDICATED WHATSAPP-GROUP AI COUNCIL ROOM + 5 INDEPENDENT API KEY SLOTS
+     ========================================================================== */
+  _councilBusy: false,
+  _councilAbort: null,
+  _councilTyping: null,
+
+  COUNCIL_PROVIDER_META: {
+    auto:       { label: 'Auto Detect',            defaultModel: '',                           endpoint: '',                                               authHeader: 'bearer' },
+    sarvam:     { label: 'Sarvam AI',              defaultModel: 'sarvam-105b',                endpoint: 'https://api.sarvam.ai/v1/chat/completions',      authHeader: 'api-subscription-key' },
+    gemini:     { label: 'Google Gemini',          defaultModel: 'gemini-2.5-flash',           endpoint: '',                                               authHeader: 'gemini' },
+    openai:     { label: 'ChatGPT (OpenAI)',       defaultModel: 'gpt-4o-mini',                endpoint: 'https://api.openai.com/v1/chat/completions',     authHeader: 'bearer' },
+    anthropic:  { label: 'Claude (Anthropic)',     defaultModel: 'claude-3-5-sonnet-latest',   endpoint: 'https://api.anthropic.com/v1/messages',          authHeader: 'anthropic' },
+    xai:        { label: 'Grok (xAI)',             defaultModel: 'grok-3-mini',                endpoint: 'https://api.x.ai/v1/chat/completions',           authHeader: 'bearer' },
+    groq:       { label: 'Groq (Llama/Mixtral)',   defaultModel: 'llama-3.3-70b-versatile',    endpoint: 'https://api.groq.com/openai/v1/chat/completions', authHeader: 'bearer' },
+    openrouter: { label: 'OpenRouter',             defaultModel: 'openrouter/free',            endpoint: 'https://openrouter.ai/api/v1/chat/completions',  authHeader: 'bearer' },
+    custom:     { label: 'Custom OpenAI API',      defaultModel: '',                           endpoint: '',                                               authHeader: 'bearer' }
+  },
+
+  _ensureCouncilState() {
+    const defSlots = [
+      { slot: 1, enabled: true,  provider: 'auto', apiKey: '', model: '', modelName: '', endpoint: '', authHeader: 'bearer', role: 'मुख्य विश्लेषक', color: '#4c8df6', icon: '🔵', verified: false },
+      { slot: 2, enabled: true,  provider: 'auto', apiKey: '', model: '', modelName: '', endpoint: '', authHeader: 'bearer', role: 'टीकाकार व धोके तपासणारा', color: '#ff9f43', icon: '🟠', verified: false },
+      { slot: 3, enabled: true,  provider: 'auto', apiKey: '', model: '', modelName: '', endpoint: '', authHeader: 'bearer', role: 'व्यावहारिक सल्लागार', color: '#34c759', icon: '🟢', verified: false },
+      { slot: 4, enabled: false, provider: 'auto', apiKey: '', model: '', modelName: '', endpoint: '', authHeader: 'bearer', role: 'तथ्य व डेटा संशोधक', color: '#c58af9', icon: '🟣', verified: false },
+      { slot: 5, enabled: false, provider: 'auto', apiKey: '', model: '', modelName: '', endpoint: '', authHeader: 'bearer', role: 'रणनीती व अंतिम दृष्टी', color: '#f28b82', icon: '🔴', verified: false }
+    ];
+    if (!Store.state.council || typeof Store.state.council !== 'object') {
+      Store.state.council = { groupName: 'AI Council Group', includeVerdict: true, slots: defSlots, messages: [] };
+    }
+    if (!Array.isArray(Store.state.council.messages)) Store.state.council.messages = [];
+    const cur = Array.isArray(Store.state.council.slots) ? Store.state.council.slots : [];
+    Store.state.council.slots = defSlots.map((d, idx) => {
+      const found = cur.find((s) => Number(s?.slot) === d.slot) || cur[idx] || {};
+      return { ...d, ...found, slot: d.slot };
+    });
+    return Store.state.council;
+  },
+
+  _detectCouncilProviderFromKey(rawKey, currentProv = 'auto') {
+    const k = String(rawKey || '').trim();
+    if (currentProv && currentProv !== 'auto') return currentProv;
+    if (!k) return 'auto';
+    if (/^AIza[0-9A-Za-z_-]{20,}/.test(k)) return 'gemini';
+    if (/^sk-ant-/i.test(k)) return 'anthropic';
+    if (/^sk-or-/i.test(k)) return 'openrouter';
+    if (/^xai-/i.test(k)) return 'xai';
+    if (/^gsk_/i.test(k)) return 'groq';
+    if (/^sk-proj-|^sk-[A-Za-z0-9]{20,}/.test(k)) return 'openai';
+    if (/^sk_/.test(k)) return 'sarvam';
+    return 'sarvam';
+  },
+
+  _formatCouncilSlotDisplayName(sl) {
+    if (!sl) return '';
+    if (sl.modelName && sl.modelName.trim()) return sl.modelName.trim();
+    const prov = sl.provider && sl.provider !== 'auto' ? sl.provider : this._detectCouncilProviderFromKey(sl.apiKey, 'auto');
+    const mod = String(sl.model || '').trim();
+    if (prov === 'gemini') {
+      if (mod && typeof GeminiAPI !== 'undefined' && GeminiAPI._formatGeminiModelLabel) {
+        return `Gemini ${GeminiAPI._formatGeminiModelLabel(mod)}`;
+      }
+      return mod || 'Gemini';
+    }
+    if (prov === 'sarvam') {
+      const m = mod || 'sarvam-105b';
+      const suf = m.replace(/^sarvam[-_\s]*/i, '').trim().toUpperCase();
+      return suf ? `Sarvam ${suf}` : 'Sarvam AI';
+    }
+    if (prov === 'openai') return mod || 'ChatGPT';
+    if (prov === 'anthropic') return (mod || 'Claude').replace(/-latest$/i, '');
+    if (prov === 'xai') return mod || 'Grok';
+    if (prov === 'groq') return mod ? `Groq • ${mod.split('/').pop()}` : 'Groq';
+    if (prov === 'openrouter') return mod ? mod.split('/').pop().replace(':free', '') : 'OpenRouter';
+    return mod || 'Custom AI';
+  },
+
+  getActiveCouncilSlots() {
+    const c = this._ensureCouncilState();
+    return c.slots.filter((sl) => sl.enabled && String(sl.apiKey || '').trim().length > 0);
+  },
+
+  async _fetchWithTimeoutCouncil(url, options = {}, timeoutMs = 65000) {
+    const extSignal = options.signal || null;
+    if (extSignal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    if (!ctrl) return fetch(url, options);
+    let timedOut = false;
+    const onExt = () => { try { ctrl.abort(); } catch (_) {} };
+    if (extSignal) extSignal.addEventListener('abort', onExt, { once: true });
+    const tid = setTimeout(() => { timedOut = true; try { ctrl.abort(); } catch (_) {} }, timeoutMs);
+    try {
+      return await fetch(url, { ...options, signal: ctrl.signal });
+    } catch (err) {
+      if (timedOut) throw new Error('Server response timed out (65s).');
+      throw err;
+    } finally {
+      clearTimeout(tid);
+      if (extSignal) { try { extSignal.removeEventListener('abort', onExt); } catch (_) {} }
+    }
+  },
+
+  async verifyAndDetectCouncilSlot(slotNum) {
+    const c = this._ensureCouncilState();
+    const sl = c.slots.find((s) => s.slot === Number(slotNum));
+    if (!sl) return;
+
+    const keyInput = document.getElementById(`cslot-key-${sl.slot}`);
+    const provSel = document.getElementById(`cslot-prov-${sl.slot}`);
+    const modInput = document.getElementById(`cslot-mod-${sl.slot}`);
+    const epInput = document.getElementById(`cslot-ep-${sl.slot}`);
+    const roleInput = document.getElementById(`cslot-role-${sl.slot}`);
+    const statusEl = document.getElementById(`cslot-status-${sl.slot}`);
+
+    const typedKey = (keyInput?.value || '').trim();
+    const finalKey = typedKey || String(sl.apiKey || '').trim();
+    if (!finalKey) {
+      App.toast(`API Key ${sl.slot} रिकामी आहे — आधी की पेस्ट कर.`);
+      return;
+    }
+
+    const chosenProv = (provSel?.value || 'auto').trim();
+    const prov = this._detectCouncilProviderFromKey(finalKey, chosenProv);
+    const meta = this.COUNCIL_PROVIDER_META[prov] || this.COUNCIL_PROVIDER_META.custom;
+    let modelId = (modInput?.value || '').trim() || meta.defaultModel || '';
+    const endpoint = (epInput?.value || '').trim() || meta.endpoint || '';
+    const roleTxt = (roleInput?.value || sl.role || 'तज्ज्ञ सदस्य').trim();
+
+    if (statusEl) statusEl.textContent = '⏳ API Key व मॉडेल तपासत आहे...';
+
+    try {
+      let detectedName = '';
+      if (prov === 'gemini') {
+        const mRes = await this._fetchWithTimeoutCouncil(
+          `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(finalKey)}`,
+          { method: 'GET' },
+          25000
+        );
+        const mData = await mRes.json().catch(() => ({}));
+        if (!mRes.ok) {
+          throw new Error(mData?.error?.message || `Gemini HTTP ${mRes.status}`);
+        }
+        const genModels = (Array.isArray(mData.models) ? mData.models : [])
+          .filter((m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
+          .map((m) => String(m.name || '').replace(/^models\//i, '').trim())
+          .filter((id) => id && !/embedding|aqa|imagen|veo|tts|audio|live|vision-only/i.test(id));
+        if (!modelId || (genModels.length > 0 && !genModels.includes(modelId))) {
+          const prefOrder = ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.0-flash', 'gemini-1.5-flash'];
+          modelId = prefOrder.find((p) => genModels.includes(p)) || genModels[0] || modelId || 'gemini-2.5-flash';
+        }
+        const nice = (typeof GeminiAPI !== 'undefined' && GeminiAPI._formatGeminiModelLabel)
+          ? GeminiAPI._formatGeminiModelLabel(modelId)
+          : modelId;
+        detectedName = `Gemini ${nice}`;
+      } else if (prov === 'anthropic') {
+        if (!modelId) modelId = 'claude-3-5-sonnet-latest';
+        const res = await this._fetchWithTimeoutCouncil('https://api.anthropic.com/v1/messages', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-api-key': finalKey,
+            'anthropic-version': '2023-06-01',
+            'anthropic-dangerous-direct-browser-access': 'true'
+          },
+          body: JSON.stringify({ model: modelId, max_tokens: 12, messages: [{ role: 'user', content: 'Hi' }] })
+        }, 25000);
+        const d = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(d?.error?.message || `Claude HTTP ${res.status}`);
+        const realModel = d?.model || modelId;
+        modelId = realModel;
+        detectedName = `Claude (${realModel.replace(/-latest$/i, '')})`;
+      } else {
+        if (!endpoint) throw new Error('Custom API साठी Endpoint URL टाकणं आवश्यक आहे.');
+        if (!modelId) throw new Error('Model ID रिकामा आहे — कृपया अचूक Model ID लिहा.');
+        const headers = { 'Content-Type': 'application/json' };
+        if (meta.authHeader === 'api-subscription-key') {
+          headers['api-subscription-key'] = finalKey;
+        } else {
+          headers['Authorization'] = `Bearer ${finalKey}`;
+        }
+        if (prov === 'openrouter') {
+          headers['HTTP-Referer'] = window.location.origin || 'https://lavanya.ai';
+          headers['X-Title'] = 'Lavanya AI Council';
+        }
+        const res = await this._fetchWithTimeoutCouncil(endpoint, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            model: modelId,
+            messages: [{ role: 'user', content: 'Hi' }],
+            max_tokens: 16
+          })
+        }, 25000);
+        const d = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(d?.error?.message || d?.detail || d?.message || `${meta.label} HTTP ${res.status}`);
+        }
+        const returnedModel = String(d?.model || modelId).trim();
+        if (prov === 'sarvam') {
+          const suf = returnedModel.replace(/^sarvam[-_\s]*/i, '').trim().toUpperCase();
+          detectedName = suf ? `Sarvam ${suf}` : 'Sarvam AI';
+        } else if (prov === 'openai') {
+          detectedName = `ChatGPT (${returnedModel})`;
+        } else if (prov === 'xai') {
+          detectedName = `Grok (${returnedModel})`;
+        } else if (prov === 'groq') {
+          detectedName = `Groq (${returnedModel.split('/').pop()})`;
+        } else if (prov === 'openrouter') {
+          detectedName = returnedModel.split('/').pop().replace(':free', '') || 'OpenRouter';
+        } else {
+          detectedName = returnedModel;
+        }
+      }
+
+      sl.provider = prov;
+      sl.apiKey = finalKey;
+      sl.model = modelId;
+      sl.modelName = detectedName;
+      sl.endpoint = endpoint;
+      sl.authHeader = meta.authHeader || 'bearer';
+      sl.role = roleTxt;
+      sl.enabled = true;
+      sl.verified = true;
+      Store.save();
+
+      App.toast(`✓ API Key ${sl.slot} सेव्ह: ${detectedName}`, 3200);
+      this.openCouncilKeysSheet();
+      if (App.currentView === 'council') this.renderCouncilRoom();
+    } catch (err) {
+      if (statusEl) statusEl.textContent = `❌ ${err.message}`;
+      App.toast(`❌ Key ${sl.slot} त्रुटी: ${err.message}`, 4200);
+    }
+  },
+
+  toggleCouncilSlotEnabled(slotNum, isChecked) {
+    const c = this._ensureCouncilState();
+    const sl = c.slots.find((s) => s.slot === Number(slotNum));
+    if (!sl) return;
+    sl.enabled = Boolean(isChecked);
+    Store.save();
+    if (App.currentView === 'council') this.renderCouncilRoom();
+  },
+
+  clearCouncilSlot(slotNum) {
+    const c = this._ensureCouncilState();
+    const sl = c.slots.find((s) => s.slot === Number(slotNum));
+    if (!sl) return;
+    sl.apiKey = '';
+    sl.model = '';
+    sl.modelName = '';
+    sl.provider = 'auto';
+    sl.endpoint = '';
+    sl.verified = false;
+    sl.enabled = false;
+    Store.save();
+    App.toast(`API Key ${sl.slot} काढली.`);
+    this.openCouncilKeysSheet();
+    if (App.currentView === 'council') this.renderCouncilRoom();
+  },
+
+  importMainKeysToCouncil() {
+    const c = this._ensureCouncilState();
+    const api = Store.state.api || {};
+    const candidates = [];
+    if ((api.sarvamKey || '').trim()) {
+      const m = (api.sarvamModel || 'sarvam-105b').trim();
+      const suf = m.replace(/^sarvam[-_\s]*/i, '').trim().toUpperCase();
+      candidates.push({ provider: 'sarvam', apiKey: api.sarvamKey.trim(), model: m, modelName: suf ? `Sarvam ${suf}` : 'Sarvam AI', endpoint: (api.sarvamEndpoint || 'https://api.sarvam.ai/v1/chat/completions').trim(), authHeader: api.sarvamAuthHeader || 'api-subscription-key' });
+    }
+    if ((api.anthropicKey || '').trim()) {
+      const m = (api.anthropicModel || 'claude-3-5-sonnet-latest').trim();
+      candidates.push({ provider: 'anthropic', apiKey: api.anthropicKey.trim(), model: m, modelName: `Claude (${m.replace(/-latest$/i, '')})`, endpoint: 'https://api.anthropic.com/v1/messages', authHeader: 'anthropic' });
+    }
+    if ((api.openaiKey || '').trim()) {
+      const m = (api.openaiModel || 'gpt-4o-mini').trim();
+      candidates.push({ provider: 'openai', apiKey: api.openaiKey.trim(), model: m, modelName: `ChatGPT (${m})`, endpoint: 'https://api.openai.com/v1/chat/completions', authHeader: 'bearer' });
+    }
+    if ((api.customKey || '').trim() && (api.customEndpoint || '').trim() && (api.customModel || '').trim()) {
+      candidates.push({ provider: 'custom', apiKey: api.customKey.trim(), model: api.customModel.trim(), modelName: (api.customName || api.customModel).trim(), endpoint: api.customEndpoint.trim(), authHeader: api.customAuthHeader || 'bearer' });
+    }
+    if ((api.openRouterKey || '').trim()) {
+      const m = (api.openRouterModel || 'openrouter/free').trim();
+      candidates.push({ provider: 'openrouter', apiKey: api.openRouterKey.trim(), model: m, modelName: m.split('/').pop().replace(':free', '') || 'OpenRouter', endpoint: 'https://openrouter.ai/api/v1/chat/completions', authHeader: 'bearer' });
+    }
+    if ((api.primaryKey || '').trim()) {
+      const liveList = Array.isArray(api.liveGeminiModels) ? api.liveGeminiModels.filter((x) => x && x.id && !/imagen|veo|embedding|aqa|tts|live|audio/i.test(x.id)) : [];
+      const m = (api.geminiCustomModel || '').trim() || (liveList[0]?.id) || 'gemini-2.5-flash';
+      const nice = GeminiAPI._formatGeminiModelLabel ? GeminiAPI._formatGeminiModelLabel(m) : m;
+      candidates.push({ provider: 'gemini', apiKey: api.primaryKey.trim(), model: m, modelName: `Gemini ${nice}`, endpoint: '', authHeader: 'gemini' });
+    }
+    if ((api.secondaryKey || '').trim() && api.secondaryKey.trim() !== (api.primaryKey || '').trim()) {
+      const liveList = Array.isArray(api.liveGeminiModels) ? api.liveGeminiModels.filter((x) => x && x.id && !/imagen|veo|embedding|aqa|tts|live|audio/i.test(x.id)) : [];
+      const m = (liveList[1]?.id) || (liveList[0]?.id) || 'gemini-2.5-flash';
+      const nice = GeminiAPI._formatGeminiModelLabel ? GeminiAPI._formatGeminiModelLabel(m) : m;
+      candidates.push({ provider: 'gemini', apiKey: api.secondaryKey.trim(), model: m, modelName: `Gemini ${nice}`, endpoint: '', authHeader: 'gemini' });
+    }
+
+    if (candidates.length === 0) {
+      App.toast('अ‍ॅप सेटिंग्जमध्ये कोणतीही सेव्ह API Key सापडली नाही.');
+      return;
+    }
+
+    let imported = 0;
+    for (const cand of candidates) {
+      const already = c.slots.some((s) => String(s.apiKey || '').trim() === cand.apiKey && s.model === cand.model);
+      if (already) continue;
+      const emptySlot = c.slots.find((s) => !String(s.apiKey || '').trim());
+      if (!emptySlot) break;
+      emptySlot.provider = cand.provider;
+      emptySlot.apiKey = cand.apiKey;
+      emptySlot.model = cand.model;
+      emptySlot.modelName = cand.modelName;
+      emptySlot.endpoint = cand.endpoint;
+      emptySlot.authHeader = cand.authHeader;
+      emptySlot.enabled = true;
+      emptySlot.verified = true;
+      imported++;
+    }
+    Store.save();
+    App.toast(imported > 0 ? `✓ ${imported} API Key(s) Council मध्ये जोडल्या!` : 'सर्व सेव्ह केलेल्या की आधीच Council मध्ये आहेत.');
+    this.openCouncilKeysSheet();
+    if (App.currentView === 'council') this.renderCouncilRoom();
+  },
+
+  toggleCouncilVerdict(checked) {
+    const c = this._ensureCouncilState();
+    c.includeVerdict = Boolean(checked);
+    Store.save();
+  },
+
+  onCouncilSlotProvChange(slotNum) {
+    const provSel = document.getElementById(`cslot-prov-${slotNum}`);
+    const modInput = document.getElementById(`cslot-mod-${slotNum}`);
+    const epWrap = document.getElementById(`cslot-ep-wrap-${slotNum}`);
+    const epInput = document.getElementById(`cslot-ep-${slotNum}`);
+    const prov = provSel?.value || 'auto';
+    const meta = this.COUNCIL_PROVIDER_META[prov] || this.COUNCIL_PROVIDER_META.custom;
+    if (modInput && meta.defaultModel && !modInput.value.trim()) {
+      modInput.placeholder = meta.defaultModel;
+    }
+    if (epWrap) epWrap.classList.toggle('hidden', prov !== 'custom');
+    if (epInput && meta.endpoint && prov !== 'custom') epInput.value = meta.endpoint;
+  },
+
+  onCouncilSlotKeyInput(slotNum) {
+    const keyInput = document.getElementById(`cslot-key-${slotNum}`);
+    const provSel = document.getElementById(`cslot-prov-${slotNum}`);
+    if (!keyInput || !provSel || provSel.value !== 'auto') return;
+    const guessed = this._detectCouncilProviderFromKey(keyInput.value, 'auto');
+    if (guessed && guessed !== 'auto') {
+      const hintEl = document.getElementById(`cslot-status-${slotNum}`);
+      const meta = this.COUNCIL_PROVIDER_META[guessed];
+      if (hintEl && meta) hintEl.textContent = `ओळखलेलं प्रोव्हायडर: ${meta.label} — आता 'Verify & Save' दाबा.`;
+    }
+  },
+
+  openCouncilKeysSheet() {
+    const c = this._ensureCouncilState();
+    const provOptions = Object.entries(this.COUNCIL_PROVIDER_META)
+      .map(([k, v]) => ({ id: k, label: v.label }));
+
+    const slotsHtml = c.slots.map((sl) => {
+      const hasKey = Boolean(String(sl.apiKey || '').trim());
+      const dispName = hasKey ? this._formatCouncilSlotDisplayName(sl) : 'Not configured';
+      const masked = hasKey && typeof SecureVault !== 'undefined' && SecureVault.maskLast4
+        ? SecureVault.maskLast4(sl.apiKey)
+        : (hasKey ? '••••' + sl.apiKey.slice(-4) : '');
+      const optsHtml = provOptions.map((o) =>
+        `<option value="${o.id}" ${(sl.provider || 'auto') === o.id ? 'selected' : ''}>${MD.escapeHtml(o.label)}</option>`
+      ).join('');
+
+      return `
+        <div class="wac-key-card ${hasKey && sl.enabled ? 'is-active' : ''}" style="--slot-color:${MD.escapeHtml(sl.color)}">
+          <div class="wac-key-head">
+            <div class="wac-key-title">
+              <span>${sl.icon}</span>
+              <div>
+                <div class="wac-key-num">API Key ${sl.slot} ${hasKey ? `<span class="wac-model-pill">${MD.escapeHtml(dispName)}</span>` : ''}</div>
+                <div class="wac-key-sub">${hasKey ? `Saved (${MD.escapeHtml(masked)}) • ${MD.escapeHtml(sl.role)}` : 'की टाकून Verify करा — मॉडेलचं नाव आपोआप दिसेल'}</div>
+              </div>
+            </div>
+            <label class="wac-switch" title="Enable/Disable member">
+              <input type="checkbox" ${sl.enabled && hasKey ? 'checked' : ''} ${!hasKey ? 'disabled' : ''} onchange="ProTools.toggleCouncilSlotEnabled(${sl.slot}, this.checked)" />
+              <span class="wac-slider"></span>
+            </label>
+          </div>
+
+          <div class="wac-key-fields">
+            <input id="cslot-key-${sl.slot}" type="password" class="input" autocomplete="off"
+              value="" placeholder="${hasKey ? `Saved (${MD.escapeHtml(masked)}) — बदलण्यासाठी नवी की पेस्ट करा` : `API Key ${sl.slot} इथे पेस्ट करा...`}"
+              oninput="ProTools.onCouncilSlotKeyInput(${sl.slot})" />
+
+            <div class="wac-key-grid">
+              <select id="cslot-prov-${sl.slot}" class="select" onchange="ProTools.onCouncilSlotProvChange(${sl.slot})">
+                ${optsHtml}
+              </select>
+              <input id="cslot-mod-${sl.slot}" type="text" class="input"
+                value="${MD.escapeHtml(sl.model || '')}"
+                placeholder="Model ID (Auto)" />
+            </div>
+
+            <div id="cslot-ep-wrap-${sl.slot}" class="${sl.provider === 'custom' ? '' : 'hidden'}">
+              <input id="cslot-ep-${sl.slot}" type="text" class="input"
+                value="${MD.escapeHtml(sl.endpoint || '')}"
+                placeholder="https://.../v1/chat/completions" />
+            </div>
+
+            <input id="cslot-role-${sl.slot}" type="text" class="input"
+              value="${MD.escapeHtml(sl.role || '')}"
+              placeholder="भूमिका (उदा. मुख्य विश्लेषक / टीकाकार)" />
+
+            <div id="cslot-status-${sl.slot}" class="wac-slot-status">
+              ${hasKey ? `✓ सक्रिय मॉडेल: ${MD.escapeHtml(dispName)} (${MD.escapeHtml(sl.model || 'auto')})` : ''}
+            </div>
+
+            <div class="wac-key-actions">
+              <button type="button" class="btn btn-primary btn-sm" onclick="ProTools.verifyAndDetectCouncilSlot(${sl.slot})">Verify &amp; Save</button>
+              ${hasKey ? `<button type="button" class="btn btn-danger btn-sm" onclick="ProTools.clearCouncilSlot(${sl.slot})">Clear</button>` : ''}
+            </div>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    App.openFullscreenModal(`
+      <div class="wac-keys-modal" onclick="event.stopPropagation()">
+        <header class="top-bar">
+          <div class="top-bar-left">
+            <button type="button" class="icon-btn" onclick="App.closeModal()"><i data-lucide="arrow-left"></i></button>
+            <span class="top-bar-title">AI Council Keys (1–5)</span>
+          </div>
+          <div class="top-bar-right">
+            <button type="button" class="btn btn-secondary btn-sm" onclick="ProTools.importMainKeysToCouncil()">Import Keys</button>
+          </div>
+        </header>
+        <div class="wac-keys-scroll">
+          <div class="wac-keys-note">
+            इथे <strong>API Key 1 ते 5</strong> पैकी कितीही (१ ते ५) की टाका — <strong>Sarvam, Gemini, ChatGPT, Claude, Grok, Groq, OpenRouter</strong> किंवा Custom API. जी की टाकाल फक्त त्याचं खरं मॉडेल नाव ग्रुपमध्ये दिसेल.
+          </div>
+          <label class="wac-verdict-toggle">
+            <input type="checkbox" ${c.includeVerdict ? 'checked' : ''} onchange="ProTools.toggleCouncilVerdict(this.checked)" />
+            <span>👑 सर्व सदस्यांनंतर अंतिम निष्कर्ष (Final Verdict) दाखवा</span>
+          </label>
+          ${slotsHtml}
+        </div>
+      </div>
+    `);
+  },
+
+  async _invokeCouncilSlot(sl, { promptText, systemInstruction, signal }) {
+    const key = String(sl.apiKey || '').trim();
+    if (!key) throw new Error(`API Key ${sl.slot} रिकामी आहे.`);
+    const prov = sl.provider && sl.provider !== 'auto' ? sl.provider : this._detectCouncilProviderFromKey(key, 'auto');
+    const meta = this.COUNCIL_PROVIDER_META[prov] || this.COUNCIL_PROVIDER_META.custom;
+    const modelId = String(sl.model || meta.defaultModel || '').trim();
+    const endpoint = String(sl.endpoint || meta.endpoint || '').trim();
+
+    if (prov === 'gemini') {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId || 'gemini-2.5-flash')}:generateContent?key=${encodeURIComponent(key)}`;
+      const body = {
+        contents: [{ role: 'user', parts: [{ text: promptText }] }],
+        generationConfig: { temperature: 0.7 }
+      };
+      if (systemInstruction) {
+        body.systemInstruction = { parts: [{ text: systemInstruction }] };
+      }
+      const res = await this._fetchWithTimeoutCouncil(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        signal
+      }, 65000);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.error?.message || `Gemini HTTP ${res.status}`);
+      const parts = data?.candidates?.[0]?.content?.parts || [];
+      const text = parts.filter((p) => !p.thought && typeof p.text === 'string').map((p) => p.text).join('\n').trim();
+      if (!text) throw new Error('Gemini कडून रिकामा प्रतिसाद आला.');
+      return text;
+    }
+
+    if (prov === 'anthropic') {
+      const res = await this._fetchWithTimeoutCouncil('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-api-key': key,
+          'anthropic-version': '2023-06-01',
+          'anthropic-dangerous-direct-browser-access': 'true'
+        },
+        body: JSON.stringify({
+          model: modelId || 'claude-3-5-sonnet-latest',
+          max_tokens: 2048,
+          temperature: 0.7,
+          ...(systemInstruction ? { system: systemInstruction } : {}),
+          messages: [{ role: 'user', content: promptText }]
+        }),
+        signal
+      }, 65000);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.error?.message || `Claude HTTP ${res.status}`);
+      const text = (data?.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('\n').trim();
+      if (!text) throw new Error('Claude कडून रिकामा प्रतिसाद आला.');
+      return text;
+    }
+
+    // OpenAI-compatible (Sarvam, OpenAI, Grok xAI, Groq, OpenRouter, Custom)
+    if (!endpoint) throw new Error('Endpoint URL सेट नाही.');
+    const headers = { 'Content-Type': 'application/json' };
+    if (sl.authHeader === 'api-subscription-key' || prov === 'sarvam') {
+      headers['api-subscription-key'] = key;
+    } else {
+      headers['Authorization'] = `Bearer ${key}`;
+    }
+    if (prov === 'openrouter') {
+      headers['HTTP-Referer'] = window.location.origin || 'https://lavanya.ai';
+      headers['X-Title'] = 'Lavanya AI Council';
+    }
+    const messages = [];
+    if (systemInstruction) messages.push({ role: 'system', content: systemInstruction });
+    messages.push({ role: 'user', content: promptText });
+
+    const bodyObj = {
+      model: modelId,
+      messages,
+      temperature: 0.7,
+      max_tokens: prov === 'sarvam' ? 4096 : 2048
+    };
+    if (prov === 'sarvam') {
+      bodyObj.reasoning_effort = 'low';
+    }
+
+    const res = await this._fetchWithTimeoutCouncil(endpoint, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(bodyObj),
+      signal
+    }, 65000);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data?.error?.message || data?.detail || data?.message || `${meta.label} HTTP ${res.status}`);
+    const msgContent = data?.choices?.[0]?.message?.content;
+    let raw = '';
+    if (typeof msgContent === 'string') raw = msgContent;
+    else if (Array.isArray(msgContent)) raw = msgContent.map((c) => c?.text || '').join('\n');
+    const clean = typeof GeminiAPI !== 'undefined' && GeminiAPI._splitInlineThinkTags
+      ? GeminiAPI._splitInlineThinkTags(raw).visible.trim()
+      : raw.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+    if (!clean) throw new Error(`${this._formatCouncilSlotDisplayName(sl)} कडून रिकामा प्रतिसाद आला.`);
+    return clean;
+  },
+
+  clearCouncilMessages() {
+    if (this._councilBusy) this.stopCouncilRun();
+    const c = this._ensureCouncilState();
+    c.messages = [];
+    Store.save();
+    this.renderCouncilRoom();
+    App.toast('AI Council ग्रुप चॅट स्वच्छ झाली.');
+  },
+
+  stopCouncilRun() {
+    if (this._councilAbort) {
+      try { this._councilAbort.abort(); } catch (_) {}
+      this._councilAbort = null;
+    }
+    this._councilBusy = false;
+    this._councilTyping = null;
+    this._paintCouncilFeed();
+  },
+
+  _paintCouncilFeed() {
+    const feed = document.getElementById('wac-feed');
+    const sendBtn = document.getElementById('wac-send-btn');
+    if (sendBtn) {
+      sendBtn.classList.toggle('is-stop', this._councilBusy);
+      sendBtn.innerHTML = this._councilBusy
+        ? '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="5" width="14" height="14" rx="3"/></svg>'
+        : '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>';
+    }
+    if (!feed) return;
+    const c = this._ensureCouncilState();
+    const activeSlots = this.getActiveCouncilSlots();
+
+    if (c.messages.length === 0 && !this._councilTyping) {
+      feed.innerHTML = `
+        <div class="wac-empty">
+          <div class="wac-empty-ic">👥</div>
+          <h3>AI Council WhatsApp Group</h3>
+          <p>
+            ${activeSlots.length > 0
+              ? `सध्या <strong>${activeSlots.length} सदस्य</strong> सक्रिय आहेत: ${activeSlots.map((s) => MD.escapeHtml(this._formatCouncilSlotDisplayName(s))).join(', ')}. खाली कोणताही प्रश्न विचार — प्रत्येक सदस्य एकामागून एक आपलं मत मांडेल.`
+              : `सुरू करण्यासाठी वरच्या <strong>Keys (0/5)</strong> बटणावर टॅप करून <strong>API Key 1 ते 5</strong> जोडा. जी की टाकाल त्या मॉडेलचं खरं नाव आपोआप ग्रुप सदस्य म्हणून दिसेल.`}
+          </p>
+          ${activeSlots.length === 0 ? `
+            <button type="button" class="btn btn-primary" onclick="ProTools.openCouncilKeysSheet()">⚙️ API Keys (1–5) सेट करा</button>
+          ` : ''}
+        </div>
+      `;
+      return;
+    }
+
+    const msgsHtml = c.messages.map((m, idx) => {
+      if (m.role === 'user') {
+        return `
+          <div class="wac-row wac-row-me">
+            <div class="wac-bubble wac-bubble-me">
+              <div class="wac-msg-text">${MD.escapeHtml(m.text || '')}</div>
+              <div class="wac-meta"><span>${MD.escapeHtml(m.time || '')}</span><span class="wac-ticks">✓✓</span></div>
+            </div>
+          </div>
+        `;
+      }
+      const isVerdict = Boolean(m.isVerdict);
+      const isError = Boolean(m.isError);
+      return `
+        <div class="wac-row wac-row-ai">
+          <div class="wac-bubble ${isVerdict ? 'wac-bubble-verdict' : 'wac-bubble-ai'} ${isError ? 'wac-bubble-err' : ''}" style="--m-color:${MD.escapeHtml(m.color || '#4c8df6')}">
+            <div class="wac-sender-line">
+              <span class="wac-sender-name">${MD.escapeHtml(m.icon || '🤖')} ${MD.escapeHtml(m.senderName || 'AI')}</span>
+              <span class="wac-sender-role">${MD.escapeHtml(m.senderRole || '')}</span>
+            </div>
+            <div class="wac-body ai-body">${MD.render(m.text || '')}</div>
+            <div class="wac-foot">
+              <div class="wac-mini-acts">
+                <button type="button" onclick="Voice.speak(decodeURIComponent('${encodeURIComponent(m.text || '')}'), 'wac_${idx}', this)">🔊 ऐका</button>
+                <button type="button" onclick="ChatUI.copyMsg('${encodeURIComponent(m.text || '')}')">📋 Copy</button>
+              </div>
+              <span class="wac-time">${MD.escapeHtml(m.time || '')}</span>
+            </div>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    const typingHtml = this._councilTyping
+      ? `
+        <div class="wac-row wac-row-ai">
+          <div class="wac-typing-pill" style="--m-color:${MD.escapeHtml(this._councilTyping.color || '#4c8df6')}">
+            <span>${MD.escapeHtml(this._councilTyping.icon || '💬')} <strong>${MD.escapeHtml(this._councilTyping.name)}</strong> (${MD.escapeHtml(this._councilTyping.role)}) typing...</span>
+            <span class="wa-typing-dots"><span></span><span></span><span></span></span>
+          </div>
+        </div>`
+      : '';
+
+    feed.innerHTML = msgsHtml + typingHtml;
+    requestAnimationFrame(() => {
+      feed.scrollTop = feed.scrollHeight;
+    });
+  },
+
+  async sendCouncilMessage(forcedQuestion = null) {
+    if (this._councilBusy) {
+      this.stopCouncilRun();
+      return;
+    }
+    const inp = document.getElementById('wac-input');
+    const q = String(forcedQuestion !== null ? forcedQuestion : (inp?.value || '')).trim();
+    if (!q) return;
+
+    const activeSlots = this.getActiveCouncilSlots();
+    if (activeSlots.length === 0) {
+      App.toast('आधी किमान १ API Key जोडा (API Keys 1–5).', 3000);
+      this.openCouncilKeysSheet();
+      return;
+    }
+
+    if (inp) {
+      inp.value = '';
+      inp.style.height = 'auto';
+      inp.blur();
+    }
+
+    const c = this._ensureCouncilState();
+    const nowTime = () => new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+    c.messages.push({
+      id: Store.uid('wac'),
+      role: 'user',
+      text: q,
+      time: nowTime()
+    });
+    Store.save();
+
+    this._councilBusy = true;
+    this._councilAbort = new AbortController();
+    const signal = this._councilAbort.signal;
+    this._paintCouncilFeed();
+
+    const priorContext = c.messages.slice(-10, -1).map((m) => {
+      if (m.role === 'user') return `User: ${String(m.text || '').slice(0, 500)}`;
+      return `${m.senderName} (${m.senderRole}): ${String(m.text || '').slice(0, 450)}`;
+    }).join('\n\n');
+    const priorBlock = priorContext ? `PREVIOUS GROUP CHAT CONTEXT:\n${priorContext}\n\n---\n` : '';
+    const langRule = 'Match the exact language of the user (if Marathi/Marathish -> natural Devanagari Marathi; if English -> clear English). Write like a sharp WhatsApp group expert message: 3-5 concrete bullet points, direct, zero fluff.';
+
+    const roundReplies = [];
+
+    try {
+      for (let i = 0; i < activeSlots.length; i++) {
+        if (signal.aborted) break;
+        const sl = activeSlots[i];
+        const dispName = this._formatCouncilSlotDisplayName(sl);
+        const roleLabel = sl.role || `Member ${sl.slot}`;
+
+        this._councilTyping = { name: dispName, role: roleLabel, icon: sl.icon, color: sl.color };
+        this._paintCouncilFeed();
+
+        const othersSoFar = roundReplies.map((r) => `${r.senderName} (${r.senderRole}) SAID:\n${r.text}`).join('\n\n');
+        const promptText = i === 0
+          ? `${priorBlock}USER QUESTION:\n${q}\n\nYou are speaking FIRST in this WhatsApp-style AI Council group (${activeSlots.length} members). Give a clear, concrete core analysis from your role (${roleLabel}).`
+          : `${priorBlock}USER QUESTION:\n${q}\n\n${othersSoFar}\n\nNow reply directly in this group chat as ${dispName} (${roleLabel}). Reference previous members candidly — add what they missed, point out risks or smarter practical steps without repeating them.`;
+
+        const sysPrompt = `You are ${dispName}, Slot #${sl.slot} (${roleLabel}) in a live multi-AI WhatsApp group discussion. ${langRule}`;
+
+        try {
+          const replyText = await this._invokeCouncilSlot(sl, { promptText, systemInstruction: sysPrompt, signal });
+          const msgObj = {
+            id: Store.uid('wac'),
+            role: 'model',
+            slot: sl.slot,
+            senderName: dispName,
+            senderRole: `Key ${sl.slot} • ${roleLabel}`,
+            icon: sl.icon,
+            color: sl.color,
+            text: replyText,
+            time: nowTime()
+          };
+          roundReplies.push(msgObj);
+          c.messages.push(msgObj);
+          Store.save();
+          this._paintCouncilFeed();
+        } catch (slotErr) {
+          if (slotErr?.name === 'AbortError' || signal.aborted) break;
+          c.messages.push({
+            id: Store.uid('wac'),
+            role: 'model',
+            slot: sl.slot,
+            senderName: dispName,
+            senderRole: `Key ${sl.slot} • Error`,
+            icon: '⚠️',
+            color: '#f28b82',
+            isError: true,
+            text: `**${dispName} त्रुटी:** ${slotErr.message}`,
+            time: nowTime()
+          });
+          Store.save();
+          this._paintCouncilFeed();
+        }
+      }
+
+      if (!signal.aborted && c.includeVerdict && roundReplies.length >= 2) {
+        const judgeSlot = activeSlots[0];
+        const judgeName = this._formatCouncilSlotDisplayName(judgeSlot);
+        this._councilTyping = { name: judgeName, role: 'अंतिम निष्कर्ष', icon: '👑', color: '#fdd663' };
+        this._paintCouncilFeed();
+        try {
+          const debateTranscript = roundReplies.map((r) => `--- ${r.senderName} (${r.senderRole}) ---\n${r.text}`).join('\n\n');
+          const verdictText = await this._invokeCouncilSlot(judgeSlot, {
+            promptText: `${priorBlock}USER QUESTION:\n${q}\n\n${debateTranscript}\n\nDeliver one crisp FINAL VERDICT for this group:\n1. स्पष्ट निर्णय (Clear Decision)\n2. दोन्ही बाजूंचा समतोल सारांश\n3. पुढची ३ ठोस पावले`,
+            systemInstruction: `You are summarizing a multi-AI group debate into one decisive Final Verdict. ${langRule}`,
+            signal
+          });
+          c.messages.push({
+            id: Store.uid('wac'),
+            role: 'model',
+            slot: judgeSlot.slot,
+            senderName: `अंतिम निष्कर्ष • ${judgeName}`,
+            senderRole: 'Final Verdict',
+            icon: '👑',
+            color: '#fdd663',
+            isVerdict: true,
+            text: verdictText,
+            time: nowTime()
+          });
+          Store.save();
+        } catch (vErr) {
+          if (vErr?.name !== 'AbortError' && !signal.aborted) {
+            App.toast(`Verdict त्रुटी: ${vErr.message}`, 3200);
+          }
+        }
+      }
+    } finally {
+      this._councilBusy = false;
+      this._councilTyping = null;
+      this._councilAbort = null;
+      this._paintCouncilFeed();
+    }
+  },
+
+  renderCouncilRoom(initialQuestion = null) {
+    const pane = document.getElementById('view-council');
+    if (!pane) return;
+    const c = this._ensureCouncilState();
+    const activeSlots = this.getActiveCouncilSlots();
+    const subtitle = activeSlots.length > 0
+      ? activeSlots.map((s) => this._formatCouncilSlotDisplayName(s)).join(', ')
+      : 'Tap Keys (0/5) to add API Keys 1–5';
+
+    const chipsHtml = activeSlots.length > 0
+      ? `<div class="wac-members-bar">
+           ${activeSlots.map((s) => `
+             <button type="button" class="wac-member-chip" style="--m-color:${MD.escapeHtml(s.color)}" onclick="ProTools.openCouncilKeysSheet()">
+               <span>${s.icon}</span>
+               <span>${MD.escapeHtml(this._formatCouncilSlotDisplayName(s))}</span>
+             </button>
+           `).join('')}
+         </div>`
+      : '';
+
+    pane.innerHTML = `
+      <div class="wac-shell">
+        <header class="wac-header">
+          <div class="wac-header-left">
+            <button type="button" class="icon-btn" title="Back to Chat" onclick="App.navigate('chat')">
+              <i data-lucide="arrow-left"></i>
+            </button>
+            <div class="wac-group-avatar" onclick="ProTools.openCouncilKeysSheet()">👥</div>
+            <div class="wac-group-meta" onclick="ProTools.openCouncilKeysSheet()">
+              <div class="wac-group-title">AI Council Group</div>
+              <div class="wac-group-sub">${MD.escapeHtml(subtitle)}</div>
+            </div>
+          </div>
+          <div class="wac-header-right">
+            <button type="button" class="wac-keys-btn" onclick="ProTools.openCouncilKeysSheet()">
+              <i data-lucide="key-round"></i>
+              <span>Keys (${activeSlots.length}/5)</span>
+            </button>
+            <button type="button" class="icon-btn" title="Clear group chat" onclick="ProTools.clearCouncilMessages()">
+              <i data-lucide="trash-2"></i>
+            </button>
+          </div>
+        </header>
+
+        ${chipsHtml}
+
+        <div id="wac-feed" class="wac-feed"></div>
+
+        <div class="wac-composer-wrap">
+          <div class="wac-composer">
+            <textarea id="wac-input" class="wac-input" rows="1" lang="mr"
+              placeholder="ग्रुपमध्ये प्रश्न विचारा..."
+              oninput="this.style.height='auto';this.style.height=Math.min(this.scrollHeight,120)+'px'"
+              onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();ProTools.sendCouncilMessage();}"></textarea>
+            <button type="button" id="wac-send-btn" class="wac-send-btn" title="Send" onclick="ProTools.sendCouncilMessage()"></button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    App.refreshIcons();
+    this._paintCouncilFeed();
+
+    if (initialQuestion && typeof initialQuestion === 'string' && initialQuestion.trim()) {
+      setTimeout(() => this.sendCouncilMessage(initialQuestion.trim()), 80);
+    }
   }
+
 };

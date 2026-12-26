@@ -252,6 +252,18 @@ function createDefaultState() {
         }
       }
     },
+    council: {
+      groupName: 'AI Council Group',
+      includeVerdict: true,
+      slots: [
+        { slot: 1, enabled: true,  provider: 'auto', apiKey: '', model: '', modelName: '', endpoint: '', authHeader: 'bearer', role: 'मुख्य विश्लेषक', color: '#4c8df6', icon: '🔵', verified: false },
+        { slot: 2, enabled: true,  provider: 'auto', apiKey: '', model: '', modelName: '', endpoint: '', authHeader: 'bearer', role: 'टीकाकार व धोके तपासणारा', color: '#ff9f43', icon: '🟠', verified: false },
+        { slot: 3, enabled: true,  provider: 'auto', apiKey: '', model: '', modelName: '', endpoint: '', authHeader: 'bearer', role: 'व्यावहारिक सल्लागार', color: '#34c759', icon: '🟢', verified: false },
+        { slot: 4, enabled: false, provider: 'auto', apiKey: '', model: '', modelName: '', endpoint: '', authHeader: 'bearer', role: 'तथ्य व डेटा संशोधक', color: '#c58af9', icon: '🟣', verified: false },
+        { slot: 5, enabled: false, provider: 'auto', apiKey: '', model: '', modelName: '', endpoint: '', authHeader: 'bearer', role: 'रणनीती व अंतिम दृष्टी', color: '#f28b82', icon: '🔴', verified: false }
+      ],
+      messages: []
+    },
     usage: {
       todayDate: today,
       todayCount: 0,
@@ -421,6 +433,13 @@ const SecureVault = {
         if (typeof v === 'string' && v.trim()) cleanConn[k] = v.trim();
       }
     }
+    const cleanCouncil = {};
+    const cSlots = Array.isArray(state?.council?.slots) ? state.council.slots : [];
+    for (const sl of cSlots) {
+      if (sl && sl.slot && typeof sl.apiKey === 'string' && sl.apiKey.trim()) {
+        cleanCouncil[`slot_${sl.slot}`] = sl.apiKey.trim();
+      }
+    }
     return {
       primaryKey: String(api.primaryKey || '').trim(),
       secondaryKey: String(api.secondaryKey || '').trim(),
@@ -431,7 +450,8 @@ const SecureVault = {
       sarvamKey: String(api.sarvamKey || '').trim(),
       customKey: String(api.customKey || '').trim(),
       cloudSyncToken: String(cs.token || cs.githubToken || '').trim(),
-      connectorKeys: cleanConn
+      connectorKeys: cleanConn,
+      councilKeys: cleanCouncil
     };
   },
 
@@ -471,6 +491,16 @@ const SecureVault = {
       }
     }
     state.settings.connectors.keys = mergedConn;
+
+    if (sec.councilKeys && typeof sec.councilKeys === 'object' && Array.isArray(state.council?.slots)) {
+      for (const sl of state.council.slots) {
+        if (!sl || !sl.slot) continue;
+        const kName = `slot_${sl.slot}`;
+        if (kName in sec.councilKeys) {
+          sl.apiKey = pick(sl.apiKey, sec.councilKeys[kName]);
+        }
+      }
+    }
   },
 
   hasAnySecret(sec) {
@@ -479,7 +509,10 @@ const SecureVault = {
       return true;
     }
     if (sec.connectorKeys && typeof sec.connectorKeys === 'object') {
-      return Object.values(sec.connectorKeys).some((v) => String(v || '').trim().length > 0);
+      if (Object.values(sec.connectorKeys).some((v) => String(v || '').trim().length > 0)) return true;
+    }
+    if (sec.councilKeys && typeof sec.councilKeys === 'object') {
+      if (Object.values(sec.councilKeys).some((v) => String(v || '').trim().length > 0)) return true;
     }
     return false;
   },
@@ -510,7 +543,13 @@ const SecureVault = {
           ...(state.settings?.connectors || {}),
           keys: {}
         }
-      }
+      },
+      council: state.council ? {
+        ...state.council,
+        slots: Array.isArray(state.council.slots)
+          ? state.council.slots.map((sl) => ({ ...sl, apiKey: '' }))
+          : []
+      } : undefined
     };
     return clean;
   },
@@ -556,7 +595,8 @@ const SecureVault = {
         sarvamKey: vaulted.sarvamKey || legacySecrets.sarvamKey,
         customKey: vaulted.customKey || legacySecrets.customKey,
         cloudSyncToken: vaulted.cloudSyncToken || vaulted.githubToken || legacySecrets.cloudSyncToken,
-        connectorKeys: { ...(legacySecrets.connectorKeys || {}), ...(vaulted.connectorKeys || {}) }
+        connectorKeys: { ...(legacySecrets.connectorKeys || {}), ...(vaulted.connectorKeys || {}) },
+        councilKeys: { ...(legacySecrets.councilKeys || {}), ...(vaulted.councilKeys || {}) }
       }, false);
 
       this._lastVaultError = '';
@@ -634,6 +674,7 @@ const Store = {
               keys: { ...def.settings.connectors.keys, ...(parsed.settings?.connectors?.keys || {}) }
             }
           },
+          council: parsed.council ? { ...def.council, ...parsed.council } : def.council,
           usage: { ...def.usage, ...(parsed.usage || {}) }
         };
       }
@@ -743,6 +784,25 @@ const Store = {
     if (typeof this.state.api.customModel !== 'string') this.state.api.customModel = '';
     if (typeof this.state.api.customEndpoint !== 'string') this.state.api.customEndpoint = '';
     if (!this.state.api.customAuthHeader) this.state.api.customAuthHeader = 'bearer';
+    const defCouncilSlots = [
+      { slot: 1, enabled: true,  provider: 'auto', apiKey: '', model: '', modelName: '', endpoint: '', authHeader: 'bearer', role: 'मुख्य विश्लेषक', color: '#4c8df6', icon: '🔵', verified: false },
+      { slot: 2, enabled: true,  provider: 'auto', apiKey: '', model: '', modelName: '', endpoint: '', authHeader: 'bearer', role: 'टीकाकार व धोके तपासणारा', color: '#ff9f43', icon: '🟠', verified: false },
+      { slot: 3, enabled: true,  provider: 'auto', apiKey: '', model: '', modelName: '', endpoint: '', authHeader: 'bearer', role: 'व्यावहारिक सल्लागार', color: '#34c759', icon: '🟢', verified: false },
+      { slot: 4, enabled: false, provider: 'auto', apiKey: '', model: '', modelName: '', endpoint: '', authHeader: 'bearer', role: 'तथ्य व डेटा संशोधक', color: '#c58af9', icon: '🟣', verified: false },
+      { slot: 5, enabled: false, provider: 'auto', apiKey: '', model: '', modelName: '', endpoint: '', authHeader: 'bearer', role: 'रणनीती व अंतिम दृष्टी', color: '#f28b82', icon: '🔴', verified: false }
+    ];
+    if (!this.state.council || typeof this.state.council !== 'object') {
+      this.state.council = { groupName: 'AI Council Group', includeVerdict: true, slots: defCouncilSlots, messages: [] };
+    } else {
+      if (!this.state.council.groupName) this.state.council.groupName = 'AI Council Group';
+      if (typeof this.state.council.includeVerdict !== 'boolean') this.state.council.includeVerdict = true;
+      if (!Array.isArray(this.state.council.messages)) this.state.council.messages = [];
+      const existing = Array.isArray(this.state.council.slots) ? this.state.council.slots : [];
+      this.state.council.slots = defCouncilSlots.map((defSl, idx) => {
+        const cur = existing.find((s) => Number(s?.slot) === defSl.slot) || existing[idx] || {};
+        return { ...defSl, ...cur, slot: defSl.slot };
+      });
+    }
     if (!this.state.usage.ratesInr) {
       this.state.usage.ratesInr = {
         carbon: { in: 215, out: 1280 },
@@ -1264,6 +1324,7 @@ const CloudSync = {
           token: ''
         }
       },
+      council: rawObj.council ? { ...def.council, ...rawObj.council } : (Store.state.council || def.council),
       usage: { ...def.usage, ...(rawObj.usage || {}) },
       chats: Array.isArray(rawObj.chats) ? rawObj.chats : [],
       notebooks: Array.isArray(rawObj.notebooks) ? rawObj.notebooks : (Store.state.notebooks || []),
@@ -3027,6 +3088,15 @@ ${savedSummary}`
     }
   },
 
+  _activeStreamReader: null,
+
+  cancelActiveStream() {
+    if (this._activeStreamReader) {
+      try { this._activeStreamReader.cancel().catch(() => {}); } catch (_) {}
+      this._activeStreamReader = null;
+    }
+  },
+
   async _readChunkWithTimeout(reader, timeoutMs = 90000) {
     let timerId = null;
     try {
@@ -3221,6 +3291,7 @@ ${savedSummary}`
     }
 
     const reader = res.body.getReader();
+    this._activeStreamReader = reader;
     const decoder = new TextDecoder('utf-8');
     let buffer = '';
     let fullText = '';
@@ -3270,7 +3341,14 @@ ${savedSummary}`
       throw err;
     }
 
+    this._activeStreamReader = null;
     const finalVisible = this._splitInlineThinkTags(fullText).visible.trim();
+    if (signal?.aborted) {
+      if (finalVisible) return finalVisible;
+      const ab = new Error('Aborted');
+      ab.name = 'AbortError';
+      throw ab;
+    }
     if (!finalVisible) {
       if (provider === 'sarvam' && bodyObj.reasoning_effort === 'low' && fullThought) {
         throw new Error(`${cfg.providerLabel} ने सर्व टोकन्स विचार करण्यात खर्च केले — कृपया मॉडेल मेनूतून 'Low' निवडा किंवा थोडा लहान प्रश्न विचारा.`);
@@ -3280,7 +3358,8 @@ ${savedSummary}`
         contents,
         systemInstruction,
         temperature,
-        reasoningEffortOverride: provider === 'sarvam' ? 'low' : null
+        reasoningEffortOverride: provider === 'sarvam' ? 'low' : null,
+        signal
       });
       if (onChunk) onChunk(fb);
       return fb;
@@ -3354,6 +3433,7 @@ ${savedSummary}`
     }
 
     const reader = res.body.getReader();
+    this._activeStreamReader = reader;
     const decoder = new TextDecoder('utf-8');
     let buffer = '';
     let fullText = '';
@@ -3650,6 +3730,7 @@ ${savedSummary}`
     }
 
     const reader = res.body.getReader();
+    this._activeStreamReader = reader;
     const decoder = new TextDecoder('utf-8');
     let buffer = '';
     let fullText = '';
@@ -3844,6 +3925,7 @@ ${savedSummary}`
         }
 
         const reader = res.body.getReader();
+    this._activeStreamReader = reader;
         const decoder = new TextDecoder('utf-8');
         let buffer = '';
         let fullText = '';
@@ -6488,7 +6570,7 @@ const App = {
       const items = Array.from(nav.querySelectorAll(':scope > .nav-item'));
       if (items.length <= 5) return;
 
-      const primaryOrder = ['chat', 'library', 'images', 'scheduled', 'students'];
+      const primaryOrder = ['chat', 'library', 'images', 'council', 'scheduled', 'students'];
       const primaryEls = [];
       const extraEls = [];
 
@@ -7088,8 +7170,9 @@ const App = {
       if (typeof StudioUI !== 'undefined') StudioUI.renderResearch();
     }
     if (view === 'vault' && typeof ProTools !== 'undefined') ProTools.renderVault();
+    if (view === 'council' && typeof ProTools !== 'undefined' && ProTools.renderCouncilRoom) ProTools.renderCouncilRoom(subParam);
 
-    if (!['chat', 'images', 'scheduled', 'students'].includes(view)) this._ensureViewBackButton(target);
+    if (!['chat', 'images', 'scheduled', 'students', 'council'].includes(view)) this._ensureViewBackButton(target);
     this.updateSearchPillVisibility();
     this.refreshIcons();
   },
