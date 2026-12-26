@@ -206,7 +206,7 @@ function createDefaultState() {
       piiMasking: true,
       notebook: {
         defaultLang: 'Marathi',
-        costSaverModel: 'hydrogen'
+        costSaverModel: 'main'
       },
       cloudSync: {
         enabled: false,
@@ -713,8 +713,12 @@ const Store = {
     if (typeof this.state.settings.piiMasking === 'undefined') {
       this.state.settings.piiMasking = true;
     }
-    if (!this.state.settings.notebook) this.state.settings.notebook = { defaultLang: 'Marathi', costSaverModel: 'hydrogen' };
-    if (!this.state.settings.notebook.costSaverModel) this.state.settings.notebook.costSaverModel = 'hydrogen';
+    if (!this.state.settings.notebook) this.state.settings.notebook = { defaultLang: 'Marathi', costSaverModel: 'main' };
+    if (!this.state.settings.notebook.costSaverModel) this.state.settings.notebook.costSaverModel = 'main';
+    // Auto-migrate legacy hardcoded Gemini presets if user has no Gemini key configured
+    if (['hydrogen', 'neon', 'argon', 'carbon'].includes(String(this.state.settings.notebook.costSaverModel)) && !(this.state.api?.primaryKey || '').trim() && !(this.state.api?.secondaryKey || '').trim()) {
+      this.state.settings.notebook.costSaverModel = 'main';
+    }
     if (!this.state.localLlm || typeof this.state.localLlm !== 'object') {
       this.state.localLlm = { activeFile: '', nCtx: 2048, nThreads: 4, maxTokens: 512, temperature: 0.7, lastTps: 0 };
     }
@@ -2187,11 +2191,172 @@ Rules: Never claim you lack persistent cross-session memory when this feature is
     return (Store.state.api.liveModel || 'gemini-3.8-live').trim();
   },
 
+  getConfiguredModelEntries() {
+    const api = Store.state.api || {};
+    const activeProv = api.provider || 'gemini';
+    const entries = [];
+
+    // 1. Sarvam AI
+    if ((api.sarvamKey || '').trim()) {
+      const rawMod = (api.sarvamModel || 'sarvam-105b').trim();
+      const suffix = rawMod.replace(/^sarvam[-_\s]*/i, '').trim().toUpperCase();
+      entries.push({
+        value: 'provider:sarvam',
+        provider: 'sarvam',
+        name: suffix ? `Sarvam ${suffix}` : 'Sarvam AI',
+        model: rawMod,
+        modelLabel: rawMod,
+        badge: 'Sarvam AI',
+        isActive: activeProv === 'sarvam'
+      });
+    }
+
+    // 2. Claude (Anthropic)
+    if ((api.anthropicKey || '').trim()) {
+      const mod = (api.anthropicModel || 'claude-3-5-sonnet-latest').trim();
+      const shortMod = mod.replace(/-latest$/i, '');
+      entries.push({
+        value: 'provider:anthropic',
+        provider: 'anthropic',
+        name: 'Claude',
+        model: mod,
+        modelLabel: shortMod,
+        badge: 'Claude',
+        isActive: activeProv === 'anthropic'
+      });
+    }
+
+    // 3. ChatGPT (OpenAI)
+    if ((api.openaiKey || '').trim()) {
+      const mod = (api.openaiModel || 'gpt-4o-mini').trim();
+      entries.push({
+        value: 'provider:openai',
+        provider: 'openai',
+        name: 'ChatGPT',
+        model: mod,
+        modelLabel: mod,
+        badge: 'OpenAI',
+        isActive: activeProv === 'openai'
+      });
+    }
+
+    // 4. Custom API (Grok / xAI / Groq / DeepSeek / Any OpenAI-Compatible Key)
+    if ((api.customKey || '').trim() && (api.customEndpoint || '').trim() && (api.customModel || '').trim()) {
+      const cName = (api.customName || api.customModel || 'Custom AI').trim();
+      const cMod = (api.customModel || '').trim();
+      entries.push({
+        value: 'provider:custom',
+        provider: 'custom',
+        name: cName,
+        model: cMod,
+        modelLabel: cMod,
+        badge: cName,
+        isActive: activeProv === 'custom'
+      });
+    }
+
+    // 5. OpenRouter
+    if ((api.openRouterKey || '').trim()) {
+      const orMod = (api.openRouterModel || 'openrouter/free').trim();
+      const orShort = orMod.split('/').pop().replace(':free', '') || 'OpenRouter';
+      entries.push({
+        value: 'provider:openrouter',
+        provider: 'openrouter',
+        name: orShort,
+        model: orMod,
+        modelLabel: orMod,
+        badge: 'OpenRouter',
+        isActive: activeProv === 'openrouter'
+      });
+    }
+
+    // 6. Gemini (ONLY if a real Gemini API key is configured — uses real live/selected model, NEVER fake Carbon/Hydrogen)
+    if (this.getOrderedKeys().length > 0) {
+      const liveList = Array.isArray(api.liveGeminiModels) ? api.liveGeminiModels.filter((m) => m && m.id && !/imagen|veo|embedding|aqa|tts|live|audio/i.test(m.id)) : [];
+      const curPreset = this.resolvePreset();
+      const chosenId = (api.geminiCustomModel || '').trim() || (liveList[0]?.id) || curPreset.model;
+      const niceLbl = this._formatGeminiModelLabel ? this._formatGeminiModelLabel(chosenId) : (curPreset.shortLabel || chosenId);
+      entries.push({
+        value: `gemini:${chosenId}`,
+        provider: 'gemini',
+        name: `Gemini ${niceLbl}`,
+        model: chosenId,
+        modelLabel: chosenId,
+        badge: 'Gemini',
+        isActive: activeProv === 'gemini'
+      });
+    }
+
+    // Put the currently active provider FIRST so active model leads Council & Lists
+    entries.sort((a, b) => (b.isActive ? 1 : 0) - (a.isActive ? 1 : 0));
+    return entries;
+  },
+
+  getNotebookModelOptions() {
+    const activeDisp = this.getActiveProviderDisplay();
+    const activeName = activeDisp?.title || 'Active Model';
+    const opts = [
+      { value: 'main', label: `Same as Main Chat Model (${activeName})` }
+    ];
+    const configured = this.getConfiguredModelEntries();
+    const seen = new Set(['main']);
+    for (const entry of configured) {
+      if (entry.provider === 'gemini') {
+        const liveList = Array.isArray(Store.state.api?.liveGeminiModels)
+          ? Store.state.api.liveGeminiModels.filter((m) => m && m.id && !/imagen|veo|embedding|aqa|tts|live|audio/i.test(m.id))
+          : [];
+        if (liveList.length > 0) {
+          for (const lm of liveList.slice(0, 4)) {
+            const val = `gemini:${lm.id}`;
+            if (seen.has(val)) continue;
+            seen.add(val);
+            const lbl = this._formatGeminiModelLabel ? this._formatGeminiModelLabel(lm.id) : lm.id;
+            opts.push({ value: val, label: `Gemini ${lbl} (${lm.id})` });
+          }
+          continue;
+        }
+      }
+      if (!seen.has(entry.value)) {
+        seen.add(entry.value);
+        opts.push({ value: entry.value, label: `${entry.name} (${entry.modelLabel})` });
+      }
+    }
+    return opts;
+  },
+
+  resolveNotebookTarget() {
+    const rawPref = String(Store.state.settings?.notebook?.costSaverModel || 'main').trim();
+    const activeDisp = this.getActiveProviderDisplay();
+    const activeName = activeDisp?.title || 'Main Model';
+
+    if (!rawPref || rawPref === 'main') {
+      return { providerOverride: null, presetOverride: null, modelOverride: null, label: `${activeName} (Main)` };
+    }
+    if (rawPref.startsWith('provider:')) {
+      const prov = rawPref.slice('provider:'.length);
+      const match = this.getConfiguredModelEntries().find((e) => e.provider === prov);
+      if (match) {
+        return { providerOverride: match.provider, presetOverride: null, modelOverride: match.model, label: match.name };
+      }
+      return { providerOverride: null, presetOverride: null, modelOverride: null, label: `${activeName} (Main)` };
+    }
+    if (rawPref.startsWith('gemini:')) {
+      const mid = rawPref.slice('gemini:'.length).trim();
+      if (this.getOrderedKeys().length > 0 && mid) {
+        const lbl = this._formatGeminiModelLabel ? this._formatGeminiModelLabel(mid) : mid;
+        return { providerOverride: 'gemini', presetOverride: null, modelOverride: mid, label: `Gemini ${lbl}` };
+      }
+      return { providerOverride: null, presetOverride: null, modelOverride: null, label: `${activeName} (Main)` };
+    }
+    if (MODEL_PRESETS[rawPref] && !MODEL_PRESETS[rawPref].isLiveOnly && this.getOrderedKeys().length > 0) {
+      return { providerOverride: 'gemini', presetOverride: rawPref, modelOverride: null, label: MODEL_PRESETS[rawPref].label || MODEL_PRESETS[rawPref].shortLabel };
+    }
+    return { providerOverride: null, presetOverride: null, modelOverride: null, label: `${activeName} (Main)` };
+  },
+
   resolveNotebookPreset() {
-    const pref = Store.state.settings?.notebook?.costSaverModel || 'hydrogen';
-    if (pref === 'main') return null;
-    if (MODEL_PRESETS[pref] && !MODEL_PRESETS[pref].isLiveOnly) return pref;
-    return 'hydrogen';
+    const t = this.resolveNotebookTarget();
+    return t.presetOverride || null;
   },
 
   estimateTextTokens(text = '') {
@@ -2965,7 +3130,7 @@ ${savedSummary}`
     return res;
   },
 
-  async generateViaOpenAICompat({ provider = 'custom', contents, systemInstruction = '', temperature = 0.7, reasoningEffortOverride = null }) {
+  async generateViaOpenAICompat({ provider = 'custom', contents, systemInstruction = '', temperature = 0.7, reasoningEffortOverride = null, signal = null }) {
     const cfg = this._resolveCompatConfig(provider);
     if (!cfg.key) throw new Error(`${cfg.providerLabel} API Key सेट नाही — Settings → API Keys मध्ये की जोडा.`);
     if (!cfg.url) throw new Error(`${cfg.providerLabel} Endpoint URL सेट नाही.`);
@@ -2983,7 +3148,8 @@ ${savedSummary}`
     const res = await this._fetchCompatWithReasoningFallback(
       cfg.url,
       this._buildAuthHeaders(cfg.key, cfg.authHeader),
-      bodyObj
+      bodyObj,
+      signal
     );
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
@@ -3274,18 +3440,18 @@ ${savedSummary}`
     return { ok: true, model: mod };
   },
 
-  async generateContent({ contents, systemInstruction = '', presetOverride = null, temperature = 0.7, useSearch = null, builtInTools = null, onThought = null }) {
-    const activeProv = Store.state.api.provider || 'gemini';
-    if (activeProv === 'local_gguf' && !presetOverride) {
-      return LocalLLM.generateStream({ contents, systemInstruction, temperature });
+  async generateContent({ contents, systemInstruction = '', presetOverride = null, providerOverride = null, modelOverride = null, temperature = 0.7, useSearch = null, builtInTools = null, onThought = null, signal = null }) {
+    const targetProv = providerOverride || (presetOverride ? 'gemini' : (Store.state.api.provider || 'gemini'));
+    if (targetProv === 'local_gguf') {
+      return LocalLLM.generateStream({ contents, systemInstruction, temperature, signal });
     }
-    if (activeProv === 'openrouter' && !presetOverride) {
+    if (targetProv === 'openrouter') {
       return this.generateViaOpenRouter({ contents, systemInstruction, temperature });
     }
-    if ((activeProv === 'sarvam' || activeProv === 'openai' || activeProv === 'custom') && !presetOverride) {
-      return this.generateViaOpenAICompat({ provider: activeProv, contents, systemInstruction, temperature });
+    if (targetProv === 'sarvam' || targetProv === 'openai' || targetProv === 'custom') {
+      return this.generateViaOpenAICompat({ provider: targetProv, contents, systemInstruction, temperature, signal });
     }
-    if (activeProv === 'anthropic' && !presetOverride) {
+    if (targetProv === 'anthropic') {
       return this.generateViaAnthropic({ contents, systemInstruction, temperature });
     }
     const keys = this.getOrderedKeys();
@@ -3293,7 +3459,9 @@ ${savedSummary}`
       throw new Error('NO_API_KEY');
     }
 
-    const modelChain = this.getFallbackModelChain(presetOverride);
+    const modelChain = (modelOverride && !presetOverride)
+      ? [{ id: 'override_' + modelOverride, shortLabel: this._formatGeminiModelLabel ? this._formatGeminiModelLabel(modelOverride) : modelOverride, model: modelOverride }]
+      : this.getFallbackModelChain(presetOverride);
     Store.checkMonthlyBudgetGuard(modelChain[0].model);
 
     const fullSystem = this.buildSystemPrompt(systemInstruction);

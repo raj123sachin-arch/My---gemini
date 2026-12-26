@@ -8935,3 +8935,98 @@ html, body {
 .user-bubble.is-collapsible.is-expanded .user-bubble-toggle-btn svg {
   transform: rotate(180deg);
 }
+
+/* ============================================================================
+   v121: GEMINI-EXACT CREATE IMAGE STUDIO — 60FPS ZERO-LAG CAROUSEL +
+   FULL-BLEED BLURRED-PHOTO AMBIENT BACKDROP (GPU OPACITY CROSSFADE ONLY)
+   ============================================================================ */
+#view-images {
+  background: #0d0e11;
+}
+.ims-ambient-bg {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background: #14161c;
+  contain: strict;
+}
+.ims-bg-layer {
+  position: absolute;
+  inset: -8%;
+  width: 116%;
+  height: 116%;
+  object-fit: cover;
+  object-position: center;
+  opacity: 0;
+  transform: translate3d(0, 0, 0);
+  will-change: opacity;
+  transition: opacity 0.36s ease;
+  pointer-events: none;
+  user-select: none;
+}
+.ims-bg-layer.is-visible {
+  opacity: 0.92;
+}
+.ims-bg-scrim {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    to bottom,
+    rgba(10, 11, 15, 0.56) 0%,
+    rgba(10, 11, 15, 0.24) 24%,
+    rgba(10, 11, 15, 0.16) 54%,
+    rgba(10, 11, 15, 0.44) 84%,
+    rgba(10, 11, 15, 0.68) 100%
+  );
+}
+
+/* Kill touch-drag stutter on Android 11 WebView (remove CSS scroll-behavior: smooth!) */
+.ims-carousel-track {
+  scroll-behavior: auto !important;
+  scroll-snap-type: x mandatory;
+  gap: 12px !important;
+  padding-left: calc(50% - min(37vw, 155px)) !important;
+  padding-right: calc(50% - min(37vw, 155px)) !important;
+  overscroll-behavior-x: contain;
+  touch-action: pan-x;
+  will-change: scroll-position;
+}
+
+/* Crisp uniform Gemini cards — ZERO heavy box-shadow / backdrop-filter overdraw */
+.ims-card {
+  flex: 0 0 min(74vw, 310px) !important;
+  width: min(74vw, 310px) !important;
+  border-radius: 24px !important;
+  box-shadow: none !important;
+  border: 1px solid rgba(255, 255, 255, 0.1) !important;
+  transform: translate3d(0, 0, 0) !important;
+  opacity: 1 !important;
+  transition: none !important;
+  contain: layout paint style;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+.ims-card.is-center {
+  transform: translate3d(0, 0, 0) !important;
+  opacity: 1 !important;
+}
+.ims-card-badge {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  background: rgba(12, 14, 18, 0.64) !important;
+}
+.ims-preview-img {
+  transform: translate3d(0, 0, 0);
+  backface-visibility: hidden;
+}
+
+/* Gemini translucent dark-glass bottom composer letting ambient glow frame the edges */
+.ims-composer-card {
+  background: rgba(24, 26, 31, 0.8) !important;
+  border: 1px solid rgba(255, 255, 255, 0.09) !important;
+  box-shadow: none !important;
+  border-radius: 26px !important;
+}

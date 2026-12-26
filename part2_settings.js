@@ -2611,21 +2611,25 @@ const SettingsUI = {
      ========================================================================== */
   _renderNotebookSettings() {
     const nbLang = Store.state.settings.notebook?.defaultLang || 'Marathi';
-    const costModel = Store.state.settings.notebook?.costSaverModel || 'hydrogen';
-    const freeLocked = Store.state.api?.keyTier === 'free';
+    const nbOptions = (typeof GeminiAPI !== 'undefined' && GeminiAPI.getNotebookModelOptions)
+      ? GeminiAPI.getNotebookModelOptions()
+      : [{ value: 'main', label: 'Same as Main Chat Model' }];
+    const savedVal = Store.state.settings.notebook?.costSaverModel || 'main';
+    const activeVal = nbOptions.some((o) => o.value === savedVal) ? savedVal : 'main';
+    const optionsHtml = nbOptions.map((o) =>
+      `<option value="${MD.escapeHtml(o.value)}" ${activeVal === o.value ? 'selected' : ''}>${MD.escapeHtml(o.label)}</option>`
+    ).join('');
     return `
       ${this._topBar('Lavanya Notebook', 'main')}
       <div class="page-scroll gem-set-scroll">
         <div class="card">
           <div style="font-size:15px;font-weight:600;margin-bottom:6px">Notebooks Background Model</div>
           <div style="font-size:12.5px;color:var(--text-secondary);margin-bottom:12px;line-height:1.45">
-            मोठ्या PDF व नोट्स वाचताना वापरण्यासाठी कॉस्ट-सेव्हिंग मॉडेल निवडा:
+            अ‍ॅपमध्ये सेव्ह असलेल्या API Key नुसार नोटबुकसाठी वापरायचे मॉडेल निवडा:
           </div>
           <div class="field">
             <select id="nb-cost-model-select" class="select" onchange="SettingsUI.saveNotebookCostModel(this.value)">
-              <option value="hydrogen" ${costModel === 'hydrogen' ? 'selected' : ''}>Gemini 4 Hydrogen — Fast (शिफारस)</option>
-              <option value="neon" ${costModel === 'neon' ? 'selected' : ''}>Gemini 4 Neon — Deeper</option>
-              <option value="main" ${costModel === 'main' ? 'selected' : ''}>Same as Main Chat Model</option>
+              ${optionsHtml}
             </select>
           </div>
         </div>
@@ -2646,7 +2650,7 @@ const SettingsUI = {
 
   saveNotebookCostModel(val) {
     if (!Store.state.settings.notebook) Store.state.settings.notebook = {};
-    Store.state.settings.notebook.costSaverModel = val || 'hydrogen';
+    Store.state.settings.notebook.costSaverModel = val || 'main';
     Store.save();
     App.toast('✓ Notebook model सेव्ह झालं!');
   },

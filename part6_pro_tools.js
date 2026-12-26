@@ -1425,114 +1425,132 @@ RULES:
      7. AI COUNCIL MODE (@Council — Multi-Provider WhatsApp Group Chat Debate)
      ========================================================================== */
   _buildCouncilRoster() {
-    const api = Store.state.api || {};
-    const hasGemini = GeminiAPI.getOrderedKeys().length > 0;
-    const hasClaude = Boolean((api.anthropicKey || '').trim());
-    const hasOpenAI = Boolean((api.openaiKey || '').trim());
-    const hasOpenRouter = Boolean((api.openRouterKey || '').trim());
-    const claudeModel = (api.anthropicModel || 'claude-3-5-sonnet-latest').trim();
-    const openaiModel = (api.openaiModel || 'gpt-4o-mini').trim();
-    const orModel = (api.openRouterModel || 'openrouter/free').trim();
-    const orShort = orModel.split('/').pop().replace(':free', '');
+    const configured = (typeof GeminiAPI !== 'undefined' && GeminiAPI.getConfiguredModelEntries)
+      ? GeminiAPI.getConfiguredModelEntries()
+      : [];
 
-    let usedOR = false;
-
-    // Agent 1 (Blue): Lead Analyst (मुख्य विश्लेषक)
-    let a1;
-    if (hasGemini) {
-      a1 = { id: 'a1', provider: 'gemini', preset: 'carbon', name: 'Gemini Carbon', role: 'मुख्य विश्लेषक', icon: '🔵', color: '#4c8df6', modelLabel: 'gemini-4-carbon' };
-    } else if (hasClaude) {
-      a1 = { id: 'a1', provider: 'anthropic', model: claudeModel, name: 'Claude', role: 'मुख्य विश्लेषक', icon: '🔵', color: '#4c8df6', modelLabel: claudeModel };
-    } else if (hasOpenAI) {
-      a1 = { id: 'a1', provider: 'openai', model: openaiModel, name: 'ChatGPT', role: 'मुख्य विश्लेषक', icon: '🔵', color: '#4c8df6', modelLabel: openaiModel };
-    } else if (hasOpenRouter) {
-      usedOR = true;
-      a1 = { id: 'a1', provider: 'openrouter', model: orModel, name: `OpenRouter (${orShort})`, role: 'मुख्य विश्लेषक', icon: '🔵', color: '#4c8df6', modelLabel: orModel };
-    } else {
-      a1 = { id: 'a1', provider: 'gemini', preset: 'carbon', name: 'Gemini Carbon', role: 'मुख्य विश्लेषक', icon: '🔵', color: '#4c8df6', modelLabel: 'gemini-4-carbon' };
+    if (configured.length === 0) {
+      return { agents: [], judge: null, isMultiCompany: false, hasAnyKey: false, squadTitle: 'AI Council' };
     }
 
-    // Agent 2 (Orange): Critic & Risk Analyst (टीकाकार व धोके तपासणारा)
-    let a2;
-    if (hasClaude && a1.provider !== 'anthropic') {
-      a2 = { id: 'a2', provider: 'anthropic', model: claudeModel, name: 'Claude', role: 'टीकाकार व धोके तपासणारा', icon: '🟠', color: '#ff9f43', modelLabel: claudeModel };
-    } else if (hasOpenRouter && !usedOR && hasGemini) {
-      usedOR = true;
-      a2 = { id: 'a2', provider: 'openrouter', model: orModel, name: `OpenRouter (${orShort})`, role: 'टीकाकार व धोके तपासणारा', icon: '🟠', color: '#ff9f43', modelLabel: orModel };
-    } else if (hasGemini) {
-      a2 = { id: 'a2', provider: 'gemini', preset: 'neon', name: 'Gemini Neon', role: 'टीकाकार व धोके तपासणारा', icon: '🟠', color: '#ff9f43', modelLabel: 'gemini-4-neon' };
-    } else if (hasOpenAI && a1.provider !== 'openai') {
-      a2 = { id: 'a2', provider: 'openai', model: openaiModel, name: 'ChatGPT', role: 'टीकाकार व धोके तपासणारा', icon: '🟠', color: '#ff9f43', modelLabel: openaiModel };
-    } else {
-      a2 = { ...a1, id: 'a2', role: 'टीकाकार व धोके तपासणारा', icon: '🟠', color: '#ff9f43' };
+    const roles = [
+      { id: 'a1', role: 'मुख्य विश्लेषक', icon: '🔵', color: '#4c8df6' },
+      { id: 'a2', role: 'टीकाकार व धोके तपासणारा', icon: '🟠', color: '#ff9f43' },
+      { id: 'a3', role: 'व्यावहारिक सल्लागार', icon: '🟢', color: '#34c759' }
+    ];
+
+    const pool = [...configured];
+    if (pool.length === 1 && pool[0].provider === 'gemini') {
+      const liveList = Array.isArray(Store.state.api?.liveGeminiModels)
+        ? Store.state.api.liveGeminiModels.filter((m) => m && m.id && !/imagen|veo|embedding|aqa|tts|live|audio/i.test(m.id))
+        : [];
+      for (const lm of liveList) {
+        if (pool.length >= 3) break;
+        if (pool.some((x) => x.model === lm.id)) continue;
+        const lbl = GeminiAPI._formatGeminiModelLabel ? GeminiAPI._formatGeminiModelLabel(lm.id) : lm.id;
+        pool.push({
+          provider: 'gemini',
+          name: `Gemini ${lbl}`,
+          model: lm.id,
+          modelLabel: lm.id
+        });
+      }
     }
 
-    // Agent 3 (Green): Practical Advisor (व्यावहारिक सल्लागार)
-    let a3;
-    if (hasOpenAI && a1.provider !== 'openai' && a2.provider !== 'openai') {
-      a3 = { id: 'a3', provider: 'openai', model: openaiModel, name: 'ChatGPT', role: 'व्यावहारिक सल्लागार', icon: '🟢', color: '#34c759', modelLabel: openaiModel };
-    } else if (hasOpenRouter && !usedOR) {
-      usedOR = true;
-      a3 = { id: 'a3', provider: 'openrouter', model: orModel, name: `OpenRouter (${orShort})`, role: 'व्यावहारिक सल्लागार', icon: '🟢', color: '#34c759', modelLabel: orModel };
-    } else if (hasGemini) {
-      a3 = { id: 'a3', provider: 'gemini', preset: 'hydrogen', name: 'Gemini Hydrogen', role: 'व्यावहारिक सल्लागार', icon: '🟢', color: '#34c759', modelLabel: 'gemini-4-hydrogen' };
-    } else {
-      a3 = { ...a1, id: 'a3', role: 'व्यावहारिक सल्लागार', icon: '🟢', color: '#34c759' };
-    }
+    const agents = roles.map((r, idx) => {
+      const src = pool[idx % pool.length];
+      return {
+        id: r.id,
+        provider: src.provider,
+        model: src.model,
+        name: src.name,
+        role: r.role,
+        icon: r.icon,
+        color: r.color,
+        modelLabel: src.modelLabel || src.model
+      };
+    });
 
-    // Final Judge (Gold Crown): Always Gemini 4 Carbon when Gemini key is available
-    const judge = hasGemini
-      ? { id: 'judge', provider: 'gemini', preset: 'carbon', name: 'Gemini Carbon', role: 'अंतिम न्यायाधीश (Final Verdict)', icon: '👑', color: '#fdd663', modelLabel: 'gemini-4-carbon' }
-      : { ...a1, id: 'judge', role: 'अंतिम न्यायाधीश (Final Verdict)', icon: '👑', color: '#fdd663' };
+    const lead = pool[0];
+    const judge = {
+      id: 'judge',
+      provider: lead.provider,
+      model: lead.model,
+      name: lead.name,
+      role: 'अंतिम न्यायाधीश (Final Verdict)',
+      icon: '👑',
+      color: '#fdd663',
+      modelLabel: lead.modelLabel || lead.model
+    };
 
-    const isMultiCompany = new Set([a1.provider, a2.provider, a3.provider]).size > 1;
-    return { agents: [a1, a2, a3], judge, isMultiCompany };
+    const distinctProviders = new Set(agents.map((a) => a.provider));
+    const isMultiCompany = distinctProviders.size > 1;
+    const squadTitle = isMultiCompany
+      ? 'Multi-AI Council'
+      : `${lead.name} • 3-Role Council`;
+
+    return { agents, judge, isMultiCompany, hasAnyKey: true, squadTitle };
   },
 
   getCouncilRosterLabel() {
-    const { agents } = this._buildCouncilRoster();
-    return agents.map((a) => a.name).join(' • ');
+    const { agents, hasAnyKey } = this._buildCouncilRoster();
+    if (!hasAnyKey || !agents.length) return 'API Key आवश्यक';
+    const uniqNames = [...new Set(agents.map((a) => a.name))];
+    return uniqNames.length === 1 ? `${uniqNames[0]} (3 Roles)` : agents.map((a) => a.name).join(' • ');
   },
 
   async _invokeCouncilAgent(agent, { contents, systemInstruction, signal }) {
-    const hasGemini = GeminiAPI.getOrderedKeys().length > 0;
-    try {
-      if (agent.provider === 'anthropic') {
-        const text = await GeminiAPI.callAnthropic({ contents, systemInstruction, model: agent.model, temperature: 0.7, signal });
-        return { text, usedModel: agent.modelLabel, fallbackNote: '' };
+    const callByProvider = async (target) => {
+      if (target.provider === 'sarvam' || target.provider === 'custom') {
+        const text = await GeminiAPI.generateViaOpenAICompat({
+          provider: target.provider,
+          contents,
+          systemInstruction,
+          temperature: 0.7,
+          signal
+        });
+        return { text, usedModel: target.modelLabel || target.model, fallbackNote: '' };
       }
-      if (agent.provider === 'openai') {
-        const text = await GeminiAPI.callOpenAI({ contents, systemInstruction, model: agent.model, temperature: 0.7, signal });
-        return { text, usedModel: agent.modelLabel, fallbackNote: '' };
+      if (target.provider === 'anthropic') {
+        const text = await GeminiAPI.callAnthropic({ contents, systemInstruction, model: target.model, temperature: 0.7, signal });
+        return { text, usedModel: target.modelLabel || target.model, fallbackNote: '' };
       }
-      if (agent.provider === 'openrouter') {
-        const text = await GeminiAPI.callOpenRouterDirect({ contents, systemInstruction, model: agent.model, temperature: 0.7, signal });
-        return { text, usedModel: agent.modelLabel, fallbackNote: '' };
+      if (target.provider === 'openai') {
+        const text = await GeminiAPI.callOpenAI({ contents, systemInstruction, model: target.model, temperature: 0.7, signal });
+        return { text, usedModel: target.modelLabel || target.model, fallbackNote: '' };
       }
-      // Default: Gemini with exact preset override (carbon / neon / hydrogen)
-      const text = await GeminiAPI.generateContent({
-        contents,
-        systemInstruction,
-        presetOverride: agent.preset || 'neon',
-        useSearch: false
-      });
-      return { text, usedModel: agent.modelLabel, fallbackNote: '' };
-    } catch (err) {
-      if (err?.name === 'AbortError') throw err;
-      // Graceful fallback to Gemini if external provider (Claude/OpenAI/OpenRouter) fails
-      if (agent.provider !== 'gemini' && hasGemini) {
-        const fbPreset = agent.id === 'a2' ? 'neon' : (agent.id === 'a3' ? 'hydrogen' : 'carbon');
-        const fbModel = GeminiAPI.resolveModel(fbPreset);
+      if (target.provider === 'openrouter') {
+        const text = await GeminiAPI.callOpenRouterDirect({ contents, systemInstruction, model: target.model, temperature: 0.7, signal });
+        return { text, usedModel: target.modelLabel || target.model, fallbackNote: '' };
+      }
+      if (target.provider === 'gemini') {
         const text = await GeminiAPI.generateContent({
           contents,
           systemInstruction,
-          presetOverride: fbPreset,
-          useSearch: false
+          providerOverride: 'gemini',
+          modelOverride: target.model || null,
+          useSearch: false,
+          signal
         });
+        return { text, usedModel: target.modelLabel || target.model, fallbackNote: '' };
+      }
+      throw new Error(`Unsupported council provider: ${target.provider}`);
+    };
+
+    try {
+      return await callByProvider(agent);
+    } catch (err) {
+      if (err?.name === 'AbortError') throw err;
+      const configured = (typeof GeminiAPI !== 'undefined' && GeminiAPI.getConfiguredModelEntries)
+        ? GeminiAPI.getConfiguredModelEntries()
+        : [];
+      const alt = configured.find((e) => e.provider !== agent.provider);
+      if (alt) {
+        const fbRes = await callByProvider(alt);
         return {
-          text,
-          usedModel: fbModel,
-          fallbackNote: `⚠️ ${agent.name} कॉल फेल (${String(err.message || 'error').slice(0, 60)}) — आपोआप ${fbModel} वरून उत्तर दिले.`
+          text: fbRes.text,
+          usedModel: fbRes.usedModel,
+          fallbackNote: `⚠️ ${agent.name} कॉल फेल (${String(err.message || 'error').slice(0, 60)}) — आपोआप ${alt.name} वरून उत्तर दिले.`
         };
       }
       throw err;
@@ -1545,7 +1563,7 @@ RULES:
     const bubbles = groupState.bubbles || [];
     const typing = groupState.typing || null;
     const verdict = groupState.verdict || null;
-    const modeLabel = groupState.isMultiCompany ? 'Multi-Company AI Council' : 'Gemini 3-Model Squad';
+    const modeLabel = groupState.squadTitle || (groupState.isMultiCompany ? 'Multi-AI Council' : 'AI Council');
 
     const headerHtml = `
       <div class="wa-council-header">
@@ -1581,7 +1599,7 @@ RULES:
 
     const typingHtml = (isStreaming && typing)
       ? `<div class="wa-typing-bubble" style="--agent-color:${MD.escapeHtml(typing.color || '#8ab4f8')}">
-           <span>${MD.escapeHtml(typing.icon || '💬')} ${MD.escapeHtml(typing.name)} is typing...</span>
+           <span>${MD.escapeHtml(typing.icon || '💬')} ${MD.escapeHtml(typing.name)} (${MD.escapeHtml(typing.role || '')}) विचार करत आहे...</span>
            <span class="wa-typing-dots"><span></span><span></span><span></span></span>
          </div>`
       : '';
@@ -1590,7 +1608,7 @@ RULES:
       ? `<div class="wa-verdict-card">
            <div class="wa-verdict-head">
              <div class="wa-verdict-title">👑 अंतिम निष्कर्ष (Final Verdict)</div>
-             <span class="wa-agent-model">${MD.escapeHtml(verdict.name || 'Gemini Carbon')} (${MD.escapeHtml(verdict.modelLabel || 'gemini-4-carbon')})</span>
+             <span class="wa-agent-model">${MD.escapeHtml(verdict.name || 'Final Judge')} (${MD.escapeHtml(verdict.modelLabel || '')})</span>
            </div>
            <div class="wa-bubble-body">${MD.render(verdict.text || '')}</div>
            ${verdict.fallbackNote ? `<div class="wa-fallback-note">${MD.escapeHtml(verdict.fallbackNote)}</div>` : ''}
@@ -1605,11 +1623,18 @@ RULES:
 
   async runCouncilDebate({ question, history = [], userParts = [], extraSystem = '', onGroupUpdate = null, signal = null }) {
     const q = String(question || '').trim();
-    const { agents, judge, isMultiCompany } = this._buildCouncilRoster();
+    const { agents, judge, isMultiCompany, hasAnyKey, squadTitle } = this._buildCouncilRoster();
+
+    if (!hasAnyKey || agents.length < 3 || !judge) {
+      const noKeyMsg = '⚠️ **AI Council साठी किमान एक API Key आवश्यक आहे.** Settings → API Keys मध्ये Sarvam, Gemini, Claude, ChatGPT, Grok (Custom), किंवा OpenRouter की जोडा — फक्त तुमच्या अ‍ॅपमध्ये सेव्ह असलेलेच मॉडेल्स Council मध्ये दिसतील.';
+      return { text: noKeyMsg, groupState: null, usage: null, rosterSummary: '' };
+    }
+
     const [a1, a2, a3] = agents;
 
     const groupState = {
       isMultiCompany,
+      squadTitle,
       roster: agents.map((a) => ({ name: a.name, icon: a.icon, role: a.role, color: a.color, modelLabel: a.modelLabel })),
       bubbles: [],
       typing: null,
@@ -1623,7 +1648,7 @@ RULES:
 
     const totalUsage = {
       model: judge.modelLabel,
-      shortLabel: isMultiCompany ? 'Multi-AI Council' : 'Gemini Council',
+      shortLabel: squadTitle,
       inputTokens: 0,
       outputTokens: 0,
       thoughtTokens: 0,

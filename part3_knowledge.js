@@ -775,9 +775,12 @@ Return ONLY a valid JSON array of objects with exact keys "speaker" ("Host 1" or
     App.toast('पॉडकास्ट स्क्रिप्ट तयार करत आहे...');
 
     try {
+      const nbTarget = GeminiAPI.resolveNotebookTarget ? GeminiAPI.resolveNotebookTarget() : { providerOverride: null, presetOverride: null, modelOverride: null };
       const rawReply = await GeminiAPI.generateContent({
         contents: [{ role: 'user', parts: [...srcParts, { text: prompt }] }],
-        presetOverride: GeminiAPI.resolveNotebookPreset(),
+        providerOverride: nbTarget.providerOverride,
+        presetOverride: nbTarget.presetOverride,
+        modelOverride: nbTarget.modelOverride,
         systemInstruction: 'Output ONLY valid JSON array with {"speaker","text"} items grounded strictly in the provided sources. Never wrap in markdown code fences.'
       });
 
@@ -1091,9 +1094,8 @@ Return ONLY a valid JSON array of objects with exact keys "speaker" ("Host 1" or
     else if (this.nbTab === 'chat') bodyHtml = this._renderNbChat(nb);
     else bodyHtml = this._renderNbStudio(nb);
 
-    const nbCostPref = Store.state.settings?.notebook?.costSaverModel || 'hydrogen';
-    const nbModelObj = GeminiAPI.resolvePreset(nbCostPref === 'main' ? null : nbCostPref);
-    const nbModelLabel = nbCostPref === 'main' ? `${nbModelObj.shortLabel} (Main)` : `${nbModelObj.shortLabel} (${nbModelObj.tier === 'Free' ? 'Free' : 'Low Cost'})`;
+    const nbTargetDisp = GeminiAPI.resolveNotebookTarget ? GeminiAPI.resolveNotebookTarget() : { label: GeminiAPI.getActiveProviderDisplay().title };
+    const nbModelLabel = nbTargetDisp.label || GeminiAPI.getActiveProviderDisplay().title;
 
     pane.innerHTML = `
       <header class="top-bar">
@@ -1691,8 +1693,14 @@ RULES:
 3. Place inline numeric source citations like [1], [2], or [1][2] right after every factual claim or sentence.
 4. If the answer is NOT found in the selected sources, clearly state in the user's language that the selected sources do not contain this information.`;
       GeminiAPI.lastUsage = null;
-      const nbPreset = GeminiAPI.resolveNotebookPreset();
-      const reply = await GeminiAPI.generateContent({ contents, systemInstruction: sys, presetOverride: nbPreset });
+      const nbTarget = GeminiAPI.resolveNotebookTarget ? GeminiAPI.resolveNotebookTarget() : { providerOverride: null, presetOverride: null, modelOverride: null };
+      const reply = await GeminiAPI.generateContent({
+        contents,
+        systemInstruction: sys,
+        providerOverride: nbTarget.providerOverride,
+        presetOverride: nbTarget.presetOverride,
+        modelOverride: nbTarget.modelOverride
+      });
       nb.messages.push({ role: 'model', text: reply, citations, usage: GeminiAPI.lastUsage ? { ...GeminiAPI.lastUsage } : null, ts: Date.now() });
     } catch (err) {
       nb.messages.push({ role: 'model', text: `**Error:** ${err.message}`, ts: Date.now() });
@@ -1793,9 +1801,12 @@ RULES:
     this.nbGenerating = true;
     this.renderNotebook();
     try {
+      const nbTarget = GeminiAPI.resolveNotebookTarget ? GeminiAPI.resolveNotebookTarget() : { providerOverride: null, presetOverride: null, modelOverride: null };
       const reply = await GeminiAPI.generateContent({
         contents: [{ role: 'user', parts: [...srcParts, { text: prompts[type] }] }],
-        presetOverride: GeminiAPI.resolveNotebookPreset(),
+        providerOverride: nbTarget.providerOverride,
+        presetOverride: nbTarget.presetOverride,
+        modelOverride: nbTarget.modelOverride,
         systemInstruction: 'Stay strictly grounded in the attached sources.'
       });
       if (!nb.studio) nb.studio = {};

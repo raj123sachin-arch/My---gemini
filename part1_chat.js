@@ -2442,48 +2442,150 @@ const ChatUI = {
     }
   },
 
+  _imsAmbientCache: {},
+  _imsBgSlot: 0,
+  _imsLastAmbientKey: '',
+  _imsComposerTimer: null,
+
+  _imsBuildAmbientThumb(pid, imgSrc, cb) {
+    if (!pid || !imgSrc) return;
+    if (this._imsAmbientCache[pid]) {
+      cb(this._imsAmbientCache[pid]);
+      return;
+    }
+    try {
+      const im = new Image();
+      im.crossOrigin = 'anonymous';
+      im.onload = () => {
+        try {
+          const c = document.createElement('canvas');
+          c.width = 16;
+          c.height = 22;
+          const ctx = c.getContext('2d');
+          if (!ctx) return;
+          ctx.drawImage(im, 0, 0, 16, 22);
+          // Slightly lift saturation/brightness for Gemini's luminous ambient backdrop
+          const imgData = ctx.getImageData(0, 0, 16, 22);
+          const d = imgData.data;
+          for (let i = 0; i < d.length; i += 4) {
+            const r = d[i], g = d[i + 1], b = d[i + 2];
+            const avg = (r + g + b) / 3;
+            d[i]     = Math.min(255, Math.max(0, Math.round(avg + (r - avg) * 1.38 + 8)));
+            d[i + 1] = Math.min(255, Math.max(0, Math.round(avg + (g - avg) * 1.38 + 8)));
+            d[i + 2] = Math.min(255, Math.max(0, Math.round(avg + (b - avg) * 1.38 + 8)));
+          }
+          ctx.putImageData(imgData, 0, 0);
+          const url = c.toDataURL('image/jpeg', 0.72);
+          this._imsAmbientCache[pid] = url;
+          cb(url);
+        } catch (_) {}
+      };
+      im.src = imgSrc;
+    } catch (_) {}
+  },
+
+  _imsCrossfadeAmbient(card) {
+    if (!card) return;
+    const bgWrap = document.getElementById('ims-ambient-bg');
+    const imgA = document.getElementById('ims-bg-a');
+    const imgB = document.getElementById('ims-bg-b');
+    if (bgWrap && card.glow) {
+      bgWrap.style.background = card.glow;
+    }
+    if (!imgA || !imgB) return;
+
+    if (card.isCustomOwn) {
+      this._imsLastAmbientKey = '__custom__';
+      imgA.classList.remove('is-visible');
+      imgB.classList.remove('is-visible');
+      return;
+    }
+
+    const pid = this._imsGetPreviewId(card);
+    const key = pid || card.id || '';
+    if (!key || key === this._imsLastAmbientKey) return;
+    this._imsLastAmbientKey = key;
+
+    const applyLayer = (thumbUrl) => {
+      if (this._imsLastAmbientKey !== key) return;
+      const nextSlot = this._imsBgSlot === 0 ? 1 : 0;
+      const incoming = nextSlot === 1 ? imgB : imgA;
+      const outgoing = nextSlot === 1 ? imgA : imgB;
+      incoming.src = thumbUrl;
+      incoming.classList.add('is-visible');
+      outgoing.classList.remove('is-visible');
+      this._imsBgSlot = nextSlot;
+    };
+
+    if (this._imsAmbientCache[pid]) {
+      applyLayer(this._imsAmbientCache[pid]);
+      return;
+    }
+    const srcUrl = this._imsGetPreviewSrc(pid);
+    this._imsBuildAmbientThumb(pid, srcUrl, applyLayer);
+  },
+
   _imsSyncAmbientAndActiveCard() {
     const card = this._imsGetActiveCard();
-    const bgEl = document.getElementById('ims-ambient-bg');
-    if (bgEl && card) {
-      bgEl.style.background = card.glow;
-    }
+    this._imsCrossfadeAmbient(card);
     const track = document.getElementById('ims-carousel-track');
     if (track) {
-      track.querySelectorAll('.ims-card').forEach((el) => {
-        const i = Number(el.getAttribute('data-ims-idx'));
-        el.classList.toggle('is-center', i === this._imsCardIdx);
-      });
+      const prev = track.querySelector('.ims-card.is-center');
+      const next = track.querySelector(`.ims-card[data-ims-idx="${this._imsCardIdx}"]`);
+      if (prev && prev !== next) prev.classList.remove('is-center');
+      if (next && !next.classList.contains('is-center')) next.classList.add('is-center');
     }
+  },
+
+  _imsScheduleComposerRefresh() {
+    if (this._imsComposerTimer) clearTimeout(this._imsComposerTimer);
+    this._imsComposerTimer = setTimeout(() => {
+      this._imsComposerTimer = null;
+      this._imsRefreshComposerOnly();
+    }, 130);
   },
 
   _imsBindCarouselScroll() {
     const track = document.getElementById('ims-carousel-track');
     if (!track) return;
+    const cardEls = Array.from(track.querySelectorAll('.ims-card'));
+    const measureAndUpdate = () => {
+      if (this._imsTapLockUntil && Date.now() < this._imsTapLockUntil) return;
+      const centerX = track.scrollLeft + track.clientWidth * 0.5;
+      let bestIdx = this._imsCardIdx;
+      let bestDist = Infinity;
+      for (let k = 0; k < cardEls.length; k++) {
+        const el = cardEls[k];
+        const elCenter = el.offsetLeft + el.offsetWidth * 0.5;
+        const dist = Math.abs(elCenter - centerX);
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestIdx = k;
+        }
+      }
+      if (bestIdx !== this._imsCardIdx) {
+        this._imsCardIdx = bestIdx;
+        this._imsOpenDropdown = null;
+        this._imsSyncAmbientAndActiveCard();
+        this._imsScheduleComposerRefresh();
+      }
+    };
+
     track.addEventListener('scroll', () => {
       if (this._imsScrollRaf) return;
       this._imsScrollRaf = requestAnimationFrame(() => {
         this._imsScrollRaf = 0;
-        if (this._imsTapLockUntil && Date.now() < this._imsTapLockUntil) return;
-        const centerX = track.scrollLeft + track.clientWidth / 2;
-        const cards = track.querySelectorAll('.ims-card');
-        let bestIdx = this._imsCardIdx;
-        let bestDist = Infinity;
-        cards.forEach((el) => {
-          const elCenter = el.offsetLeft + el.offsetWidth / 2;
-          const dist = Math.abs(elCenter - centerX);
-          if (dist < bestDist) {
-            bestDist = dist;
-            bestIdx = Number(el.getAttribute('data-ims-idx'));
-          }
-        });
-        if (bestIdx !== this._imsCardIdx) {
-          this._imsCardIdx = bestIdx;
-          this._imsOpenDropdown = null;
-          this._imsSyncAmbientAndActiveCard();
-          this._imsRefreshComposerOnly();
-        }
+        measureAndUpdate();
       });
+    }, { passive: true });
+
+    track.addEventListener('scrollend', () => {
+      measureAndUpdate();
+      if (this._imsComposerTimer) {
+        clearTimeout(this._imsComposerTimer);
+        this._imsComposerTimer = null;
+        this._imsRefreshComposerOnly();
+      }
     }, { passive: true });
   },
 
@@ -2686,7 +2788,11 @@ const ChatUI = {
       return;
     }
     slot.innerHTML = this._imsBuildComposerHtml();
-    App.refreshIcons();
+    if (window.lucide && typeof window.lucide.createIcons === 'function') {
+      try { window.lucide.createIcons({ root: slot }); } catch (_) { App.refreshIcons(); }
+    } else {
+      App.refreshIcons();
+    }
   },
 
   renderSidebarImagesPage() {
@@ -2714,9 +2820,15 @@ const ChatUI = {
       </div>
     `).join('');
 
+    this._imsLastAmbientKey = '';
+    this._imsBgSlot = 0;
     pane.innerHTML = `
       <div class="ims-shell" onclick="ChatUI.closeImsPopovers()">
-        <div id="ims-ambient-bg" class="ims-ambient-bg" style="background:${activeCard.glow}"></div>
+        <div id="ims-ambient-bg" class="ims-ambient-bg" style="background:${activeCard.glow}">
+          <img id="ims-bg-a" class="ims-bg-layer" alt="" aria-hidden="true" />
+          <img id="ims-bg-b" class="ims-bg-layer" alt="" aria-hidden="true" />
+          <div class="ims-bg-scrim"></div>
+        </div>
 
         <header class="top-bar ims-topbar">
           <div class="top-bar-left">
@@ -2753,6 +2865,7 @@ const ChatUI = {
 
     App.refreshIcons();
     this._imsBindCarouselScroll();
+    this._imsCrossfadeAmbient(activeCard);
     requestAnimationFrame(() => {
       this._imsScrollCarouselTo(this._imsCardIdx, false);
       const activeTabEl = pane.querySelector('.ims-tab.active');
@@ -3090,7 +3203,7 @@ const ChatUI = {
           <button onclick="ChatUI.clearMode()" style="font-weight:700">&times;</button>
         </div>`;
     } else if (chat?.mode === 'council' || this.activeToolMode === 'council') {
-      const rosterNames = (typeof ProTools !== 'undefined' && ProTools.getCouncilRosterLabel) ? ProTools.getCouncilRosterLabel() : 'Gemini • Claude/Neon • ChatGPT/Hydrogen';
+      const rosterNames = (typeof ProTools !== 'undefined' && ProTools.getCouncilRosterLabel) ? ProTools.getCouncilRosterLabel() : 'Configured AI Models';
       bannerHtml = `
         <div class="active-mode-banner" style="background:rgba(197,138,249,0.14);border-color:rgba(197,138,249,0.35)">
           <span>👥 AI Council Group (${MD.escapeHtml(rosterNames)})</span>
@@ -3409,11 +3522,19 @@ const ChatUI = {
   isAutoScrollEnabled: true,
   _userScrolledUp: false,
   _isUserTouchingFeed: false,
+  _programmaticScrollUntil: 0,
   _scrollTimers: [],
   _lastSentUserMsgId: null,
   _lastScrollLockTs: 0,
   _vvBound: false,
   _pinnedTurn: null,
+
+  _scrollFeedToBottomSafe(feedEl = null) {
+    const feed = feedEl || document.getElementById('chat-feed');
+    if (!feed) return;
+    this._programmaticScrollUntil = Date.now() + 140;
+    feed.scrollTop = feed.scrollHeight;
+  },
 
   _clearTurnStages(feedEl = null) {
     const feed = feedEl || document.getElementById('chat-feed');
@@ -3448,15 +3569,20 @@ const ChatUI = {
     let touchStartY = 0;
     let lastScrollTop = feed.scrollTop;
 
+    if (!this._vvBound && window.visualViewport) {
+      this._vvBound = true;
+      window.visualViewport.addEventListener('resize', () => {
+        if (this.isGenerating && this.isAutoScrollEnabled && !this._userScrolledUp && !this._isUserTouchingFeed) {
+          this._scrollFeedToBottomSafe();
+        }
+      });
+    }
+
     feed.addEventListener('touchstart', (ev) => {
       this._isUserTouchingFeed = true;
       this._clearScrollTimers();
       if (ev.touches && ev.touches.length > 0) {
         touchStartY = ev.touches[0].clientY;
-      }
-      const dist = feed.scrollHeight - feed.scrollTop - feed.clientHeight;
-      if (dist > 40) {
-        this._markUserManualScrollUp();
       }
       const bub = ev.target && ev.target.closest ? ev.target.closest('.user-bubble.editable[data-msg-idx]') : null;
       if (bub && !ev.target.closest('.user-bubble-toggle-btn')) {
@@ -3469,8 +3595,14 @@ const ChatUI = {
       this._cancelBubbleHold();
       if (ev.touches && ev.touches.length > 0) {
         const dy = ev.touches[0].clientY - touchStartY;
-        if (dy > 4) {
+        if (dy > 6) {
           this._markUserManualScrollUp();
+        } else if (dy < -10) {
+          const dist = feed.scrollHeight - feed.scrollTop - feed.clientHeight;
+          if (dist <= 40) {
+            this.isAutoScrollEnabled = true;
+            this._userScrolledUp = false;
+          }
         }
       }
     }, { passive: true });
@@ -3478,6 +3610,11 @@ const ChatUI = {
     const endTouch = () => {
       this._isUserTouchingFeed = false;
       this._cancelBubbleHold();
+      const dist = feed.scrollHeight - feed.scrollTop - feed.clientHeight;
+      if (dist <= 28) {
+        this.isAutoScrollEnabled = true;
+        this._userScrolledUp = false;
+      }
     };
     feed.addEventListener('touchend', endTouch, { passive: true });
     feed.addEventListener('touchcancel', endTouch, { passive: true });
@@ -3492,14 +3629,18 @@ const ChatUI = {
       // NEVER mutate scrollTop inside onScroll — only observe user scroll state!
       const curTop = feed.scrollTop;
       const distFromBottom = feed.scrollHeight - curTop - feed.clientHeight;
-      const movedUp = curTop < lastScrollTop - 2;
+      if (Date.now() < this._programmaticScrollUntil) {
+        lastScrollTop = curTop;
+        return;
+      }
+      const movedUp = curTop < lastScrollTop - 4;
       lastScrollTop = curTop;
 
-      if (movedUp || distFromBottom > 40) {
+      if (movedUp && (this._isUserTouchingFeed || distFromBottom > 48)) {
         this.isAutoScrollEnabled = false;
         this._userScrolledUp = true;
         this._clearScrollTimers();
-      } else if (distFromBottom <= 20 && !this._isUserTouchingFeed) {
+      } else if (distFromBottom <= 28 && !this._isUserTouchingFeed) {
         this.isAutoScrollEnabled = true;
         this._userScrolledUp = false;
       }
@@ -3509,9 +3650,7 @@ const ChatUI = {
   _scrollFeedNow(anchorUserMsgId = null, preferUserTopIfTall = false, allowOneTime = false) {
     if (this._isUserTouchingFeed) return;
     if ((!this.isAutoScrollEnabled || this._userScrolledUp) && !allowOneTime) return;
-    const feed = document.getElementById('chat-feed');
-    if (!feed) return;
-    feed.scrollTop = feed.scrollHeight;
+    this._scrollFeedToBottomSafe();
   },
 
   _applyPostRenderScroll(opts = {}) {
@@ -3519,12 +3658,10 @@ const ChatUI = {
     if (this._isUserTouchingFeed) return;
     if ((!this.isAutoScrollEnabled || this._userScrolledUp) && !opts.force) return;
     this._lastScrollLockTs = Date.now();
-    // Strictly ONE-TIME scroll to bottom — zero delayed 120ms/320ms snap-back timers!
-    this._scrollFeedNow(null, false, Boolean(opts.force));
+    this._scrollFeedToBottomSafe();
     requestAnimationFrame(() => {
       if (!this._isUserTouchingFeed && this.isAutoScrollEnabled && !this._userScrolledUp) {
-        const feed = document.getElementById('chat-feed');
-        if (feed) feed.scrollTop = feed.scrollHeight;
+        this._scrollFeedToBottomSafe();
       }
     });
   },
@@ -3845,8 +3982,10 @@ const ChatUI = {
       const bodyEl = document.getElementById(`stream-body-${aiMsg.id}`);
       if (bodyEl) {
         ChatUI._paintStreamBlocks(bodyEl, txt);
+        if (ChatUI.isAutoScrollEnabled && !ChatUI._userScrolledUp && !ChatUI._isUserTouchingFeed) {
+          ChatUI._scrollFeedToBottomSafe();
+        }
       }
-      // Never forcibly pull scroll down during streaming — user scrolls freely!
       if (typeof onPaintCb === 'function') onPaintCb(txt);
     };
 
@@ -3996,8 +4135,17 @@ const ChatUI = {
       this._hydrateChatMedia();
       this.syncSendButton();
 
-      // Preserve exact scroll position on stream completion (zero jump / zero snap-back!)
-      feed.scrollTop = Math.min(prevScrollTop, Math.max(0, feed.scrollHeight - feed.clientHeight));
+      if (this.isAutoScrollEnabled && !this._userScrolledUp && !this._isUserTouchingFeed) {
+        this._scrollFeedToBottomSafe(feed);
+        requestAnimationFrame(() => {
+          if (this.isAutoScrollEnabled && !this._userScrolledUp && !this._isUserTouchingFeed) {
+            this._scrollFeedToBottomSafe(feed);
+          }
+        });
+      } else {
+        // User scrolled up manually — preserve exact reading position (zero snap-back!)
+        feed.scrollTop = Math.min(prevScrollTop, Math.max(0, feed.scrollHeight - feed.clientHeight));
+      }
       return true;
     } catch (_) {
       return false;
@@ -4124,7 +4272,12 @@ ${prevText}` }] }],
           targetMsg.text = partial;
           if (partial && partial.trim()) this._clearLiveThought(targetMsg.id);
           const el = document.getElementById(`stream-body-${targetMsg.id}`);
-          if (el) el.innerHTML = `${this._renderStreamingHtml(partial)}`;
+          if (el) {
+            el.innerHTML = `${this._renderStreamingHtml(partial)}`;
+            if (this.isAutoScrollEnabled && !this._userScrolledUp && !this._isUserTouchingFeed) {
+              this._scrollFeedToBottomSafe();
+            }
+          }
         },
         onThought: (th) => {
           this._paintLiveThought(targetMsg.id, th);
@@ -7059,8 +7212,9 @@ Supported types: "bar", "line", "pie", "doughnut". Keep labels concise and numbe
             const bodyEl = document.getElementById(`stream-body-${aiMsg.id}`);
             if (bodyEl) {
               bodyEl.innerHTML = ProTools.renderCouncilGroupHtml(groupState, chat.messages.length - 1, true);
-              const feed = document.getElementById('chat-feed');
-              if (feed) feed.scrollTop = feed.scrollHeight;
+              if (this.isAutoScrollEnabled && !this._userScrolledUp && !this._isUserTouchingFeed) {
+                this._scrollFeedToBottomSafe();
+              }
             }
           };
           const cRes = await ProTools.runCouncilDebate({
